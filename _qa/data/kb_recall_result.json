@@ -1,0 +1,192 @@
+{
+  "generatedAt": "2026-10-30T10:49:47.791Z",
+  "summary": {
+    "total": 20,
+    "correct": 11,
+    "miss": 9,
+    "noHit": 8,
+    "missRate": 45
+  },
+  "rows": [
+    {
+      "id": 1,
+      "question": "热点 key 过期那一瞬间，很多请求直接压到数据库，你们怎么处理？",
+      "expected": "cache-breakdown",
+      "got": "hot-key",
+      "via": "title",
+      "correct": false,
+      "anyHit": true
+    },
+    {
+      "id": 2,
+      "question": "大面积的 key 一起失效，怎么避免数据库被打穿？",
+      "expected": "cache-avalanche",
+      "got": null,
+      "via": null,
+      "correct": false,
+      "anyHit": false
+    },
+    {
+      "id": 3,
+      "question": "两个服务写不同的库，怎么保证一起成功或一起失败？",
+      "expected": "distributed-tx",
+      "got": "distributed-tx",
+      "via": "alias",
+      "correct": true,
+      "anyHit": true
+    },
+    {
+      "id": 4,
+      "question": "回调重复到达，怎么保证只处理一次？",
+      "expected": "idempotency",
+      "got": "idempotency",
+      "via": "alias",
+      "correct": true,
+      "anyHit": true
+    },
+    {
+      "id": 5,
+      "question": "流量突增的时候怎么把请求先堆住、慢慢处理？",
+      "expected": "mq-peak",
+      "got": null,
+      "via": null,
+      "correct": false,
+      "anyHit": false
+    },
+    {
+      "id": 6,
+      "question": "多个实例抢同一个资源，怎么保证只有一个在干？",
+      "expected": "distributed-lock",
+      "got": "distributed-lock",
+      "via": "alias",
+      "correct": true,
+      "anyHit": true
+    },
+    {
+      "id": 7,
+      "question": "并发下单的时候怎么保证不会卖超？",
+      "expected": "oversell",
+      "got": "oversell",
+      "via": "alias",
+      "correct": true,
+      "anyHit": true
+    },
+    {
+      "id": 8,
+      "question": "写完立刻读，从库还没同步怎么办？",
+      "expected": "replica-lag",
+      "got": null,
+      "via": null,
+      "correct": false,
+      "anyHit": false
+    },
+    {
+      "id": 9,
+      "question": "单表太大，怎么拆？拆完跨表查询怎么办？",
+      "expected": "sharding",
+      "got": "sharding",
+      "via": "alias",
+      "correct": true,
+      "anyHit": true
+    },
+    {
+      "id": 10,
+      "question": "明明建了索引，为什么查询还是全表扫？",
+      "expected": "index-miss",
+      "got": "index-miss",
+      "via": "alias",
+      "correct": true,
+      "anyHit": true
+    },
+    {
+      "id": 11,
+      "question": "接口突然变慢，怎么定位是不是数据库的问题？",
+      "expected": "slow-query",
+      "got": null,
+      "via": null,
+      "correct": false,
+      "anyHit": false
+    },
+    {
+      "id": 12,
+      "question": "数据库连接数被打满，怎么排查和缓解？",
+      "expected": "connection-pool",
+      "got": "connection-pool",
+      "via": "title",
+      "correct": true,
+      "anyHit": true
+    },
+    {
+      "id": 13,
+      "question": "下游一直超时，怎么防止拖垮自己？",
+      "expected": "circuit-breaker",
+      "got": null,
+      "via": null,
+      "correct": false,
+      "anyHit": false
+    },
+    {
+      "id": 14,
+      "question": "突发流量把系统打挂，怎么控制进入的请求量？",
+      "expected": "rate-limit",
+      "got": "rate-limit",
+      "via": "alias",
+      "correct": true,
+      "anyHit": true
+    },
+    {
+      "id": 15,
+      "question": "新版本只让一部分用户先用，怎么做？",
+      "expected": "canary",
+      "got": null,
+      "via": null,
+      "correct": false,
+      "anyHit": false
+    },
+    {
+      "id": 16,
+      "question": "一个请求经过很多服务，怎么知道慢在哪一段？",
+      "expected": "tracing",
+      "got": null,
+      "via": null,
+      "correct": false,
+      "anyHit": false
+    },
+    {
+      "id": 17,
+      "question": "同一个订单重复提交，怎么识别是同一笔？",
+      "expected": "idempotent-key",
+      "got": "idempotent-key",
+      "via": "alias",
+      "correct": true,
+      "anyHit": true
+    },
+    {
+      "id": 18,
+      "question": "下单和扣库存不在一个事务里，怎么保证最后数据是对的？",
+      "expected": "eventual-consistency",
+      "got": "eventual-consistency",
+      "via": "alias",
+      "correct": true,
+      "anyHit": true
+    },
+    {
+      "id": 19,
+      "question": "单个 key 访问量特别大，怎么分散压力？",
+      "expected": "hot-key",
+      "got": "hot-key",
+      "via": "alias",
+      "correct": true,
+      "anyHit": true
+    },
+    {
+      "id": 20,
+      "question": "历史数据很多但很少查，怎么让在线查询更快？",
+      "expected": "hot-cold",
+      "got": null,
+      "via": null,
+      "correct": false,
+      "anyHit": false
+    }
+  ]
+}
