@@ -1,0 +1,743 @@
+{
+  "generatedAt": "2026-10-30T10:50:56.488Z",
+  "summary": {
+    "total": 72,
+    "errorSamples": 16,
+    "recall": 87.5,
+    "realSamples": 56,
+    "falseCorrections": 1,
+    "falseRate": 1.8,
+    "missed": [
+      "injected-10",
+      "injected-12"
+    ],
+    "falseIds": [
+      "real-18"
+    ]
+  },
+  "rows": [
+    {
+      "id": "real-1",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-2",
+      "source": "real",
+      "has_anchor": true,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-3",
+      "source": "real-corrected",
+      "has_anchor": false,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "SOAS",
+          "to": "SOS2"
+        }
+      ]
+    },
+    {
+      "id": "real-4",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-5",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-6",
+      "source": "real",
+      "has_anchor": true,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-7",
+      "source": "real",
+      "has_anchor": true,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-8",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-9",
+      "source": "real",
+      "has_anchor": true,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-10",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-11",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-12",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-13",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-14",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-15",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-16",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-17",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-18",
+      "source": "real",
+      "has_anchor": false,
+      "changed": true,
+      "corrected": false,
+      "expectedError": false,
+      "changes": [
+        {
+          "from": "SOS 2",
+          "to": "SOS2"
+        }
+      ]
+    },
+    {
+      "id": "real-19",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-20",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-21",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-22",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-23",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-24",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-25",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-26",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-27",
+      "source": "real",
+      "has_anchor": true,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-28",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-29",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-30",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-31",
+      "source": "real",
+      "has_anchor": true,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-32",
+      "source": "real-corrected",
+      "has_anchor": true,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "take shift",
+          "to": "TideShift"
+        }
+      ]
+    },
+    {
+      "id": "real-33",
+      "source": "real",
+      "has_anchor": true,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-34",
+      "source": "real",
+      "has_anchor": true,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-35",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-36",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-37",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-38",
+      "source": "real",
+      "has_anchor": true,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-39",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-40",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-41",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-42",
+      "source": "real-corrected",
+      "has_anchor": false,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "Take shift",
+          "to": "TideShift"
+        }
+      ]
+    },
+    {
+      "id": "real-43",
+      "source": "real-corrected",
+      "has_anchor": false,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "Tide shift",
+          "to": "TideShift"
+        }
+      ]
+    },
+    {
+      "id": "real-44",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-45",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-46",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-47",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-48",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-49",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-50",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-51",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-52",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-53",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-54",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-55",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-56",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-57",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-58",
+      "source": "real",
+      "has_anchor": true,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-59",
+      "source": "real",
+      "has_anchor": true,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "real-60",
+      "source": "real",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": true,
+      "expectedError": false,
+      "changes": []
+    },
+    {
+      "id": "injected-1",
+      "source": "injected",
+      "has_anchor": true,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "拍森",
+          "to": "Python"
+        }
+      ]
+    },
+    {
+      "id": "injected-2",
+      "source": "injected",
+      "has_anchor": false,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "type script",
+          "to": "TypeScript"
+        }
+      ]
+    },
+    {
+      "id": "injected-3",
+      "source": "injected",
+      "has_anchor": true,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "H P C",
+          "to": "HPC"
+        }
+      ]
+    },
+    {
+      "id": "injected-4",
+      "source": "injected",
+      "has_anchor": true,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "rat",
+          "to": "RAG"
+        }
+      ]
+    },
+    {
+      "id": "injected-5",
+      "source": "injected",
+      "has_anchor": false,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "react",
+          "to": "RAG"
+        }
+      ]
+    },
+    {
+      "id": "injected-6",
+      "source": "injected",
+      "has_anchor": false,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "lane graph",
+          "to": "LangGraph"
+        }
+      ]
+    },
+    {
+      "id": "injected-7",
+      "source": "injected",
+      "has_anchor": false,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "lane chain",
+          "to": "LangChain"
+        }
+      ]
+    },
+    {
+      "id": "injected-8",
+      "source": "injected",
+      "has_anchor": false,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "lane chain",
+          "to": "LangChain"
+        }
+      ]
+    },
+    {
+      "id": "injected-9",
+      "source": "injected",
+      "has_anchor": false,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "拍森",
+          "to": "Python"
+        }
+      ]
+    },
+    {
+      "id": "injected-10",
+      "source": "injected",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": false,
+      "expectedError": true,
+      "changes": []
+    },
+    {
+      "id": "injected-11",
+      "source": "injected",
+      "has_anchor": false,
+      "changed": true,
+      "corrected": true,
+      "expectedError": true,
+      "changes": [
+        {
+          "from": "拍森",
+          "to": "Python"
+        }
+      ]
+    },
+    {
+      "id": "injected-12",
+      "source": "injected",
+      "has_anchor": false,
+      "changed": false,
+      "corrected": false,
+      "expectedError": true,
+      "changes": []
+    }
+  ]
+}

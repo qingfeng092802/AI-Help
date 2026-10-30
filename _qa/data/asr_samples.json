@@ -1,0 +1,509 @@
+{
+  "generatedAt": "2026-10-30T10:50:56.370Z",
+  "samples": [
+    {
+      "id": "real-1",
+      "source": "real",
+      "original_text": "你好，陈一燕。我是北京蓝 v 技术属的赵一飞。今天由我来面试仿生与 AI 应用主题工程师岗位。",
+      "expected_text": "你好，陈一燕。我是北京蓝 v 技术属的赵一飞。今天由我来面试仿生与 AI 应用主题工程师岗位。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-2",
+      "source": "real",
+      "original_text": "是如何运用 Python 实现仿真流程自动化的？",
+      "expected_text": "是如何运用 Python 实现仿真流程自动化的？",
+      "has_anchor": true
+    },
+    {
+      "id": "real-3",
+      "source": "real-corrected",
+      "original_text": "在项目中使用 SOAS。",
+      "expected_text": "在项目中使用 SOS2。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-4",
+      "source": "real",
+      "original_text": "在在在在运用 TypeScript 进行项目开发时。",
+      "expected_text": "在在在在运用 TypeScript 进行项目开发时。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-5",
+      "source": "real",
+      "original_text": "如何确保 AI 编排落地与客户现场部署的顺利进行？",
+      "expected_text": "如何确保 AI 编排落地与客户现场部署的顺利进行？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-6",
+      "source": "real",
+      "original_text": "你平时怎么用 AI 工具学习新技术？举个例子。",
+      "expected_text": "你平时怎么用 AI 工具学习新技术？举个例子。",
+      "has_anchor": true
+    },
+    {
+      "id": "real-7",
+      "source": "real",
+      "original_text": "了解 HPC 或 SLURM 作业调度吗？",
+      "expected_text": "了解 HPC 或 SLURM 作业调度吗？",
+      "has_anchor": true
+    },
+    {
+      "id": "real-8",
+      "source": "real",
+      "original_text": "什么是 Agent？",
+      "expected_text": "什么是 Agent？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-9",
+      "source": "real",
+      "original_text": "怎么解决 RAG 检索？",
+      "expected_text": "怎么解决 RAG 检索？",
+      "has_anchor": true
+    },
+    {
+      "id": "real-10",
+      "source": "real",
+      "original_text": "怎么解决 RAG 出现幻觉？",
+      "expected_text": "怎么解决 RAG 出现幻觉？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-11",
+      "source": "real",
+      "original_text": "负责 prompt 调试。",
+      "expected_text": "负责 prompt 调试。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-12",
+      "source": "real",
+      "original_text": "你平时是怎么使用 Cloud Code 的？",
+      "expected_text": "你平时是怎么使用 Cloud Code 的？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-13",
+      "source": "real",
+      "original_text": "什么是 LangGraph？",
+      "expected_text": "什么是 LangGraph？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-14",
+      "source": "real",
+      "original_text": "什么是 langchain？",
+      "expected_text": "什么是 langchain？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-15",
+      "source": "real",
+      "original_text": "你对 LangChain 有什么理解？",
+      "expected_text": "你对 LangChain 有什么理解？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-16",
+      "source": "real",
+      "original_text": "你是怎么用运用 Long Graph 的？",
+      "expected_text": "你是怎么用运用 Long Graph 的？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-17",
+      "source": "real",
+      "original_text": "问你点有关 Python 的问题。",
+      "expected_text": "问你点有关 Python 的问题。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-18",
+      "source": "real",
+      "original_text": "当时我试了线性化，但误差太大。后来用 SOS 2把二次项拆成多个线性段，再用二进制变量控制每个时段的线性段选择，最后误差控制在了5%以内。你凭什么说你这个约束是安全的？",
+      "expected_text": "当时我试了线性化，但误差太大。后来用 SOS 2把二次项拆成多个线性段，再用二进制变量控制每个时段的线性段选择，最后误差控制在了5%以内。你凭什么说你这个约束是安全的？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-19",
+      "source": "real",
+      "original_text": "你没用过 NARS，我这有货，要装软件可以网已经提交作业，你看得了吗？",
+      "expected_text": "你没用过 NARS，我这有货，要装软件可以网已经提交作业，你看得了吗？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-20",
+      "source": "real",
+      "original_text": "你为什么转行 AI？",
+      "expected_text": "你为什么转行 AI？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-21",
+      "source": "real",
+      "original_text": "你用 AI 做过什么产品？",
+      "expected_text": "你用 AI 做过什么产品？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-22",
+      "source": "real",
+      "original_text": "Fire, be quiet, review here.",
+      "expected_text": "Fire, be quiet, review here.",
+      "has_anchor": false
+    },
+    {
+      "id": "real-23",
+      "source": "real",
+      "original_text": "请介绍一下你的 TED 演讲。",
+      "expected_text": "请介绍一下你的 TED 演讲。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-24",
+      "source": "real",
+      "original_text": "Take it safe.",
+      "expected_text": "Take it safe.",
+      "has_anchor": false
+    },
+    {
+      "id": "real-25",
+      "source": "real",
+      "original_text": "Take the shift.",
+      "expected_text": "Take the shift.",
+      "has_anchor": false
+    },
+    {
+      "id": "real-26",
+      "source": "real",
+      "original_text": "你平常是怎么使用 AI 的？",
+      "expected_text": "你平常是怎么使用 AI 的？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-27",
+      "source": "real",
+      "original_text": "什么是 Deepseek 和 Flash 模型？",
+      "expected_text": "什么是 Deepseek 和 Flash 模型？",
+      "has_anchor": true
+    },
+    {
+      "id": "real-28",
+      "source": "real",
+      "original_text": "什么是 Big M",
+      "expected_text": "什么是 Big M",
+      "has_anchor": false
+    },
+    {
+      "id": "real-29",
+      "source": "real",
+      "original_text": "什么是 pandas？",
+      "expected_text": "什么是 pandas？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-30",
+      "source": "real",
+      "original_text": "什么是 NAND 啊？",
+      "expected_text": "什么是 NAND 啊？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-31",
+      "source": "real",
+      "original_text": "你是能动专业的，为什么想做仿真和 AI 应用助理工程师？你觉得你比计算机专业的人优势在哪？",
+      "expected_text": "你是能动专业的，为什么想做仿真和 AI 应用助理工程师？你觉得你比计算机专业的人优势在哪？",
+      "has_anchor": true
+    },
+    {
+      "id": "real-32",
+      "source": "real-corrected",
+      "original_text": "你的 take shift 项目里，输入的是负荷、电价、气温，输入的是调度计划。具体讲讲你的 Python 脚本是怎么做数据清洗和格式转换的？",
+      "expected_text": "你的 TideShift 项目里，输入的是负荷、电价、气温，输入的是调度计划。具体讲讲你的 Python 脚本是怎么做数据清洗和格式转换的？",
+      "has_anchor": true
+    },
+    {
+      "id": "real-33",
+      "source": "real",
+      "original_text": "如果让你从仿真软件，比如 A N S Y S 中导入一堆 Jason 格式的数据的网格和温度数据，去处理。",
+      "expected_text": "如果让你从仿真软件，比如 A N S Y S 中导入一堆 Jason 格式的数据的网格和温度数据，去处理。",
+      "has_anchor": true
+    },
+    {
+      "id": "real-34",
+      "source": "real",
+      "original_text": "如果让你从仿真软件导出一堆 json 格式的数据、网格和温度数据，提取出每个工况的最高温度，并按工况编号入库，你打算怎么写这个处理脚本？",
+      "expected_text": "如果让你从仿真软件导出一堆 json 格式的数据、网格和温度数据，提取出每个工况的最高温度，并按工况编号入库，你打算怎么写这个处理脚本？",
+      "has_anchor": true
+    },
+    {
+      "id": "real-35",
+      "source": "real",
+      "original_text": "这个你打算怎么用 AI 做工作流？",
+      "expected_text": "这个你打算怎么用 AI 做工作流？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-36",
+      "source": "real",
+      "original_text": "如果客户给的数据量非常大，比如几个 G 的 CSV。",
+      "expected_text": "如果客户给的数据量非常大，比如几个 G 的 CSV。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-37",
+      "source": "real",
+      "original_text": "你简历里面写了用 SOS2处理电池二次产热，你能用通俗的话讲讲为什么用前去逼近，误差方向就是保持安全的，这和传热学有",
+      "expected_text": "你简历里面写了用 SOS2处理电池二次产热，你能用通俗的话讲讲为什么用前去逼近，误差方向就是保持安全的，这和传热学有",
+      "has_anchor": false
+    },
+    {
+      "id": "real-38",
+      "source": "real",
+      "original_text": "如果我们要你做一个芯片散热的板级热仿真，你虽然没用过 ANSYS，但你怎么在你这个储能大系统里学到的传热学知识，应用到这种小尺度的板级仿真上？",
+      "expected_text": "如果我们要你做一个芯片散热的板级热仿真，你虽然没用过 ANSYS，但你怎么在你这个储能大系统里学到的传热学知识，应用到这种小尺度的板级仿真上？",
+      "has_anchor": true
+    },
+    {
+      "id": "real-39",
+      "source": "real",
+      "original_text": "Take the ship.",
+      "expected_text": "Take the ship.",
+      "has_anchor": false
+    },
+    {
+      "id": "real-40",
+      "source": "real",
+      "original_text": "Long graph.",
+      "expected_text": "Long graph.",
+      "has_anchor": false
+    },
+    {
+      "id": "real-41",
+      "source": "real",
+      "original_text": "美，NumPy 谐音，纳姆派。",
+      "expected_text": "美，NumPy 谐音，纳姆派。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-42",
+      "source": "real-corrected",
+      "original_text": "Take shift.",
+      "expected_text": "TideShift.",
+      "has_anchor": false
+    },
+    {
+      "id": "real-43",
+      "source": "real-corrected",
+      "original_text": "Tide shift.",
+      "expected_text": "TideShift.",
+      "has_anchor": false
+    },
+    {
+      "id": "real-44",
+      "source": "real",
+      "original_text": "Tightly.",
+      "expected_text": "Tightly.",
+      "has_anchor": false
+    },
+    {
+      "id": "real-45",
+      "source": "real",
+      "original_text": "介绍一下你的 RAG 项目。",
+      "expected_text": "介绍一下你的 RAG 项目。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-46",
+      "source": "real",
+      "original_text": "Trinity.",
+      "expected_text": "Trinity.",
+      "has_anchor": false
+    },
+    {
+      "id": "real-47",
+      "source": "real",
+      "original_text": "Linux 英 ˈlɪnəks 美 ˈlɪnəks 音节",
+      "expected_text": "Linux 英 ˈlɪnəks 美 ˈlɪnəks 音节",
+      "has_anchor": false
+    },
+    {
+      "id": "real-48",
+      "source": "real",
+      "original_text": "Planner，英 ˈplænə 美 ˈplænər 音节，Planner，重音在首音节。谐音参考普兰讷。发音。",
+      "expected_text": "Planner，英 ˈplænə 美 ˈplænər 音节，Planner，重音在首音节。谐音参考普兰讷。发音。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-49",
+      "source": "real",
+      "original_text": "Executor, in Executor, may Executor.",
+      "expected_text": "Executor, in Executor, may Executor.",
+      "has_anchor": false
+    },
+    {
+      "id": "real-50",
+      "source": "real",
+      "original_text": "您亲手完成过什么 Python 项目？输入输出是什么？遇到问题怎么排查？如何确认结果正确？",
+      "expected_text": "您亲手完成过什么 Python 项目？输入输出是什么？遇到问题怎么排查？如何确认结果正确？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-51",
+      "source": "real",
+      "original_text": "如用过 AI 请说明你完成你自己完成和检查的部分。",
+      "expected_text": "如用过 AI 请说明你完成你自己完成和检查的部分。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-52",
+      "source": "real",
+      "original_text": "这个那个什么？我想看看 AI Agent 的开发方向。",
+      "expected_text": "这个那个什么？我想看看 AI Agent 的开发方向。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-53",
+      "source": "real",
+      "original_text": "你你大概什么时候接触这些 AI 的这些内容并实操呢？",
+      "expected_text": "你你大概什么时候接触这些 AI 的这些内容并实操呢？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-54",
+      "source": "real",
+      "original_text": "嗯，你接着说。嗯，你在哪些地方找到 A AI 的一些结合点？怎么想到它？",
+      "expected_text": "嗯，你接着说。嗯，你在哪些地方找到 A AI 的一些结合点？怎么想到它？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-55",
+      "source": "real",
+      "original_text": "这些 idea idea 是你想的吗？还是说是谁给你指导啊？还是说在学课程的时候？",
+      "expected_text": "这些 idea idea 是你想的吗？还是说是谁给你指导啊？还是说在学课程的时候？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-56",
+      "source": "real",
+      "original_text": "为什么要多 Agent 单个 Agent 解决不了吗？",
+      "expected_text": "为什么要多 Agent 单个 Agent 解决不了吗？",
+      "has_anchor": false
+    },
+    {
+      "id": "real-57",
+      "source": "real",
+      "original_text": "你先给我讲一下，你最近这三三个月吧，三个多月的这个学习和这个做项目的过程中，你你学到了最大的这个 AI 能帮你干什么？你自己总结一下。",
+      "expected_text": "你先给我讲一下，你最近这三三个月吧，三个多月的这个学习和这个做项目的过程中，你你学到了最大的这个 AI 能帮你干什么？你自己总结一下。",
+      "has_anchor": false
+    },
+    {
+      "id": "real-58",
+      "source": "real",
+      "original_text": "开发工具、 AI 工具都算。",
+      "expected_text": "开发工具、 AI 工具都算。",
+      "has_anchor": true
+    },
+    {
+      "id": "real-59",
+      "source": "real",
+      "original_text": "因为因为我这个职位叫仿真与 AI 助理工程师。",
+      "expected_text": "因为因为我这个职位叫仿真与 AI 助理工程师。",
+      "has_anchor": true
+    },
+    {
+      "id": "real-60",
+      "source": "real",
+      "original_text": "Simulink Simulink 用了它来干嘛？",
+      "expected_text": "Simulink Simulink 用了它来干嘛？",
+      "has_anchor": false
+    },
+    {
+      "id": "injected-1",
+      "source": "injected",
+      "original_text": "是如何运用 拍森 实现仿真流程自动化的？",
+      "expected_text": "是如何运用 Python 实现仿真流程自动化的？",
+      "has_anchor": true
+    },
+    {
+      "id": "injected-2",
+      "source": "injected",
+      "original_text": "在在在在运用 type script 进行项目开发时。",
+      "expected_text": "在在在在运用 TypeScript 进行项目开发时。",
+      "has_anchor": false
+    },
+    {
+      "id": "injected-3",
+      "source": "injected",
+      "original_text": "了解 H P C 或 SLURM 作业调度吗？",
+      "expected_text": "了解 HPC 或 SLURM 作业调度吗？",
+      "has_anchor": true
+    },
+    {
+      "id": "injected-4",
+      "source": "injected",
+      "original_text": "怎么解决 rat 检索？",
+      "expected_text": "怎么解决 RAG 检索？",
+      "has_anchor": true
+    },
+    {
+      "id": "injected-5",
+      "source": "injected",
+      "original_text": "怎么解决 react 出现幻觉？",
+      "expected_text": "怎么解决 RAG 出现幻觉？",
+      "has_anchor": false
+    },
+    {
+      "id": "injected-6",
+      "source": "injected",
+      "original_text": "什么是 lane graph？",
+      "expected_text": "什么是 LangGraph？",
+      "has_anchor": false
+    },
+    {
+      "id": "injected-7",
+      "source": "injected",
+      "original_text": "什么是 lane chain？",
+      "expected_text": "什么是 langchain？",
+      "has_anchor": false
+    },
+    {
+      "id": "injected-8",
+      "source": "injected",
+      "original_text": "你对 lane chain 有什么理解？",
+      "expected_text": "你对 LangChain 有什么理解？",
+      "has_anchor": false
+    },
+    {
+      "id": "injected-9",
+      "source": "injected",
+      "original_text": "问你点有关 拍森 的问题。",
+      "expected_text": "问你点有关 Python 的问题。",
+      "has_anchor": false
+    },
+    {
+      "id": "injected-10",
+      "source": "injected",
+      "original_text": "介绍一下你的 rat 项目。",
+      "expected_text": "介绍一下你的 RAG 项目。",
+      "has_anchor": false
+    },
+    {
+      "id": "injected-11",
+      "source": "injected",
+      "original_text": "您亲手完成过什么 拍森 项目？输入输出是什么？遇到问题怎么排查？如何确认结果正确？",
+      "expected_text": "您亲手完成过什么 Python 项目？输入输出是什么？遇到问题怎么排查？如何确认结果正确？",
+      "has_anchor": false
+    },
+    {
+      "id": "injected-12",
+      "source": "injected",
+      "original_text": "simu link Simulink 用了它来干嘛？",
+      "expected_text": "Simulink Simulink 用了它来干嘛？",
+      "has_anchor": false
+    }
+  ]
+}
