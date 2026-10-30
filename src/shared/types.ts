@@ -67,6 +67,10 @@ export interface ConversationTurn {
   speakerLabel: SpeakerLabel
   /** 截图以 base64 data URL 形式随历史保存 */
   screenshotData?: string | null
+  /** 这道题是否命中了知识库（复盘报告用） */
+  kbMatched?: boolean
+  /** 复盘时是否已一键入库 */
+  kbImported?: boolean
   /**
    * 被热键重答覆盖掉的旧答案（最多保留 1 条）。
    * 覆盖不新增 turn，旧版留在这里供复盘与导出对照。

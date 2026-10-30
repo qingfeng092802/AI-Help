@@ -31326,6 +31326,14 @@ function buildMockScoreSection(session, turns) {
   }
   return lines;
 }
+function firstSentence(text) {
+  const value = String(text ?? "").trim();
+  const punct = /[。！？!?]/.exec(value);
+  const newline = value.indexOf(String.fromCharCode(10));
+  const cuts = [punct ? punct.index + 1 : -1, newline].filter((index) => index >= 0);
+  const end = cuts.length ? Math.min(...cuts) : value.length;
+  return value.slice(0, end).trim();
+}
 function buildMarkdown(session, options) {
   const turns = orderedTurns(session);
   const exportedAt = options.exportedAt ?? Date.now();
@@ -31357,6 +31365,16 @@ function buildMarkdown(session, options) {
   }
   lines.push("---");
   lines.push("");
+  if (turns.length > 0) {
+    lines.push("## \u590D\u76D8\u6E05\u5355");
+    lines.push("");
+    turns.forEach((turn, index) => {
+      const status = turn.kbMatched ? "\u5DF2\u547D\u4E2D\u77E5\u8BC6\u5E93" : "\u672A\u547D\u4E2D\u77E5\u8BC6\u5E93";
+      lines.push(`- \u7B2C ${index + 1} \u9898\uFF08${status}\uFF09\uFF1A${turn.question.trim() || "\uFF08\u65E0\u95EE\u9898\u6587\u672C\uFF09"}`);
+      lines.push(`  - \u63D0\u793A\u8981\u70B9\uFF1A${firstSentence(turn.answer)}`);
+    });
+    lines.push("");
+  }
   if ((session.candidateTranscripts ?? []).length > 0) {
     lines.push("## \u5019\u9009\u4EBA\u81EA\u8FF0\uFF08\u5DF2\u5FFD\u7565\uFF0CAI \u672A\u4F5C\u7B54\uFF09");
     lines.push("");
@@ -31444,6 +31462,16 @@ function buildText(session, options) {
     lines.push("\u3010\u9762\u8BD5\u80CC\u666F\u3011");
     lines.push(session.context.trim());
   }
+  if (turns.length > 0) {
+    lines.push("");
+    lines.push("\u3010\u590D\u76D8\u6E05\u5355\u3011");
+    turns.forEach((turn, index) => {
+      lines.push(
+        `${index + 1}. [${turn.kbMatched ? "\u5DF2\u547D\u4E2D" : "\u672A\u547D\u4E2D"}] ${turn.question.trim() || "\uFF08\u65E0\u95EE\u9898\u6587\u672C\uFF09"}`
+      );
+      lines.push(`   \u8981\u70B9\uFF1A${firstSentence(turn.answer)}`);
+    });
+  }
   if ((session.candidateTranscripts ?? []).length > 0) {
     lines.push("");
     lines.push("\u3010\u5019\u9009\u4EBA\u81EA\u8FF0\uFF08\u5DF2\u5FFD\u7565\uFF09\u3011");
@@ -31517,6 +31545,8 @@ function buildJson(session, options) {
         /** 四维分项；正式面试没有评分，为 null */
         dimensions: turn.dimensions ?? null,
         speakerLabel: turn.speakerLabel,
+        kbMatched: turn.kbMatched ?? null,
+        kbImported: turn.kbImported ?? null,
         createdAt: turn.createdAt,
         // 只给导出目录内的相对路径，绝不把 base64 写进 JSON
         screenshot: shotRef(options.plan, turn.id)
@@ -34819,6 +34849,23 @@ async function main() {
   ok("\u7A97\u53E3\u5185\u53D6\u5CF0\u503C", trailingPeak([{ at: 1e3, db: -50 }, { at: 2500, db: -30 }, { at: 3900, db: -100 }], 4e3, 2e3) === -30);
   ok("\u7A97\u53E3\u5916\u6837\u672C\u88AB\u5FFD\u7565", trailingPeak([{ at: 100, db: -20 }, { at: 3500, db: -60 }], 4e3, 2e3) === -60);
   ok("\u5168\u5728\u7A97\u53E3\u5916\u8FD4\u56DE -Infinity", trailingPeak([{ at: 0, db: -20 }], 5e3, 2e3) === Number.NEGATIVE_INFINITY);
+  console.log("");
+  console.log("==================== S. \u590D\u76D8\u62A5\u544A\u5BFC\u51FA ====================");
+  const reviewSession = {
+    ...supersededSession,
+    id: "s-review",
+    turns: [
+      { ...supersededSession.turns[0], id: "r1", question: "\u8BA2\u5355\u7CFB\u7EDF\u96BE\u70B9\u662F\u4EC0\u4E48", answer: "\u6700\u96BE\u7684\u662F\u5E93\u5B58\u4E00\u81F4\u6027\uFF0C\u6211\u4EEC\u7528\u9884\u6263\u52A0\u5BF9\u8D26\u3002", kbMatched: true },
+      { ...supersededSession.turns[0], id: "r2", question: "\u4F60\u4E86\u89E3\u6211\u4EEC\u516C\u53F8\u5417", answer: "\u4E86\u89E3\uFF0C\u5B57\u8282\u7535\u5546\u3002", kbMatched: false, kbImported: true }
+    ]
+  };
+  const reviewMd = buildExportContent(reviewSession, "md", { exportedAt: 1 });
+  ok("Markdown \u542B\u590D\u76D8\u6E05\u5355", reviewMd.includes("## \u590D\u76D8\u6E05\u5355") && reviewMd.includes("\u5DF2\u547D\u4E2D\u77E5\u8BC6\u5E93") && reviewMd.includes("\u672A\u547D\u4E2D\u77E5\u8BC6\u5E93"));
+  ok("\u590D\u76D8\u6E05\u5355\u542B\u63D0\u793A\u8981\u70B9", reviewMd.includes("\u63D0\u793A\u8981\u70B9\uFF1A\u6700\u96BE\u7684\u662F\u5E93\u5B58\u4E00\u81F4\u6027"));
+  const reviewTxt = buildExportContent(reviewSession, "txt", { exportedAt: 1 });
+  ok("TXT \u542B\u590D\u76D8\u6E05\u5355", reviewTxt.includes("\u3010\u590D\u76D8\u6E05\u5355\u3011"));
+  const reviewJson = JSON.parse(buildExportContent(reviewSession, "json", { exportedAt: 1 }));
+  ok("JSON \u542B\u547D\u4E2D\u6807\u8BB0", reviewJson.session.turns[0].kbMatched === true && reviewJson.session.turns[1].kbMatched === false);
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {

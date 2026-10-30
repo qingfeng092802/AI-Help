@@ -240,3 +240,49 @@ test('提示板热键指令：换角度重答覆盖上一轮答案，不新增�
   // 请求体里带上了「换个技术维度」的指令
   expect(JSON.stringify(stub.requests.at(-1)?.body ?? {})).toContain('换一个技术维度')
 })
+
+test('复盘报告：未命中的问题可一键入库', async () => {
+  const { main, overlay } = app
+
+  await main.locator('[data-testid="setup-role"]').fill('后端工程师')
+  await main.locator('[data-testid="setup-start"]').click()
+  await expect(main.locator('[data-testid="setup-end"]')).toBeVisible()
+
+  const sessionId = await overlay.evaluate(async () => {
+    const sessions = await window.api.session.list()
+    return sessions[0].id as string
+  })
+  stub.setAnswer('最难的是库存一致性，我们用预扣加对账。')
+  await overlay.evaluate(
+    async ({ id }) => {
+      await window.api.ai.ask({
+        requestId: 'e2e-review-1',
+        sessionId: id,
+        question: '订单系统难点是什么'
+      })
+    },
+    { id: sessionId }
+  )
+  await expect.poll(() => dbOrNull()?.sessions[0]?.turns.length ?? 0).toBe(1)
+
+  await main.locator('[data-testid="nav-history"]').click()
+  await main.locator('main button').filter({ hasText: '后端工程师' }).first().click()
+  await main.locator('[data-testid="history-review"]').click()
+  await expect(main.locator('[data-testid="history-review-panel"]')).toBeVisible()
+  await expect(main.locator('[data-testid="history-review-panel"]')).toContainText('订单系统难点是什么')
+  await expect(main.locator('[data-testid="history-review-panel"]')).toContainText('未命中知识库')
+
+  await main.getByRole('button', { name: '一键入库' }).first().click()
+  await expect(main.locator('[data-testid="review-import-kb"]')).toBeVisible()
+  await main.locator('[data-testid="review-import-save"]').click()
+
+  await expect
+    .poll(
+      () =>
+        dbOrNull()?.knowledgeBases.some((kb) =>
+          kb.entries.some((entry) => entry.title === '订单系统难点是什么')
+        ) ?? false,
+      { timeout: 10_000 }
+    )
+    .toBe(true)
+})

@@ -4,6 +4,7 @@ import Markdown from '../components/Markdown'
 import MockOverview from '../components/MockOverview'
 import { DimensionBars, ScoreBadge } from '../components/ScoreViews'
 import { EXPORT_FORMATS, type ExportFormat } from '@shared/export'
+import type { ConversationTurn } from '@shared/types'
 
 /**
  * 截图懒加载（BUG-02）。
@@ -68,6 +69,44 @@ export default function HistoryPage(): JSX.Element {
   const [previewImage, setPreviewImage] = useState<string | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const knowledgeBases = useAppStore((state) => state.knowledgeBases)
+  const reloadKnowledgeBases = useAppStore((state) => state.reloadKnowledgeBases)
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [importTurn, setImportTurn] = useState<ConversationTurn | null>(null)
+  const [importKbId, setImportKbId] = useState('')
+  const [importTitle, setImportTitle] = useState('')
+  const [importContent, setImportContent] = useState('')
+  const [importing, setImporting] = useState(false)
+
+  const openImport = (turn: ConversationTurn): void => {
+    setImportTurn(turn)
+    setImportTitle((turn.question || '未命名问题').slice(0, 80))
+    setImportContent(turn.answer)
+    setImportKbId(
+      (selected?.activeKBIds ?? [])[0] ?? knowledgeBases[0]?.id ?? ''
+    )
+  }
+
+  const confirmImport = async (): Promise<void> => {
+    if (!importTurn || !selected || !importKbId || importing) return
+    setImporting(true)
+    try {
+      await window.api.kb.addEntry(importKbId, {
+        title: importTitle.trim() || '未命名问题',
+        content: importContent,
+        source: 'review'
+      })
+      await window.api.session.updateTurn(selected.id, importTurn.id, { kbImported: true })
+      await reloadSessions()
+      await reloadKnowledgeBases()
+      showToast('已写入知识库', 'success')
+      setImportTurn(null)
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '入库失败', 'error')
+    } finally {
+      setImporting(false)
+    }
+  }
 
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase()
@@ -251,6 +290,15 @@ export default function HistoryPage(): JSX.Element {
 
               <button
                 type="button"
+                className="btn-secondary h-9 px-3.5 text-xs"
+                data-testid="history-review"
+                onClick={() => setReviewOpen((open) => !open)}
+              >
+                {reviewOpen ? '收起复盘报告' : '生成复盘报告'}
+              </button>
+
+              <button
+                type="button"
                 className="btn-danger h-9 px-3.5 text-xs"
                 onClick={() => void removeSession(selected.id)}
               >
@@ -259,6 +307,51 @@ export default function HistoryPage(): JSX.Element {
             </div>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
+              {reviewOpen && (
+                <div className="card p-4" data-testid="history-review-panel">
+                  <div className="mb-2 flex items-center justify-between">
+                    <div className="text-sm font-semibold">复盘报告</div>
+                    <span className="text-xs text-app-muted">共 {selected.turns.length} 题</span>
+                  </div>
+                  <ul className="flex flex-col gap-3">
+                    {[...selected.turns]
+                      .sort((a, b) => a.createdAt - b.createdAt)
+                      .map((turn, index) => (
+                        <li
+                          key={turn.id}
+                          className="rounded-xl border border-app-border/10 p-3"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="pill-muted">第 {index + 1} 题</span>
+                            <span className={turn.kbMatched ? 'pill-success' : 'pill-warning'}>
+                              {turn.kbMatched ? '已命中知识库' : '未命中知识库'}
+                            </span>
+                            {!turn.kbMatched &&
+                              (turn.kbImported ? (
+                                <span className="pill-info">已入库</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="ml-auto text-xs font-medium text-accent"
+                                  data-testid={`review-import-${turn.id}`}
+                                  onClick={() => openImport(turn)}
+                                >
+                                  一键入库
+                                </button>
+                              ))}
+                          </div>
+                          <div className="mt-2 text-sm font-medium leading-relaxed">
+                            {turn.question}
+                          </div>
+                          <div className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-app-text/85">
+                            {turn.answer}
+                          </div>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
+
               <MockOverview session={selected} />
 
               {(selected.candidateTranscripts ?? []).length > 0 && (
@@ -364,6 +457,58 @@ export default function HistoryPage(): JSX.Element {
       </div>
 
       {/* 截图大图预览 */}
+      {importTurn && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-8"
+          onClick={() => setImportTurn(null)}
+        >
+          <div className="card w-full max-w-[560px] p-5" onClick={(event) => event.stopPropagation()}>
+            <div className="mb-3 text-base font-semibold">一键入库</div>
+            <label className="label">目标知识库</label>
+            <select
+              className="input"
+              data-testid="review-import-kb"
+              value={importKbId}
+              onChange={(event) => setImportKbId(event.target.value)}
+            >
+              {knowledgeBases.map((kb) => (
+                <option key={kb.id} value={kb.id}>
+                  {kb.name}
+                </option>
+              ))}
+            </select>
+            <label className="label mt-3">标题</label>
+            <input
+              className="input"
+              data-testid="review-import-title"
+              value={importTitle}
+              onChange={(event) => setImportTitle(event.target.value)}
+            />
+            <label className="label mt-3">内容</label>
+            <textarea
+              className="input min-h-[140px] font-normal"
+              data-testid="review-import-content"
+              value={importContent}
+              onChange={(event) => setImportContent(event.target.value)}
+            />
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button type="button" className="btn-secondary h-9 px-3.5 text-xs" onClick={() => setImportTurn(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn-primary h-9 px-3.5 text-xs"
+                data-testid="review-import-save"
+                disabled={importing || !importKbId}
+                onClick={() => void confirmImport()}
+              >
+                {importing ? '正在写入…' : '保存'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {previewImage && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-10"

@@ -142,7 +142,9 @@ const TURN_WRITABLE_KEYS = new Set([
   'speakerLabel',
   'category',
   'screenshotData',
-  'supersededAnswers'
+  'supersededAnswers',
+  'kbMatched',
+  'kbImported'
 ])
 
 function pickWritable(
@@ -1289,7 +1291,14 @@ function registerAiHandlers(): void {
           // 会话已结束就不再写历史：提示板可能还握着一份过期引用（例如刚被结束、
           // 或渲染进程没来得及清），这里在权威层再挡一次，避免答案落进已结束的会话。
           if (saveTurn && session && !session.endedAt) {
-            turnId = database.addTurn(sessionId, { question, answer, speakerLabel: 'interviewer' })?.id
+            const savedTurn = database.addTurn(sessionId, {
+              question,
+              answer,
+              speakerLabel: 'interviewer'
+            })
+            turnId = savedTurn?.id
+            // 复盘报告要知道这道题有没有命中资料库
+            if (turnId) database.updateTurn(sessionId, turnId, { kbMatched: Boolean(kbMatch) })
           }
           broadcastToAll('ai:done', { requestId, text: answer, turnId })
           return { ok: true, text: answer, turnId }

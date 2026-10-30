@@ -2930,6 +2930,24 @@ async function main(): Promise<void> {
   ok('窗口外样本被忽略', trailingPeak([{ at: 100, db: -20 }, { at: 3500, db: -60 }], 4000, 2000) === -60)
   ok('全在窗口外返回 -Infinity', trailingPeak([{ at: 0, db: -20 }], 5000, 2000) === Number.NEGATIVE_INFINITY)
 
+  console.log('')
+  console.log('==================== S. 复盘报告导出 ====================')
+  const reviewSession = {
+    ...supersededSession,
+    id: 's-review',
+    turns: [
+      { ...supersededSession.turns[0], id: 'r1', question: '订单系统难点是什么', answer: '最难的是库存一致性，我们用预扣加对账。', kbMatched: true },
+      { ...supersededSession.turns[0], id: 'r2', question: '你了解我们公司吗', answer: '了解，字节电商。', kbMatched: false, kbImported: true }
+    ]
+  } as InterviewSession
+  const reviewMd = buildExportContent(reviewSession, 'md', { exportedAt: 1 })
+  ok('Markdown 含复盘清单', reviewMd.includes('## 复盘清单') && reviewMd.includes('已命中知识库') && reviewMd.includes('未命中知识库'))
+  ok('复盘清单含提示要点', reviewMd.includes('提示要点：最难的是库存一致性'))
+  const reviewTxt = buildExportContent(reviewSession, 'txt', { exportedAt: 1 })
+  ok('TXT 含复盘清单', reviewTxt.includes('【复盘清单】'))
+  const reviewJson = JSON.parse(buildExportContent(reviewSession, 'json', { exportedAt: 1 }))
+  ok('JSON 含命中标记', reviewJson.session.turns[0].kbMatched === true && reviewJson.session.turns[1].kbMatched === false)
+
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)
   if (failures.length) {

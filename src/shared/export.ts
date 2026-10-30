@@ -189,6 +189,16 @@ function buildMockScoreSection(
   return lines
 }
 
+/** 取回答的第一句（复盘清单里的一句话要点） */
+function firstSentence(text: string): string {
+  const value = String(text ?? '').trim()
+  const punct = /[。！？!?]/.exec(value)
+  const newline = value.indexOf(String.fromCharCode(10))
+  const cuts = [punct ? punct.index + 1 : -1, newline].filter((index) => index >= 0)
+  const end = cuts.length ? Math.min(...cuts) : value.length
+  return value.slice(0, end).trim()
+}
+
 function buildMarkdown(session: InterviewSession, options: BuildExportOptions): string {
   const turns = orderedTurns(session)
   const exportedAt = options.exportedAt ?? Date.now()
@@ -224,6 +234,17 @@ function buildMarkdown(session: InterviewSession, options: BuildExportOptions): 
 
   lines.push('---')
   lines.push('')
+
+  if (turns.length > 0) {
+    lines.push('## 复盘清单')
+    lines.push('')
+    turns.forEach((turn, index) => {
+      const status = turn.kbMatched ? '已命中知识库' : '未命中知识库'
+      lines.push(`- 第 ${index + 1} 题（${status}）：${turn.question.trim() || '（无问题文本）'}`)
+      lines.push(`  - 提示要点：${firstSentence(turn.answer)}`)
+    })
+    lines.push('')
+  }
 
   if ((session.candidateTranscripts ?? []).length > 0) {
     lines.push('## 候选人自述（已忽略，AI 未作答）')
@@ -327,6 +348,17 @@ function buildText(session: InterviewSession, options: BuildExportOptions): stri
     lines.push(session.context.trim())
   }
 
+  if (turns.length > 0) {
+    lines.push('')
+    lines.push('【复盘清单】')
+    turns.forEach((turn, index) => {
+      lines.push(
+        `${index + 1}. [${turn.kbMatched ? '已命中' : '未命中'}] ${turn.question.trim() || '（无问题文本）'}`
+      )
+      lines.push(`   要点：${firstSentence(turn.answer)}`)
+    })
+  }
+
   if ((session.candidateTranscripts ?? []).length > 0) {
     lines.push('')
     lines.push('【候选人自述（已忽略）】')
@@ -406,6 +438,8 @@ function buildJson(session: InterviewSession, options: BuildExportOptions): stri
         /** 四维分项；正式面试没有评分，为 null */
         dimensions: turn.dimensions ?? null,
         speakerLabel: turn.speakerLabel,
+        kbMatched: turn.kbMatched ?? null,
+        kbImported: turn.kbImported ?? null,
         createdAt: turn.createdAt,
         // 只给导出目录内的相对路径，绝不把 base64 写进 JSON
         screenshot: shotRef(options.plan, turn.id)
