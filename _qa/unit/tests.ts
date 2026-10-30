@@ -72,8 +72,11 @@ import {
   buildMatchQuery,
   effectiveEntryTitle,
   findKbMatch,
+  getKbCacheStats,
   isFollowUpQuestion,
-  normalizeAliases
+  normalizeAliases,
+  resetKbCache,
+  warmKbCache
 } from '../../src/shared/kbMatch'
 import { KB_ENTRY_CHAR_LIMIT, KB_MAX_ENTRIES_PER_REQUEST } from '../../src/shared/kbLimits'
 import {
@@ -2672,6 +2675,62 @@ async function main(): Promise<void> {
   ok('设置关闭时不保护', !shouldProtectContent(false, undefined))
   ok('IA_SCREENSHOT_MODE=1 豁免', !shouldProtectContent(true, '1'))
   ok('豁免只认 1', shouldProtectContent(true, '0'))
+
+  console.log('\n==================== I. 知识库正文缓存 ====================')
+  resetKbCache()
+  const cacheKb: KnowledgeBase[] = [
+    {
+      id: 'kb-cache',
+      name: '缓存库',
+      desc: '',
+      createdAt: 1,
+      entries: [
+        { id: 'e1', title: '缓存雪崩', content: '缓存雪崩的三种处理方式：过期打散、互斥回源、逻辑过期。', isEnabled: true, createdAt: 1 },
+        { id: 'e2', title: '死锁', content: '死锁的四个必要条件：互斥、请求与保持、不可剥夺、循环等待。', isEnabled: true, createdAt: 2 }
+      ]
+    }
+  ]
+  const warm1 = warmKbCache(cacheKb)
+  ok('预热后缓存条目数正确', warm1.entries === 2, JSON.stringify(warm1))
+  ok('内存估算为正', warm1.approxKB > 0, JSON.stringify(warm1))
+  const beforeHit = getKbCacheStats()
+  findKbMatch('缓存雪崩怎么防', cacheKb, ['kb-cache'])
+  const afterHit = getKbCacheStats()
+  ok(
+    '同一对象再匹配命中缓存',
+    afterHit.hits > beforeHit.hits && afterHit.misses === beforeHit.misses,
+    JSON.stringify(afterHit)
+  )
+  const changed: KnowledgeBase[] = [
+    {
+      ...cacheKb[0],
+      entries: [
+        { ...cacheKb[0].entries[0], content: '缓存雪崩可以只靠延长过期时间。' },
+        cacheKb[0].entries[1]
+      ]
+    }
+  ]
+  const beforeMiss = getKbCacheStats()
+  const changedMatch = findKbMatch('延长过期时间', changed, ['kb-cache'])
+  const afterMiss = getKbCacheStats()
+  ok('正文变化后缓存重建', afterMiss.misses > beforeMiss.misses, JSON.stringify(afterMiss))
+  ok('重建后用新正文命中', changedMatch?.entryId === 'e1', JSON.stringify(changedMatch))
+  const renamed: KnowledgeBase[] = [
+    {
+      ...cacheKb[0],
+      entries: [{ ...cacheKb[0].entries[0], title: '缓存穿透' }, cacheKb[0].entries[1]]
+    }
+  ]
+  const beforeRename = getKbCacheStats()
+  findKbMatch('缓存雪崩怎么防', renamed, ['kb-cache'])
+  ok(
+    '只改标题也要重建缓存',
+    getKbCacheStats().misses > beforeRename.misses,
+    JSON.stringify(getKbCacheStats())
+  )
+  const trimmedKb: KnowledgeBase[] = [{ ...cacheKb[0], entries: [cacheKb[0].entries[1]] }]
+  const warm2 = warmKbCache(trimmedKb)
+  ok('删除条目后缓存被修剪', warm2.entries === 1, JSON.stringify(warm2))
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

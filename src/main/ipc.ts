@@ -34,7 +34,7 @@ import {
   tidyAnswerTail,
   trimToCharBudget
 } from '../shared/promptTypes'
-import { budgetWithKbMatch, buildMatchQuery, findKbMatch } from '../shared/kbMatch'
+import { budgetWithKbMatch, buildMatchQuery, findKbMatch, warmKbCache } from '../shared/kbMatch'
 import {
   averageAnsweredScore,
   DEFAULT_MOCK_COUNT,
@@ -218,6 +218,13 @@ export function initServices(): void {
   rememberOverlaySize(settings.get('overlayWidth'), settings.get('overlayHeight'))
   secrets = new SecretStore()
   database = new Database(settings.get('dataDir'))
+  // 预热知识库缓存，并留一行内存估算（大库排障时先看这行）
+  {
+    const stats = warmKbCache(database.listKnowledgeBases())
+    writeDiagLog(
+      `[kb_cache] entries=${stats.entries} chars=${stats.chars} approxKB=${stats.approxKB}`
+    )
+  }
   shots = new ScreenshotStore(settings.get('dataDir'))
 
   // 收尾上次异常退出/被强杀留下的「幽灵会话」：进程都没了，不可能还在面试中。
@@ -1424,7 +1431,12 @@ function registerAiHandlers(): void {
  * 与主窗口的知识库列表会停在旧状态。批量导入只在结束后广播一次，避免逐条刷屏。
  */
 function registerKnowledgeHandlers(): void {
-  ipcMain.handle('kb:list', () => database.listKnowledgeBases())
+  ipcMain.handle('kb:list', () => {
+    const list = database.listKnowledgeBases()
+    // 渲染端每次加载/刷新知识库都会走这里：顺手预热缓存并剔除已删除的条目
+    warmKbCache(list)
+    return list
+  })
 
   ipcMain.handle('kb:create', (_event, name: string, desc: string) => {
     /**

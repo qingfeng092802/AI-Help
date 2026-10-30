@@ -29472,6 +29472,74 @@ function buildMatchQuery(question, previousQuestion) {
   if (!isFollowUpQuestion(question)) return question;
   return `${prev} ${question}`;
 }
+var entryCache = /* @__PURE__ */ new Map();
+var cacheStats = { hits: 0, misses: 0 };
+function buildCacheEntry(kbId, entry, content) {
+  const entryTitle = effectiveEntryTitle(entry.title, content);
+  const candidates = [
+    { via: "title", normalized: normalize(entryTitle) }
+  ];
+  for (const alias of normalizeAliases(entry.aliases)) {
+    candidates.push({ via: "alias", normalized: normalize(alias) });
+  }
+  const built = {
+    content,
+    title: String(entry.title ?? ""),
+    aliasesKey: JSON.stringify(entry.aliases ?? []),
+    chars: countChars(content),
+    normalized: normalize(content),
+    candidates
+  };
+  entryCache.set(`${kbId}::${entry.id}`, built);
+  return built;
+}
+function getCacheEntry(kbId, entry, content) {
+  const cached = entryCache.get(`${kbId}::${entry.id}`);
+  if (cached && cached.content === content && cached.title === String(entry.title ?? "") && cached.aliasesKey === JSON.stringify(entry.aliases ?? [])) {
+    cacheStats.hits += 1;
+    return cached;
+  }
+  cacheStats.misses += 1;
+  return buildCacheEntry(kbId, entry, content);
+}
+function warmKbCache(knowledgeBases) {
+  const alive = /* @__PURE__ */ new Set();
+  for (const kb of knowledgeBases) {
+    for (const entry of kb.entries) {
+      const content = String(entry.content ?? "");
+      if (!entry.isEnabled || !content.trim()) continue;
+      const key = `${kb.id}::${entry.id}`;
+      alive.add(key);
+      const cached = entryCache.get(key);
+      if (!cached || cached.content !== content) buildCacheEntry(kb.id, entry, content);
+    }
+  }
+  for (const key of [...entryCache.keys()]) {
+    if (!alive.has(key)) entryCache.delete(key);
+  }
+  return getKbCacheStats();
+}
+function getKbCacheStats() {
+  let chars = 0;
+  let bytes = 0;
+  for (const cached of entryCache.values()) {
+    chars += cached.content.length;
+    bytes += cached.content.length * 2 + cached.normalized.length * 2;
+    for (const candidate of cached.candidates) bytes += candidate.normalized.length * 2;
+  }
+  return {
+    entries: entryCache.size,
+    chars,
+    approxKB: Math.ceil(bytes / 1024),
+    hits: cacheStats.hits,
+    misses: cacheStats.misses
+  };
+}
+function resetKbCache() {
+  entryCache.clear();
+  cacheStats.hits = 0;
+  cacheStats.misses = 0;
+}
 function findKbMatch(question, knowledgeBases, activeIds) {
   const rawQuery = normalize(question);
   if (rawQuery.length < KB_MATCH_MIN_QUERY) return null;
@@ -29488,24 +29556,18 @@ function findKbMatch(question, knowledgeBases, activeIds) {
       if (!entry.isEnabled) continue;
       const content = String(entry.content ?? "");
       if (!content.trim()) continue;
-      const chars = countChars(content);
+      const cached = getCacheEntry(kb.id, entry, content);
       const base = {
         kbId: kb.id,
         kbName: kb.name,
         entryId: entry.id,
         // 没起标题时用正文首行兜底，否则提示词里会渲染成「The knowledge base entry 「」」
         entryTitle: effectiveEntryTitle(entry.title, content),
-        entryChars: chars
+        entryChars: cached.chars
       };
-      const candidates = [
-        { text: base.entryTitle, via: "title" }
-      ];
-      for (const alias of normalizeAliases(entry.aliases)) {
-        candidates.push({ text: alias, via: "alias" });
-      }
       let bestHit = null;
-      for (const candidate of candidates) {
-        const title = normalize(candidate.text);
+      for (const candidate of cached.candidates) {
+        const title = candidate.normalized;
         let forwardCoverage = 0;
         let reverseCoverage = 0;
         let reverseAllowed = false;
@@ -29536,7 +29598,7 @@ function findKbMatch(question, knowledgeBases, activeIds) {
         titleHits.push(bestHit);
         continue;
       }
-      if (rawQuery.length >= KB_MATCH_MIN_SUBSTRING && normalize(content).includes(rawQuery)) {
+      if (rawQuery.length >= KB_MATCH_MIN_SUBSTRING && cached.normalized.includes(rawQuery)) {
         contentHits.push({ ...base, via: "content", score: 0 });
       }
     }
@@ -33400,6 +33462,61 @@ async function main() {
   ok("\u8BBE\u7F6E\u5173\u95ED\u65F6\u4E0D\u4FDD\u62A4", !shouldProtectContent(false, void 0));
   ok("IA_SCREENSHOT_MODE=1 \u8C41\u514D", !shouldProtectContent(true, "1"));
   ok("\u8C41\u514D\u53EA\u8BA4 1", shouldProtectContent(true, "0"));
+  console.log("\n==================== I. \u77E5\u8BC6\u5E93\u6B63\u6587\u7F13\u5B58 ====================");
+  resetKbCache();
+  const cacheKb = [
+    {
+      id: "kb-cache",
+      name: "\u7F13\u5B58\u5E93",
+      desc: "",
+      createdAt: 1,
+      entries: [
+        { id: "e1", title: "\u7F13\u5B58\u96EA\u5D29", content: "\u7F13\u5B58\u96EA\u5D29\u7684\u4E09\u79CD\u5904\u7406\u65B9\u5F0F\uFF1A\u8FC7\u671F\u6253\u6563\u3001\u4E92\u65A5\u56DE\u6E90\u3001\u903B\u8F91\u8FC7\u671F\u3002", isEnabled: true, createdAt: 1 },
+        { id: "e2", title: "\u6B7B\u9501", content: "\u6B7B\u9501\u7684\u56DB\u4E2A\u5FC5\u8981\u6761\u4EF6\uFF1A\u4E92\u65A5\u3001\u8BF7\u6C42\u4E0E\u4FDD\u6301\u3001\u4E0D\u53EF\u5265\u593A\u3001\u5FAA\u73AF\u7B49\u5F85\u3002", isEnabled: true, createdAt: 2 }
+      ]
+    }
+  ];
+  const warm1 = warmKbCache(cacheKb);
+  ok("\u9884\u70ED\u540E\u7F13\u5B58\u6761\u76EE\u6570\u6B63\u786E", warm1.entries === 2, JSON.stringify(warm1));
+  ok("\u5185\u5B58\u4F30\u7B97\u4E3A\u6B63", warm1.approxKB > 0, JSON.stringify(warm1));
+  const beforeHit = getKbCacheStats();
+  findKbMatch("\u7F13\u5B58\u96EA\u5D29\u600E\u4E48\u9632", cacheKb, ["kb-cache"]);
+  const afterHit = getKbCacheStats();
+  ok(
+    "\u540C\u4E00\u5BF9\u8C61\u518D\u5339\u914D\u547D\u4E2D\u7F13\u5B58",
+    afterHit.hits > beforeHit.hits && afterHit.misses === beforeHit.misses,
+    JSON.stringify(afterHit)
+  );
+  const changed = [
+    {
+      ...cacheKb[0],
+      entries: [
+        { ...cacheKb[0].entries[0], content: "\u7F13\u5B58\u96EA\u5D29\u53EF\u4EE5\u53EA\u9760\u5EF6\u957F\u8FC7\u671F\u65F6\u95F4\u3002" },
+        cacheKb[0].entries[1]
+      ]
+    }
+  ];
+  const beforeMiss = getKbCacheStats();
+  const changedMatch = findKbMatch("\u5EF6\u957F\u8FC7\u671F\u65F6\u95F4", changed, ["kb-cache"]);
+  const afterMiss = getKbCacheStats();
+  ok("\u6B63\u6587\u53D8\u5316\u540E\u7F13\u5B58\u91CD\u5EFA", afterMiss.misses > beforeMiss.misses, JSON.stringify(afterMiss));
+  ok("\u91CD\u5EFA\u540E\u7528\u65B0\u6B63\u6587\u547D\u4E2D", changedMatch?.entryId === "e1", JSON.stringify(changedMatch));
+  const renamed = [
+    {
+      ...cacheKb[0],
+      entries: [{ ...cacheKb[0].entries[0], title: "\u7F13\u5B58\u7A7F\u900F" }, cacheKb[0].entries[1]]
+    }
+  ];
+  const beforeRename = getKbCacheStats();
+  findKbMatch("\u7F13\u5B58\u96EA\u5D29\u600E\u4E48\u9632", renamed, ["kb-cache"]);
+  ok(
+    "\u53EA\u6539\u6807\u9898\u4E5F\u8981\u91CD\u5EFA\u7F13\u5B58",
+    getKbCacheStats().misses > beforeRename.misses,
+    JSON.stringify(getKbCacheStats())
+  );
+  const trimmedKb = [{ ...cacheKb[0], entries: [cacheKb[0].entries[1]] }];
+  const warm2 = warmKbCache(trimmedKb);
+  ok("\u5220\u9664\u6761\u76EE\u540E\u7F13\u5B58\u88AB\u4FEE\u526A", warm2.entries === 1, JSON.stringify(warm2));
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {
