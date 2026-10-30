@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { selectActiveSession } from '@shared/sessions'
 import type { ConversationTurn, InterviewSession } from '@shared/types'
 import Markdown from '../components/Markdown'
@@ -823,7 +823,7 @@ export default function OverlayApp(): JSX.Element {
     <div className="h-screen w-screen p-1.5">
       <div
         className="overlay-shell flex h-full flex-col overflow-hidden rounded-[18px]"
-        style={{ opacity }}
+        style={{ ['--overlay-alpha' as string]: opacity } as CSSProperties}
         data-testid="overlay-shell"
       >
         {/* 顶栏（可拖拽移动窗口） */}

@@ -7,19 +7,8 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' ws://localhost:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
     />
-    <style>
-      html,
-      body,
-      #root {
-        margin: 0;
-        height: 100%;
-        background: transparent;
-        overflow: hidden;
-        cursor: crosshair;
-      }
-    </style>
   </head>
-  <body>
+  <body class="bg-transparent overflow-hidden select-none">
     <div id="root"></div>
     <script type="module" src="/src/region.tsx"></script>
   </body>

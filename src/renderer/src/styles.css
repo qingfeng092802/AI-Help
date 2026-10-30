@@ -347,8 +347,8 @@ body.resizing {
 
 .overlay-shell {
   position: relative; /* 让右下角缩放手柄有定位基准 */
-  background: rgb(var(--app-bg) / 0.94);
-  backdrop-filter: blur(20px);
+  /* 不透明度只作用于面板底色，文字保持不透明，调到多低都还看得清 */
+  background: rgb(var(--app-bg) / var(--overlay-alpha, 0.72));
   border: 1px solid rgb(var(--app-border) / 0.1);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
 }
