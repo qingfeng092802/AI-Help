@@ -30070,13 +30070,9 @@ function buildSystemPrompt(params) {
     QUESTION_BUDGETS[questionType]?.maxChars ?? 0,
     kbFocus.entryChars
   )}). An answer shorter than that means content the interviewer expects to hear went missing \u2014 go back and put it in. Do not compress it into a summary, and do not pad it with generic talk either: the length must come from that entry's own material.` : LENGTH_INSTRUCTIONS[questionType] ?? LENGTH_INSTRUCTIONS.general;
-  const parts = [
-    `${ROLE_AND_FORMAT}
+  const parts = [`${ROLE_AND_FORMAT}
 
-${typeBlock}${FOLLOW_UP_HANDLING}
-
-${lengthLine}`
-  ];
+${typeBlock}${FOLLOW_UP_HANDLING}`];
   if (context.trim()) {
     parts.push(
       `
@@ -30120,6 +30116,7 @@ Before you finish, count the entry's points and check that each one is in your a
 The character cap for this question has been raised to fit it.`
     );
   }
+  parts.push(lengthLine);
   return parts.join("\n");
 }
 function buildQuestionPrompt(rawText, answerLanguage = "zh-CN", codeLanguage = "python") {
@@ -32637,6 +32634,8 @@ async function main() {
     sysPrompt.includes("use the full budget")
   );
   ok("\u8FFD\u95EE\u9644\u5F55\u4E0D\u968F\u53C2\u6570\u53D8\u5316\uFF08\u7A7A\u5E93\u4E5F\u6709\uFF09", buildSystemPrompt({ context: "", knowledgeBases: [], activeIDs: [] }).includes("FOLLOW-UP HANDLING"));
+  const lengthAtEnd = buildSystemPrompt({ context: "\u80CC\u666F", knowledgeBases: kb, activeIDs: ["kb1"], recentTurns: turns });
+  ok("LENGTH \u884C\u5728\u52A8\u6001\u5185\u5BB9\u4E4B\u540E", lengthAtEnd.lastIndexOf("- HARD LENGTH CAP:") > lengthAtEnd.lastIndexOf("Selected Knowledge Bases"), String(lengthAtEnd.lastIndexOf("- HARD LENGTH CAP:")));
   ok("\u5386\u53F2\u683C\u5F0F\u672A\u88AB\u9644\u5F55\u7834\u574F", withHistory.includes("Interviewer: Q4") && withHistory.includes("My previous answer: A4"));
   console.log("\n==================== D. \u706B\u5C71 corpus \u5E8F\u5217\u5316\u4E0D\u53D8\u91CF ====================");
   eq("\u65E0\u70ED\u8BCD\u8FD4\u56DE null", buildCorpusContext([]), null);

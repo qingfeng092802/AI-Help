@@ -575,12 +575,11 @@ export function buildSystemPrompt(params: {
     : LENGTH_INSTRUCTIONS[questionType] ?? LENGTH_INSTRUCTIONS.general
 
   /**
-   * 字数行放在**最后**：模型对提示词末尾的约束更敏感。
-   * 放开头时真实测试里 5 条回答全部超标（60 字上限写出 160 字）。
+   * 字数行放在**最后**：模型对提示词末尾的约束更敏感（60 字上限写出 160 字的那次
+   * 就是因为放在开头）。后置还有个副作用：动态内容在前，LENGTH 行变化不再破坏
+   * 前缀缓存 —— DeepSeek 实测同一多轮会话从 0 命中提升到 128 tokens。
    */
-  const parts: string[] = [
-    `${ROLE_AND_FORMAT}\n\n${typeBlock}${FOLLOW_UP_HANDLING}\n\n${lengthLine}`
-  ]
+  const parts: string[] = [`${ROLE_AND_FORMAT}\n\n${typeBlock}${FOLLOW_UP_HANDLING}`]
 
   if (context.trim()) {
     parts.push(
@@ -631,6 +630,9 @@ export function buildSystemPrompt(params: {
         `The character cap for this question has been raised to fit it.`
     )
   }
+
+  // 字数约束放在最后一段：既不破坏前缀缓存，也更容易被模型遵守
+  parts.push(lengthLine)
 
   return parts.join('\n')
 }

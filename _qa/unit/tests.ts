@@ -368,6 +368,8 @@ async function main(): Promise<void> {
     sysPrompt.includes('use the full budget')
   )
   ok('追问附录不随参数变化（空库也有）', buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [] }).includes('FOLLOW-UP HANDLING'))
+  const lengthAtEnd = buildSystemPrompt({ context: '背景', knowledgeBases: kb, activeIDs: ['kb1'], recentTurns: turns })
+  ok('LENGTH 行在动态内容之后', lengthAtEnd.lastIndexOf('- HARD LENGTH CAP:') > lengthAtEnd.lastIndexOf('Selected Knowledge Bases'), String(lengthAtEnd.lastIndexOf('- HARD LENGTH CAP:')))
   ok('历史格式未被附录破坏', withHistory.includes('Interviewer: Q4') && withHistory.includes('My previous answer: A4'))
 
   console.log('\n==================== D. 火山 corpus 序列化不变量 ====================')
