@@ -459,6 +459,22 @@ async function main(): Promise<void> {
   fs.writeFileSync(txtPath, '# 标题\n正文', 'utf-8')
   eq('Markdown 原样读取', (await extractDocument(txtPath)).text, '# 标题\n正文')
 
+  /**
+   * 入口体积上限的回归用例。
+   * 用 truncate 造 50MB+1 的稀疏文件：不真写盘、也不整份读，只为验证 statSync 那道闸。
+   */
+  const hugePath = path.join(tmp, 'huge.log')
+  fs.writeFileSync(hugePath, '')
+  fs.truncateSync(hugePath, 50 * 1024 * 1024 + 1)
+  let hugeErr = ''
+  try {
+    await extractDocument(hugePath)
+  } catch (e) {
+    hugeErr = (e as Error).message
+  }
+  ok('超过 50MB 的导入文件被拒绝', hugeErr.includes('文件过大'), hugeErr)
+  fs.rmSync(hugePath, { force: true })
+
   console.log('\n==================== F. 网页正文抽取 ====================')
   const html = '<html><head><title>我的标题</title><style>a{}</style></head><body><script>bad()</script><article>' +
     '<p>正文段落一</p><p>正文段落二</p></article><footer>页脚</footer></body></html>'

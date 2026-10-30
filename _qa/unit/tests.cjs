@@ -31528,6 +31528,17 @@ async function main() {
   const txtPath = import_path4.default.join(tmp, "note.md");
   import_fs5.default.writeFileSync(txtPath, "# \u6807\u9898\n\u6B63\u6587", "utf-8");
   eq("Markdown \u539F\u6837\u8BFB\u53D6", (await extractDocument(txtPath)).text, "# \u6807\u9898\n\u6B63\u6587");
+  const hugePath = import_path4.default.join(tmp, "huge.log");
+  import_fs5.default.writeFileSync(hugePath, "");
+  import_fs5.default.truncateSync(hugePath, 50 * 1024 * 1024 + 1);
+  let hugeErr = "";
+  try {
+    await extractDocument(hugePath);
+  } catch (e) {
+    hugeErr = e.message;
+  }
+  ok("\u8D85\u8FC7 50MB \u7684\u5BFC\u5165\u6587\u4EF6\u88AB\u62D2\u7EDD", hugeErr.includes("\u6587\u4EF6\u8FC7\u5927"), hugeErr);
+  import_fs5.default.rmSync(hugePath, { force: true });
   console.log("\n==================== F. \u7F51\u9875\u6B63\u6587\u62BD\u53D6 ====================");
   const html = "<html><head><title>\u6211\u7684\u6807\u9898</title><style>a{}</style></head><body><script>bad()</script><article><p>\u6B63\u6587\u6BB5\u843D\u4E00</p><p>\u6B63\u6587\u6BB5\u843D\u4E8C</p></article><footer>\u9875\u811A</footer></body></html>";
   eq("\u63D0\u53D6 title", extractTitle(html), "\u6211\u7684\u6807\u9898");

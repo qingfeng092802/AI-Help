@@ -98,9 +98,10 @@ test('模拟面试：出题 → 作答 → 打分 → 报告 → 历史里能回
 
   // 30（超上限）被夹到 25，总分 = 25+20+18+22 = 85
   await expect(main.getByText(/85 分/)).toBeVisible({ timeout: 15_000 })
-  await expect(main.getByText('第二段只有结论没有依据')).toBeVisible()
+  // 断言限定到卡片：答题框会保留草稿，全文匹配会同时命中 textarea 的 value
+  await expect(main.locator('[data-testid="mock-feedback"]')).toContainText('第二段只有结论没有依据')
   await expect(main.getByText('可以这样说')).toBeVisible()
-  await expect(main.getByText(/400 毫秒/)).toBeVisible()
+  await expect(main.locator('[data-testid="mock-suggested"]')).toContainText('400 毫秒')
   // 四个维度都要渲染出来
   for (const label of ['内容完整', '结构清晰', '具体可信', '岗位匹配']) {
     await expect(main.getByText(label, { exact: true }).first()).toBeVisible()
