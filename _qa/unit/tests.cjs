@@ -29447,7 +29447,7 @@ function computeFollowupDepth(previousQuestions, current) {
   }
   return depth;
 }
-var CHALLENGE = /(不对吧|不是这样|你确定|重新说|再想想|这个不对|你说错了|没听懂|听错了吧|别绕|说重点)/;
+var CHALLENGE = /(不对吧|不是这样|你确定|重新说|再想想|这个不对|你说错了|没听懂|听错了吧|别绕|说重点|站不住|说不通)/;
 function detectChallengeSignal(question) {
   return CHALLENGE.test(String(question ?? ""));
 }
@@ -33640,6 +33640,8 @@ async function main() {
     getKbCacheStats().misses > beforeRename.misses,
     JSON.stringify(getKbCacheStats())
   );
+  const oldContentMatch = findKbMatch("\u8FC7\u671F\u6253\u6563\u3001\u4E92\u65A5\u56DE\u6E90\u3001\u903B\u8F91\u8FC7\u671F", changed, ["kb-cache"]);
+  ok("\u7F16\u8F91\u540E\u65E7\u6B63\u6587\u4E0D\u518D\u547D\u4E2D\u8BE5\u6761\u76EE", oldContentMatch?.entryId !== "e1", JSON.stringify(oldContentMatch));
   const trimmedKb = [{ ...cacheKb[0], entries: [cacheKb[0].entries[1]] }];
   const warm2 = warmKbCache(trimmedKb);
   ok("\u5220\u9664\u6761\u76EE\u540E\u7F13\u5B58\u88AB\u4FEE\u526A", warm2.entries === 1, JSON.stringify(warm2));
@@ -33731,6 +33733,15 @@ async function main() {
   ok("\u666E\u901A\u6587\u5B57\u4E0D\u8BEF\u6807", segments.some((item) => item.kind === "plain" && item.text.includes("\u538B\u5230")));
   const many = segmentHighlight(Array.from({ length: 15 }, (_, i) => i + 1 + "%").join(" "));
   ok("\u9AD8\u4EAE\u6BB5\u6570\u6709\u4E0A\u9650", many.filter((item) => item.kind !== "plain").length <= 10);
+  console.log("");
+  console.log("==================== N. \u8D28\u7591\u4FE1\u53F7\u8FB9\u754C ====================");
+  ok("\u4F60\u786E\u5B9A\u5417\uFF1A\u89E6\u53D1", detectChallengeSignal("\u4F60\u786E\u5B9A\u5417"));
+  ok("\u786E\u5B9A\u8FD9\u4E2A\u65B9\u6848\u5417\uFF1A\u4E0D\u89E6\u53D1", !detectChallengeSignal("\u786E\u5B9A\u8FD9\u4E2A\u65B9\u6848\u5417"));
+  ok("\u8FD9\u4E2A\u4E0D\u5BF9\u5427...\uFF1A\u6309\u89C4\u5219\u89E6\u53D1", detectChallengeSignal("\u8FD9\u4E2A\u4E0D\u5BF9\u5427\uFF0C\u4F46\u6211\u60F3\u542C\u4F60\u600E\u4E48\u60F3"));
+  ok("\u7AD9\u4E0D\u4F4F\uFF1A\u89E6\u53D1", detectChallengeSignal("\u4F60\u8FD9\u4E2A\u7ED3\u8BBA\u7AD9\u4E0D\u4F4F"));
+  ok("\u8BF4\u4E0D\u901A\uFF1A\u89E6\u53D1", detectChallengeSignal("\u8FD9\u5957\u65B9\u6848\u8BF4\u4E0D\u901A"));
+  ok("\u4E3A\u4EC0\u4E48\u9009\u8FD9\u4E2A\u65B9\u6848\uFF1A\u4E0D\u89E6\u53D1", !detectChallengeSignal("\u4E3A\u4EC0\u4E48\u9009\u8FD9\u4E2A\u65B9\u6848"));
+  ok("\u518D\u60F3\u60F3\uFF1A\u89E6\u53D1", detectChallengeSignal("\u518D\u60F3\u60F3\uFF0C\u8FD8\u6709\u522B\u7684\u65B9\u5F0F\u5417"));
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {

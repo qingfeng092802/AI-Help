@@ -2740,6 +2740,8 @@ async function main(): Promise<void> {
     getKbCacheStats().misses > beforeRename.misses,
     JSON.stringify(getKbCacheStats())
   )
+  const oldContentMatch = findKbMatch('过期打散、互斥回源、逻辑过期', changed, ['kb-cache'])
+  ok('编辑后旧正文不再命中该条目', oldContentMatch?.entryId !== 'e1', JSON.stringify(oldContentMatch))
   const trimmedKb: KnowledgeBase[] = [{ ...cacheKb[0], entries: [cacheKb[0].entries[1]] }]
   const warm2 = warmKbCache(trimmedKb)
   ok('删除条目后缓存被修剪', warm2.entries === 1, JSON.stringify(warm2))
@@ -2833,6 +2835,16 @@ async function main(): Promise<void> {
   ok('普通文字不误标', segments.some((item) => item.kind === 'plain' && item.text.includes('压到')))
   const many = segmentHighlight(Array.from({ length: 15 }, (_, i) => (i + 1) + '%').join(' '))
   ok('高亮段数有上限', many.filter((item) => item.kind !== 'plain').length <= 10)
+
+  console.log('')
+  console.log('==================== N. 质疑信号边界 ====================')
+  ok('你确定吗：触发', detectChallengeSignal('你确定吗'))
+  ok('确定这个方案吗：不触发', !detectChallengeSignal('确定这个方案吗'))
+  ok('这个不对吧...：按规则触发', detectChallengeSignal('这个不对吧，但我想听你怎么想'))
+  ok('站不住：触发', detectChallengeSignal('你这个结论站不住'))
+  ok('说不通：触发', detectChallengeSignal('这套方案说不通'))
+  ok('为什么选这个方案：不触发', !detectChallengeSignal('为什么选这个方案'))
+  ok('再想想：触发', detectChallengeSignal('再想想，还有别的方式吗'))
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

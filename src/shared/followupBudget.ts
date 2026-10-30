@@ -21,7 +21,7 @@ export function computeFollowupDepth(previousQuestions: string[], current: strin
 }
 
 /** 质疑/压力信号：宁可少判，判错就把预算压得过短 */
-const CHALLENGE = /(不对吧|不是这样|你确定|重新说|再想想|这个不对|你说错了|没听懂|听错了吧|别绕|说重点)/
+const CHALLENGE = /(不对吧|不是这样|你确定|重新说|再想想|这个不对|你说错了|没听懂|听错了吧|别绕|说重点|站不住|说不通)/
 
 export function detectChallengeSignal(question: string): boolean {
   return CHALLENGE.test(String(question ?? ''))

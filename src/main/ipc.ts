@@ -221,13 +221,17 @@ export function initServices(): void {
   rememberOverlaySize(settings.get('overlayWidth'), settings.get('overlayHeight'))
   secrets = new SecretStore()
   database = new Database(settings.get('dataDir'))
-  // 预热知识库缓存，并留一行内存估算（大库排障时先看这行）
-  {
+  /**
+   * 预热知识库缓存，但**不放在启动关键路径上**。
+   * 1000×5000 的库同步预热约 167ms，会把首屏一起拖住；setImmediate 让主窗口先出来，
+   * 代价是「启动后第一问如果抢在预热前面，仍要付一次冷构建」。
+   */
+  setImmediate(() => {
     const stats = warmKbCache(database.listKnowledgeBases())
     writeDiagLog(
       `[kb_cache] entries=${stats.entries} chars=${stats.chars} approxKB=${stats.approxKB}`
     )
-  }
+  })
   shots = new ScreenshotStore(settings.get('dataDir'))
 
   // 收尾上次异常退出/被强杀留下的「幽灵会话」：进程都没了，不可能还在面试中。
@@ -1537,8 +1541,8 @@ function registerAiHandlers(): void {
 function registerKnowledgeHandlers(): void {
   ipcMain.handle('kb:list', () => {
     const list = database.listKnowledgeBases()
-    // 渲染端每次加载/刷新知识库都会走这里：顺手预热缓存并剔除已删除的条目
-    warmKbCache(list)
+    // 先返回、再预热：大库同步预热会让「打开知识库」卡一下
+    setImmediate(() => warmKbCache(list))
     return list
   })
 
