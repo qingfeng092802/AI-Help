@@ -1,0 +1,88 @@
+{
+  "generatedAt": "2026-10-30T11:24:21.234Z",
+  "probe": {
+    "try": {
+      "en-GB": true,
+      "zh-CN": false,
+      "zh-Hans": false,
+      "zh-Hans-CN": false
+    },
+    "available": [
+      "en-GB"
+    ]
+  },
+  "ocr": {
+    "enGB": {
+      "cold": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "wallMs": 805,
+        "parsed": {
+          "lang": "en-GB",
+          "ok": true,
+          "times": [
+            18
+          ],
+          "lines": [
+            "JVM",
+            "SELECT * FROM orders WHERE status =",
+            "1",
+            "TypeError: cannot read property of undefined"
+          ],
+          "text": "JVM\nSELECT * FROM orders WHERE status =\n1\nTypeError: cannot read property of undefined"
+        }
+      },
+      "warm": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "wallMs": 790,
+        "parsed": {
+          "lang": "en-GB",
+          "ok": true,
+          "times": [
+            17,
+            11
+          ],
+          "lines": [
+            "JVM",
+            "SELECT * FROM orders WHERE status =",
+            "1",
+            "TypeError: cannot read property of undefined"
+          ],
+          "text": "JVM\nSELECT * FROM orders WHERE status =\n1\nTypeError: cannot read property of undefined"
+        }
+      }
+    },
+    "zhCN": {
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "wallMs": 683,
+      "parsed": {
+        "lang": "zh-CN",
+        "ok": false,
+        "error": "engine_null"
+      }
+    }
+  },
+  "image": "D:\\workbuddy outside\\2026-10-16-18-34-55\\AI-interview-Assistant-Windows\\_qa\\data\\ocr-mixed.png",
+  "metrics": {
+    "coldWallMs": 805,
+    "coldOcrMs": 18,
+    "warmOcrMs": [
+      17,
+      11
+    ],
+    "expectedChineseChars": 26,
+    "recognizedChineseChars": 0,
+    "chineseRecall": 0,
+    "englishCodeLinesHit": "1/2",
+    "englishCodeLinesHitNormalized": "2/2",
+    "expectedLines": 4,
+    "recognizedLines": 4,
+    "lineStructurePreserved": true,
+    "ocrText": "JVM\nSELECT * FROM orders WHERE status =\n1\nTypeError: cannot read property of undefined"
+  }
+}

@@ -28,6 +28,7 @@
 ./node_modules/electron/dist/electron.exe _qa/manual/kv-cache-ab.js      # 方向 5：前缀缓存 A/B（约 6 次请求）
 ./node_modules/electron/dist/electron.exe _qa/manual/real-api-smoke.js  # 一键备战 + 首句量化/胶囊
 ./node_modules/electron/dist/electron.exe _qa/manual/review-ui-smoke.js # 复盘面板 + 一键入库（隔离数据）
+./node_modules/electron/dist/electron.exe _qa/manual/ocr-winrt.js        # 方向 3：WinRT OCR 桥接与中英识别评估
 node _qa/manual/kb-recall.js                                            # 方向 4：20 条隐晦问题漏召率
 node _qa/manual/build-asr-samples.js && node _qa/manual/phoneme-correct.js  # 方向 1：纠错离线评估
 ```
