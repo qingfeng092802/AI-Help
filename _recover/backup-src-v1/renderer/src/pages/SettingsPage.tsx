@@ -1,0 +1,1131 @@
+import { useEffect, useState } from 'react'
+import {
+  applyHotwordBudget,
+  estimateHotwordTokens,
+  HOTWORD_PRESETS,
+  HOTWORD_TOKEN_LIMIT,
+  MAX_TERM_CHARS,
+  mergeHotwords,
+  parseCorrectionsDetailed,
+  parseHotwordsDetailed,
+  trimHotwordsToBudget
+} from '@shared/hotwords'
+import { PROVIDERS } from '@shared/providers'
+import { AI_PROVIDER_ORDER } from '@shared/types'
+import type { AIProvider, ASRProvider, AppSettings, SearchProvider } from '@shared/types'
+import { Field, Section } from '../components/SettingsSection'
+import { useAppStore } from '../lib/store'
+import { useDraftValue } from '../lib/useDraftValue'
+
+/* ============================ 小工具 ============================ */
+
+/**
+ * 术语表的实时状态条：显示解析出的词数、估算 token 占用，超限时给出警告。
+ *
+ * token 数是**估算**（服务端用自己的 BPE 词表，客户端拿不到），所以文案里
+ * 明确写「估算」，并且截断规则是「保留靠前的」—— 提示用户把重要的写前面。
+ */
+function HotwordStatus({
+  text,
+  provider,
+  onTrim
+}: {
+  text: string
+  provider: ASRProvider
+  onTrim: () => void
+}): JSX.Element {
+  const parsed = parseHotwordsDetailed(text)
+  const budget = applyHotwordBudget(parsed.words)
+  const isVolcano = provider === 'volcano'
+  const dropped = budget.words.slice(budget.kept.length)
+
+  return (
+    <div className="mb-4 text-xs leading-relaxed text-app-muted">
+      <div>
+        已解析 <span className="font-medium text-app-text">{budget.words.length}</span> 个热词，估算占用{' '}
+        <span className="font-medium text-app-text">{budget.tokens}</span> / {budget.limit} tokens
+        {!budget.truncated && ' · 在预算内'}
+      </div>
+
+      {/* 单条超长被截断时必须说出来：截断后的词匹配不到真实术语，等于该热词失效，
+          而用户此前完全看不到任何提示 */}
+      {parsed.truncated.length > 0 && (
+        <div className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2">
+          <div style={{ color: '#DC2626' }}>
+            有 {parsed.truncated.length} 个词超过单条 {MAX_TERM_CHARS} 字符上限，已被截断。
+            截断后的词大概率匹配不到真实术语，建议改写得更短：
+          </div>
+          <div className="mt-1 break-all text-app-text">
+            {parsed.truncated.map((item) => `${item.original} → ${item.kept}`).join('；')}
+          </div>
+        </div>
+      )}
+
+      {budget.truncated && (
+        <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2">
+          <div style={{ color: '#D97706' }}>
+            超出预算：实际只发送前 {budget.kept.length} 个，下面这 {budget.dropped}{' '}
+            个词<strong>不会</strong>发给服务端（截断按顺序进行，保留靠前的）。
+          </div>
+          <div className="mt-1 break-all text-app-text">{dropped.join('、')}</div>
+          <button type="button" className="btn-secondary mt-2 px-2 py-1 text-xs" onClick={onTrim}>
+            裁剪到预算内（移除上面这些词）
+          </button>
+        </div>
+      )}
+
+      <div className="mt-1">
+        {isVolcano
+          ? '豆包：走 request.context 直传（序列化 JSON，含 hotwords 与 correct_words），双向流式端点上限约 100 tokens。'
+          : 'Whisper：没有结构化热词字段，只能拼进 initial_prompt 做偏置，效果弱于豆包。'}
+      </div>
+    </div>
+  )
+}
+
+/** 把键盘事件转成 Electron 的 accelerator 字符串 */
+function toAccelerator(event: React.KeyboardEvent): string | null {
+  const parts: string[] = []
+  if (event.ctrlKey) parts.push('CommandOrControl')
+  if (event.altKey) parts.push('Alt')
+  if (event.shiftKey) parts.push('Shift')
+  if (event.metaKey && !event.ctrlKey) parts.push('Super')
+
+  const key = event.key
+  if (['Control', 'Shift', 'Alt', 'Meta'].includes(key)) return null
+
+  let mainKey = key
+  if (key === ' ') mainKey = 'Space'
+  else if (key.length === 1) mainKey = key.toUpperCase()
+  else if (key.startsWith('Arrow')) mainKey = key.replace('Arrow', '')
+  else if (key === 'Escape') return null
+
+  if (parts.length === 0) return null
+  parts.push(mainKey)
+  return parts.join('+')
+}
+
+/* ============================ 页面 ============================ */
+
+export default function SettingsPage(): JSX.Element {
+  const settings = useAppStore((state) => state.settings)
+  const reloadSettings = useAppStore((state) => state.reloadSettings)
+  const applySettings = useAppStore((state) => state.applySettings)
+  const showToast = useAppStore((state) => state.showToast)
+
+  const [apiKeyInput, setApiKeyInput] = useState('')
+  const [searchKeyInput, setSearchKeyInput] = useState('')
+  const [volcanoAppId, setVolcanoAppId] = useState('')
+  const [volcanoToken, setVolcanoToken] = useState('')
+  const [volcanoApiKey, setVolcanoApiKey] = useState('')
+  const [whisperKey, setWhisperKey] = useState('')
+  const [testing, setTesting] = useState<'ai' | 'asr' | null>(null)
+  /** 语音连接测试结果 —— 常驻显示，失败原因很长，不能只靠会消失的 toast */
+  const [asrTestResult, setAsrTestResult] = useState<{ text: string; ok: boolean } | null>(null)
+  const [version, setVersion] = useState('')
+  const [asrMasks, setAsrMasks] = useState<Record<string, string>>({})
+  const [recordingShortcut, setRecordingShortcut] = useState(false)
+  const [recordingAsrKey, setRecordingAsrKey] = useState<'microphone' | 'system' | 'mute' | null>(null)
+  const [restarting, setRestarting] = useState(false)
+
+  /**
+   * 完全退出当前进程并重新启动。
+   *
+   * 「开始/结束面试」只是换一场会话，**不会**换进程 —— 装了新版本后如果一直不退出
+   * 旧进程，界面就永远是旧代码（这正是「按钮点了没反应」那类诡异问题的根源）。
+   * 这里给用户一条一键切换到新版的明确路径。
+   */
+  const restartApp = async (): Promise<void> => {
+    if (restarting) return
+    setRestarting(true)
+    showToast('正在退出并重新启动应用…', 'success')
+    // 给 toast 一点渲染时间，否则窗口消失时用户什么都看不到
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    await window.api.app.restart()
+  }
+
+  useEffect(() => {
+    void window.api.app.version().then(setVersion)
+    void Promise.all([
+      window.api.settings.getAsrCredentialMasked('asr-volcano-app-key'),
+      window.api.settings.getAsrCredentialMasked('asr-volcano-access-key'),
+      window.api.settings.getAsrCredentialMasked('asr-whisper-api-key')
+    ]).then(([appId, token, whisper]) => {
+      setAsrMasks({
+        'asr-volcano-app-key': appId as string,
+        'asr-volcano-access-key': token as string,
+        'asr-whisper-api-key': whisper as string
+      })
+    })
+  }, [])
+
+  /**
+   * 设置写库。
+   *
+   * 用 IPC 返回值**就地更新** store，不再整体 `reloadSettings()`：整体回读会把旧值
+   * 写回 store，而受控输入又绑在 store 上，正是「快速输入丢字 / 光标跳动」的根因。
+   *
+   * 之所以定义在 `if (!settings)` 提前 return 之前，是因为下面的本地草稿 Hook 依赖它，
+   * 而 Hook 必须无条件调用。
+   */
+  const patch = async (value: Record<string, unknown>): Promise<void> => {
+    const next = (await window.api.settings.patch(value)) as AppSettings
+    if (next) applySettings(next)
+  }
+
+  /**
+   * 改写「某个服务商的地址 / 模型」。
+   *
+   * 从 store 现取最新值再展开，避免闭包捕获到过期的 settings —— 防抖提交时
+   * 从输入开始到真正落库之间可能已经过去了数百毫秒，用闭包里的旧对象会把
+   * 期间发生的其它改动覆盖掉。
+   */
+  const patchProviderValue = async (
+    kind: 'apiURLs' | 'apiModels',
+    value: string
+  ): Promise<void> => {
+    const current = useAppStore.getState().settings
+    const target = current?.apiProvider ?? 'deepseek'
+    await patch({ [kind]: { ...(current?.[kind] ?? {}), [target]: value } })
+  }
+
+  /* --------------------- 受控输入的本地草稿 + 防抖 --------------------- */
+
+  const hotwordsDraft = useDraftValue('settings:hotwords', settings?.hotwords ?? '', (value) =>
+    void patch({ hotwords: value })
+  )
+  const correctionsDraft = useDraftValue(
+    'settings:asr-corrections',
+    settings?.asrCorrections ?? '',
+    (value) => void patch({ asrCorrections: value })
+  )
+  const apiURLDraft = useDraftValue(
+    `settings:api-url:${settings?.apiProvider ?? ''}`,
+    settings
+      ? settings.apiURLs[settings.apiProvider] || PROVIDERS[settings.apiProvider].defaultURL
+      : '',
+    (value) => void patchProviderValue('apiURLs', value)
+  )
+  const apiModelDraft = useDraftValue(
+    `settings:api-model:${settings?.apiProvider ?? ''}`,
+    settings
+      ? settings.apiModels[settings.apiProvider] || PROVIDERS[settings.apiProvider].defaultModel
+      : '',
+    (value) => void patchProviderValue('apiModels', value)
+  )
+  const whisperURLDraft = useDraftValue(
+    'settings:whisper-url',
+    settings?.apiURLs['whisper'] || 'https://api.openai.com/v1',
+    (value) => void patch({ apiURLs: { ...(settings?.apiURLs ?? {}), whisper: value } })
+  )
+  const whisperModelDraft = useDraftValue(
+    'settings:whisper-model',
+    settings?.apiModels['whisper'] || 'whisper-1',
+    (value) => void patch({ apiModels: { ...(settings?.apiModels ?? {}), whisper: value } })
+  )
+  const fontSizeDraft = useDraftValue(
+    'settings:overlay-font-size',
+    settings?.overlayFontSize ?? 14,
+    (value) => void patch({ overlayFontSize: value }),
+    200
+  )
+  const opacityDraft = useDraftValue(
+    'settings:overlay-opacity',
+    settings?.overlayOpacity ?? 0.94,
+    (value) => void patch({ overlayOpacity: value }),
+    200
+  )
+  const overlayWidthDraft = useDraftValue(
+    'settings:overlay-width',
+    settings?.overlayWidth ?? 620,
+    (value) => void patch({ overlayWidth: Math.round(value) }),
+    200
+  )
+  const overlayHeightDraft = useDraftValue(
+    'settings:overlay-height',
+    settings?.overlayHeight ?? 260,
+    (value) => void patch({ overlayHeight: Math.round(value) }),
+    200
+  )
+  const silenceDraft = useDraftValue(
+    'settings:silence-duration',
+    settings?.silenceDurationSeconds ?? 8,
+    (value) => void patch({ silenceDurationSeconds: value }),
+    200
+  )
+
+  if (!settings) {
+    return <div className="p-8 text-sm text-app-muted">加载中…</div>
+  }
+
+  const provider = settings.apiProvider
+  const meta = PROVIDERS[provider]
+
+  /* ---------------------------- API ---------------------------- */
+
+  const saveApiKey = async (): Promise<void> => {
+    if (!apiKeyInput.trim()) return
+    await window.api.settings.setApiKey(provider, apiKeyInput.trim())
+    setApiKeyInput('')
+    await reloadSettings()
+    showToast('API Key 已加密保存', 'success')
+  }
+
+  const testAI = async (): Promise<void> => {
+    setTesting('ai')
+    try {
+      const result = (await window.api.ai.testConnection(provider)) as string
+      showToast(result, result.startsWith('✅') ? 'success' : 'error')
+    } finally {
+      setTesting(null)
+    }
+  }
+
+  /* -------------------------- 联网搜索 -------------------------- */
+
+  const saveSearchKey = async (): Promise<void> => {
+    if (!searchKeyInput.trim()) return
+    await window.api.settings.setSecret(
+      `search-api-key-${settings.searchProvider}`,
+      searchKeyInput.trim()
+    )
+    setSearchKeyInput('')
+    await reloadSettings()
+    showToast('搜索 Key 已加密保存', 'success')
+  }
+
+  /* ---------------------------- ASR ---------------------------- */
+
+  const saveVolcano = async (): Promise<void> => {
+    if (volcanoApiKey.trim()) {
+      await window.api.settings.setAsrCredential('asr-volcano-api-key', volcanoApiKey.trim())
+      setVolcanoApiKey('')
+    }
+    if (volcanoAppId.trim()) {
+      await window.api.settings.setAsrCredential('asr-volcano-app-key', volcanoAppId.trim())
+      setVolcanoAppId('')
+    }
+    if (volcanoToken.trim()) {
+      await window.api.settings.setAsrCredential('asr-volcano-access-key', volcanoToken.trim())
+      setVolcanoToken('')
+    }
+    const masks = await Promise.all([
+      window.api.settings.getAsrCredentialMasked('asr-volcano-api-key'),
+      window.api.settings.getAsrCredentialMasked('asr-volcano-app-key'),
+      window.api.settings.getAsrCredentialMasked('asr-volcano-access-key'),
+      window.api.settings.getAsrCredentialMasked('asr-whisper-api-key')
+    ])
+    setAsrMasks({
+      'asr-volcano-api-key': masks[0] as string,
+      'asr-volcano-app-key': masks[1] as string,
+      'asr-volcano-access-key': masks[2] as string,
+      'asr-whisper-api-key': masks[3] as string
+    })
+    showToast('语音识别凭证已保存', 'success')
+  }
+
+  const saveWhisperKey = async (): Promise<void> => {
+    if (!whisperKey.trim()) return
+    await window.api.settings.setAsrCredential('asr-whisper-api-key', whisperKey.trim())
+    setWhisperKey('')
+    const masked = (await window.api.settings.getAsrCredentialMasked(
+      'asr-whisper-api-key'
+    )) as string
+    setAsrMasks((prev) => ({ ...prev, 'asr-whisper-api-key': masked }))
+    showToast('Whisper API Key 已保存', 'success')
+  }
+
+  const testASR = async (): Promise<void> => {
+    setTesting('asr')
+    setAsrTestResult(null)
+    try {
+      const result = (await window.api.asr.testConnection(settings.asrProvider)) as string
+      const ok = result.startsWith('✅')
+      // 失败原因可能很长（401 的诊断文案有两百多字），toast 3.6 秒就消失，
+      // 用户根本读不完，所以同时放进常驻面板
+      setAsrTestResult({ text: result, ok })
+      if (ok) showToast(result, 'success')
+    } finally {
+      setTesting(null)
+    }
+  }
+
+  /* ---------------------------- 其他 ---------------------------- */
+
+  const changeDataDir = async (): Promise<void> => {
+    const dir = (await window.api.settings.chooseDataDir()) as string | null
+    if (dir) {
+      await reloadSettings()
+      showToast(`数据目录已切换到 ${dir}`, 'success')
+    }
+  }
+
+  const clearAll = async (): Promise<void> => {
+    if (!window.confirm('确定清空全部数据？面试历史与知识库将被删除，此操作不可撤销。')) return
+    await window.api.settings.clearAllData()
+    showToast('数据已清空', 'success')
+  }
+
+  return (
+    <div className="mx-auto max-w-[760px] px-8 py-9">
+      <h1 className="mb-6 text-2xl font-semibold">设置</h1>
+
+      {/* 外观 */}
+      <Section title="外观">
+        {/* 多语言尚未接入（BUG-06）。
+            现状：界面文案硬编码中文；`lib/i18n.ts` 只准备了 zh 词表（en 为空表，
+            因为 key 本身就是英文源串），而大量面向用户的文案（ASR 状态、握手诊断、
+            AI 报错）是在主进程生成后经 IPC 送来的，逐页替换是大改造。
+            在真正接入之前，这里**禁用**开关并写明原因，避免给出「切了就会变英文」的
+            虚假预期。设置项 language 仍保留在 schema 中（前向兼容，无需迁移）。 */}
+        <Field
+          label="界面语言"
+          hint="暂未生效：界面文案目前固定为简体中文。多语言需要把各页面文案与主进程返回的提示统一改为查表，属于独立改造，尚未接入。"
+        >
+          <div className="segmented opacity-60">
+            {(
+              [
+                ['zh', '简体中文'],
+                ['en', 'English']
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                disabled
+                aria-disabled="true"
+                title="暂未生效"
+                data-active={settings.language === value}
+                className="segmented-item cursor-not-allowed"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </Field>
+        <Field label="主题">
+          <div className="segmented">
+            {(
+              [
+                ['dark', '深色'],
+                ['light', '浅色'],
+                ['system', '跟随系统']
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                data-active={settings.theme === value}
+                className="segmented-item"
+                onClick={() => void patch({ theme: value })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </Field>
+      </Section>
+
+      {/* API 配置 */}
+      <Section title="API 配置" description="正式面试、截图问答与公司调研共用这套全局配置">
+        <Field label="服务商">
+          <div className="flex flex-wrap gap-2">
+            {AI_PROVIDER_ORDER.map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => void patch({ apiProvider: id as AIProvider })}
+                className={`rounded-2xl border px-3.5 py-2 text-xs font-medium transition-colors ${
+                  provider === id
+                    ? 'border-accent bg-accent/12 text-app-text'
+                    : 'border-app-border/10 bg-app-border/[0.03] text-app-muted hover:bg-app-surface-2'
+                }`}
+              >
+                {PROVIDERS[id].shortLabel}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-app-muted">{meta.help}</p>
+        </Field>
+
+        <Field label="当前模型">
+          <select
+            className="input"
+            value={apiModelDraft.value}
+            onChange={(event) => apiModelDraft.setValue(event.target.value)}
+          >
+            {meta.models.map((model) => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        <Field label="API 地址">
+          <input
+            className="input"
+            value={apiURLDraft.value}
+            onChange={(event) => apiURLDraft.setValue(event.target.value)}
+            onBlur={apiURLDraft.flush}
+          />
+        </Field>
+
+        <Field
+          label="API Key"
+          hint={
+            settings.apiKeyMasked[provider]
+              ? `已保存：${settings.apiKeyMasked[provider]}（留空则不修改）`
+              : meta.requiresKey
+                ? '该服务商必须填写 API Key'
+                : '本地 Ollama 通常不需要 API Key'
+          }
+        >
+          <div className="flex gap-2">
+            <input
+              className="input"
+              type="password"
+              placeholder="粘贴 API Key 后点击保存"
+              value={apiKeyInput}
+              onChange={(event) => setApiKeyInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void saveApiKey()
+              }}
+            />
+            <button
+              type="button"
+              className="btn-secondary shrink-0"
+              disabled={!apiKeyInput.trim()}
+              onClick={saveApiKey}
+            >
+              保存
+            </button>
+          </div>
+        </Field>
+
+        <button
+          type="button"
+          className="btn-secondary w-full"
+          disabled={testing === 'ai'}
+          onClick={testAI}
+        >
+          {testing === 'ai' ? '测试中…' : '测试连接'}
+        </button>
+      </Section>
+
+      {/**
+       * 联网搜索单独一节，且明确写着「只用于公司调研」。
+       * 用户看到「联网」很容易以为答题时也会搜——真那样首字延迟会从 697ms 翻到 1.1–2s，
+       * 必须在界面上把这个边界说清楚，否则他会问「为什么答题没联网」。
+       */}
+      <Section
+        title="联网搜索"
+        description="只用于「公司调研」，答题时不联网（答题走知识库 + 模型自身知识）"
+      >
+        <Field label="搜索服务">
+          <div className="segmented">
+            {(
+              [
+                ['deepseek', 'DeepSeek 搜索'],
+                ['off', '关闭']
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                data-active={settings.searchProvider === value}
+                className="segmented-item"
+                onClick={() => void patch({ searchProvider: value as SearchProvider })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-app-muted">
+            DeepSeek 搜索 ¥5 / 千次，一次公司调研约 ¥0.03（6 条结果算 6 次）。
+            失败、无结果、超时都不计费。
+          </p>
+        </Field>
+
+        <Field
+          label="搜索 API Key"
+          hint={
+            settings.searchKeyMasked
+              ? `已保存：${settings.searchKeyMasked}（留空则不修改）`
+              : settings.apiKeyMasked.deepseek
+                ? `未单独配置，将复用 DeepSeek 的模型 Key（${settings.apiKeyMasked.deepseek}）`
+                : '未配置。填 DeepSeek 的 Key 即可，和上面模型那把是同一个'
+          }
+        >
+          <div className="flex gap-2">
+            <input
+              className="input"
+              type="password"
+              placeholder="粘贴 Key 后点击保存（可留空复用模型 Key）"
+              value={searchKeyInput}
+              onChange={(event) => setSearchKeyInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void saveSearchKey()
+              }}
+            />
+            <button
+              type="button"
+              className="btn-secondary shrink-0"
+              disabled={!searchKeyInput.trim()}
+              onClick={saveSearchKey}
+            >
+              保存
+            </button>
+          </div>
+        </Field>
+      </Section>
+
+      {/* 语音识别 */}
+      <Section
+        title="语音识别"
+        description="Windows 版不再有 Apple 本地识别，可在豆包流式识别与 Whisper 之间选择"
+      >
+        <Field label="识别服务">
+          <div className="segmented">
+            {(
+              [
+                ['volcano', '豆包语音识别 2.0'],
+                ['whisper', 'Whisper API']
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                data-active={settings.asrProvider === value}
+                className="segmented-item"
+                onClick={() => void patch({ asrProvider: value as ASRProvider })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </Field>
+
+        <Field label="识别语言">
+          <select
+            className="input"
+            value={settings.asrLanguage}
+            onChange={(event) => void patch({ asrLanguage: event.target.value })}
+          >
+            <option value="zh-CN">中文（普通话）</option>
+            <option value="en-US">English</option>
+          </select>
+        </Field>
+
+        {settings.asrProvider === 'volcano' ? (
+          <>
+            {/* API Key 放最前面并标为推荐：新控制台「快捷API接入」只签发这一个值。
+                实测过——从新控制台开通的服务，授权只认 API Key；用旧版
+                App ID + Access Token 去打，即使控制台显示「已开通」也会
+                返回 load grant not found。所以两者都填时以 API Key 为准。 */}
+            <Field
+              label="API Key（推荐）"
+              hint={
+                asrMasks['asr-volcano-api-key']
+                  ? `已保存：${asrMasks['asr-volcano-api-key']}（优先于下面的 App ID）`
+                  : '控制台「快捷 API 接入 → 获取API Key」处复制，只需这一个值'
+              }
+            >
+              <input
+                className="input"
+                type="password"
+                placeholder="新控制台的 API Key"
+                value={volcanoApiKey}
+                onChange={(event) => setVolcanoApiKey(event.target.value)}
+              />
+            </Field>
+            <Field label="App ID（旧版控制台，可选）">
+              <input
+                className="input"
+                placeholder="旧版控制台「应用管理」里的 App ID"
+                value={volcanoAppId}
+                onChange={(event) => setVolcanoAppId(event.target.value)}
+              />
+            </Field>
+            <Field label="Access Token（旧版控制台，可选）">
+              <input
+                className="input"
+                type="password"
+                placeholder="旧版控制台的 Access Token"
+                value={volcanoToken}
+                onChange={(event) => setVolcanoToken(event.target.value)}
+              />
+            </Field>
+            <Field
+              label="资源 ID"
+              hint="需与控制台开通的套餐一致，否则握手会失败。推荐 2.0 小时版（seedasr）。"
+            >
+              <select
+                className="input"
+                value={settings.volcanoResourceId}
+                onChange={(event) => void patch({ volcanoResourceId: event.target.value })}
+              >
+                <option value="volc.seedasr.sauc.duration">
+                  volc.seedasr.sauc.duration（2.0 小时版 · 推荐）
+                </option>
+                <option value="volc.seedasr.sauc.concurrent">
+                  volc.seedasr.sauc.concurrent（2.0 并发版）
+                </option>
+                <option value="volc.bigasr.sauc.duration">
+                  volc.bigasr.sauc.duration（1.0 小时版 · 旧）
+                </option>
+                <option value="volc.bigasr.sauc.concurrent">
+                  volc.bigasr.sauc.concurrent（1.0 并发版 · 旧）
+                </option>
+              </select>
+            </Field>
+            <button type="button" className="btn-secondary mb-3 w-full" onClick={saveVolcano}>
+              保存豆包语音凭证
+            </button>
+
+            {/* 接入前必读：把最高频的两个坑提前说清楚。
+                ① 开错服务类型（录音文件 vs 流式）
+                ② 用错鉴权方式（App ID + Access Token vs API Key）
+                这两个都真实踩过，且报错都只是一句笼统的 401。 */}
+            <div className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed">
+              <div className="mb-1 font-semibold text-amber-200">接入三步</div>
+              <ol className="list-decimal space-y-1 pl-4 text-amber-100/90">
+                <li>
+                  控制台 <b>「快捷 API 接入」</b>，模型选
+                  <b>豆包流式语音识别模型 2.0</b>（必须带「流式」二字）。
+                  别选成 <b>「录音文件识别」</b>：那套走 HTTP 提交/轮询、且要求公网可访问的音频 URL，
+                  与本项目的实时流式接口不通用，只开它一定连不上。
+                </li>
+                <li>
+                  在同一页点 <b>「获取 API Key」</b>，把 Key 填到上面的
+                  <b>API Key</b> 一栏即可，<b>不需要</b>再填 App ID 和 Access Token。
+                  （实测：从新控制台开通的服务，授权只认 API Key；填旧版那套即使显示「已开通」也会被拒。）
+                </li>
+                <li>点上面的「测试语音识别连接」。失败时文案会直接显示服务端返回的原始原因。</li>
+              </ol>
+            </div>
+          </>
+        ) : (
+          <>
+            <Field label="Whisper API 地址">
+              <input
+                className="input"
+                value={whisperURLDraft.value}
+                onChange={(event) => whisperURLDraft.setValue(event.target.value)}
+                onBlur={whisperURLDraft.flush}
+              />
+            </Field>
+            <Field label="Whisper 模型">
+              <input
+                className="input"
+                value={whisperModelDraft.value}
+                onChange={(event) => whisperModelDraft.setValue(event.target.value)}
+                onBlur={whisperModelDraft.flush}
+              />
+            </Field>
+            <Field
+              label="Whisper API Key"
+              hint={
+                asrMasks['asr-whisper-api-key']
+                  ? `已保存：${asrMasks['asr-whisper-api-key']}`
+                  : undefined
+              }
+            >
+              <div className="flex gap-2">
+                <input
+                  className="input"
+                  type="password"
+                  value={whisperKey}
+                  onChange={(event) => setWhisperKey(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn-secondary shrink-0"
+                  disabled={!whisperKey.trim()}
+                  onClick={saveWhisperKey}
+                >
+                  保存
+                </button>
+              </div>
+            </Field>
+          </>
+        )}
+
+        <Field
+          label="术语表（ASR 热词）"
+          hint={`一行一条，支持「中文=English」或「中文 | English」对照写法，两边都会各自成为热词。越重要的越往上写。单条超过 ${MAX_TERM_CHARS} 字符会被截断，截断时下方会明确列出是哪几个词。`}
+        >
+          <textarea
+            className="input"
+            rows={7}
+            spellCheck={false}
+            placeholder={'Kubernetes\ngRPC\nRedis\n服务间通信 | inter-service communication'}
+            value={hotwordsDraft.value}
+            onChange={(event) => hotwordsDraft.setValue(event.target.value)}
+            onBlur={hotwordsDraft.flush}
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-app-muted">一键填入：</span>
+            {HOTWORD_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="btn-secondary px-2 py-1 text-xs"
+                title={`新增约 ${estimateHotwordTokens(preset.terms)} tokens（已存在的词不会重复添加）`}
+                onClick={() => hotwordsDraft.setValue(mergeHotwords(hotwordsDraft.value, preset.terms))}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </Field>
+
+        <HotwordStatus
+          text={hotwordsDraft.value}
+          provider={settings.asrProvider}
+          onTrim={() => hotwordsDraft.setValue(trimHotwordsToBudget(hotwordsDraft.value))}
+        />
+
+        {settings.asrProvider === 'volcano' && (
+          <>
+            <Field
+              label="误听纠正（correct_words）"
+              hint="一行一条「误听词=正确词」。识别完成后服务端精确替换——热词救不了发音跑偏的词（如英文专名被听成中文），这里能根治。与热词共享 100 token 预算，优先保留；每改一次只在下次开始识别时生效。"
+            >
+              <textarea
+                className="input"
+                rows={4}
+                spellCheck={false}
+                placeholder={'试驾物流=失效物理\n前去逼近=弦逼近\n陈岩=陈延'}
+                value={correctionsDraft.value}
+                onChange={(event) => correctionsDraft.setValue(event.target.value)}
+                onBlur={correctionsDraft.flush}
+              />
+              {(() => {
+                const { pairs, skipped } = parseCorrectionsDetailed(correctionsDraft.value)
+                const tokens =
+                  pairs.reduce((sum, p) => sum + estimateHotwordTokens([p.from, p.to]) + 1, 0)
+                return (
+                  <div className="mt-2 text-xs leading-relaxed text-app-muted">
+                    <div>
+                      已解析 <span className="font-medium text-app-text">{pairs.length}</span>{' '}
+                      条纠正，估算占用{' '}
+                      <span className="font-medium text-app-text">{tokens}</span> /{' '}
+                      {HOTWORD_TOKEN_LIMIT} tokens（与热词共享，优先保留）
+                      {skipped.length > 0 &&
+                        ` · ${skipped.length} 行格式不对已跳过（需要「误听词=正确词」）`}
+                    </div>
+                  </div>
+                )
+              })()}
+            </Field>
+          </>
+        )}
+
+        <button
+          type="button"
+          className="btn-secondary w-full"
+          disabled={testing === 'asr'}
+          onClick={testASR}
+        >
+          {testing === 'asr' ? '测试中…' : '测试语音识别连接'}
+        </button>
+
+        {asrTestResult && (
+          <div
+            className={`mt-2 rounded-xl border px-3 py-2.5 text-xs leading-relaxed text-app-text ${
+              asrTestResult.ok
+                ? 'border-emerald-500/30 bg-emerald-500/10'
+                : 'border-red-500/30 bg-red-500/10'
+            }`}
+          >
+            {asrTestResult.text}
+          </div>
+        )}
+      </Section>
+
+      {/* 截图 */}
+      <Section title="截图">
+        <Field label="截图模式">
+          <div className="segmented">
+            {(
+              [
+                ['manual', '手动框选'],
+                ['preset', '预设区域']
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                data-active={settings.screenshotMode === value}
+                className="segmented-item"
+                onClick={() => void patch({ screenshotMode: value })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </Field>
+
+        <Field label="全局快捷键" hint="点击下方按钮后直接按下想要的组合键">
+          <button
+            type="button"
+            className={`input text-left ${recordingShortcut ? 'border-accent/50 ring-2 ring-accent/25' : ''}`}
+            onClick={() => setRecordingShortcut(true)}
+            onKeyDown={(event) => {
+              if (!recordingShortcut) return
+              event.preventDefault()
+              const accelerator = toAccelerator(event)
+              if (!accelerator) return
+              setRecordingShortcut(false)
+              void (async () => {
+                await window.api.settings.patch({ screenshotShortcut: accelerator })
+                const ok = (await window.api.app.setScreenshotShortcut(accelerator)) as boolean
+                await reloadSettings()
+                if (ok) showToast(`快捷键已设置为 ${accelerator}`, 'success')
+                else showToast(`${accelerator} 已被其他程序占用，请换一个组合键`, 'error')
+              })()
+            }}
+            onBlur={() => setRecordingShortcut(false)}
+          >
+            {recordingShortcut ? '请按下组合键…' : settings.screenshotShortcut}
+          </button>
+        </Field>
+
+        {settings.screenshotRegion && (
+          <p className="text-[11px] text-app-muted">
+            当前预设区域：
+            {` ${settings.screenshotRegion.width}×${settings.screenshotRegion.height} @ (${settings.screenshotRegion.x}, ${settings.screenshotRegion.y})`}
+            （下次手动框选会覆盖它）
+          </p>
+        )}
+      </Section>
+
+      {/* 提示板 */}
+      <Section title="提示板" description="外观与尺寸；屏幕共享隐藏、兼容模式已移到左侧「提示板」">
+        <Field
+          label="语音源全局热键"
+          hint="在会议软件/浏览器里直接按，不用切窗口（提示板不抢焦点收不到键盘，只能用全局热键）。同一个热键再按一次＝静音。点击后按下组合键即可，留空/清除表示不注册。"
+        >
+          <div className="space-y-2">
+            {(
+              [
+                ['microphone', '麦克风'],
+                ['system', '系统音频'],
+                ['mute', '静音']
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key} className="flex items-center gap-2">
+                <span className="w-16 shrink-0 text-xs text-app-muted">{label}</span>
+                <button
+                  type="button"
+                  className={`input flex-1 text-left ${
+                    recordingAsrKey === key ? 'border-accent/50 ring-2 ring-accent/25' : ''
+                  }`}
+                  onClick={() => setRecordingAsrKey(key)}
+                  onKeyDown={(event) => {
+                    if (recordingAsrKey !== key) return
+                    event.preventDefault()
+                    const accelerator = toAccelerator(event)
+                    if (!accelerator) return
+                    setRecordingAsrKey(null)
+                    void (async () => {
+                      await window.api.settings.patch({
+                        asrShortcuts: { ...settings.asrShortcuts, [key]: accelerator }
+                      })
+                      const conflicts = (await window.api.app.applyAsrShortcuts()) as string[]
+                      await reloadSettings()
+                      if (conflicts.length) {
+                        showToast(`以下热键未生效：${conflicts.join('、')}`, 'error')
+                      } else {
+                        showToast(`${label} 热键已设置为 ${accelerator}`, 'success')
+                      }
+                    })()
+                  }}
+                  onBlur={() => setRecordingAsrKey(null)}
+                >
+                  {recordingAsrKey === key ? '请按下组合键…' : settings.asrShortcuts[key] || '未设置'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary shrink-0 px-2 py-1 text-xs"
+                  onClick={async () => {
+                    await window.api.settings.patch({
+                      asrShortcuts: { ...settings.asrShortcuts, [key]: '' }
+                    })
+                    await window.api.app.applyAsrShortcuts()
+                    await reloadSettings()
+                    showToast(`${label} 热键已清除`, 'success')
+                  }}
+                >
+                  清除
+                </button>
+              </div>
+            ))}
+          </div>
+        </Field>
+
+        <Field label="字号">
+          <input
+            type="range"
+            min={11}
+            max={20}
+            step={1}
+            data-testid="settings-font-size"
+            className="w-full"
+            value={fontSizeDraft.value}
+            onChange={(event) => fontSizeDraft.setValue(Number(event.target.value))}
+            onPointerUp={fontSizeDraft.flush}
+            onBlur={fontSizeDraft.flush}
+          />
+          <div className="mt-1 text-xs text-app-muted" data-testid="settings-font-size-value">
+            {fontSizeDraft.value} px
+          </div>
+        </Field>
+
+        <Field label="不透明度">
+          <input
+            type="range"
+            min={0.5}
+            max={1}
+            step={0.02}
+            className="w-full"
+            value={opacityDraft.value}
+            onChange={(event) => opacityDraft.setValue(Number(event.target.value))}
+            onPointerUp={opacityDraft.flush}
+            onBlur={opacityDraft.flush}
+          />
+          <div className="mt-1 text-xs text-app-muted">
+            {Math.round(opacityDraft.value * 100)}%
+          </div>
+        </Field>
+
+        {/* 尺寸：既能拖动提示板右下角的手柄，也能在这里精确设置。
+            两者写同一份设置，滑块改动同样会立即作用到窗口上。
+            窗口缩放**立即**生效（跟手），设置落库走防抖。 */}
+        <Field label="宽度" hint="也可以直接拖动提示板右下角的手柄调整">
+          <input
+            type="range"
+            min={360}
+            max={1100}
+            step={10}
+            className="w-full"
+            value={overlayWidthDraft.value}
+            onChange={(event) => {
+              const width = Number(event.target.value)
+              overlayWidthDraft.setValue(width)
+              void window.api.overlay.resizeTo(width, overlayHeightDraft.value)
+            }}
+            onPointerUp={overlayWidthDraft.flush}
+            onBlur={overlayWidthDraft.flush}
+          />
+          <div className="mt-1 text-xs text-app-muted">{overlayWidthDraft.value} px</div>
+        </Field>
+
+        <Field label="高度">
+          <input
+            type="range"
+            min={160}
+            max={900}
+            step={10}
+            className="w-full"
+            value={overlayHeightDraft.value}
+            onChange={(event) => {
+              const height = Number(event.target.value)
+              overlayHeightDraft.setValue(height)
+              void window.api.overlay.resizeTo(overlayWidthDraft.value, height)
+            }}
+            onPointerUp={overlayHeightDraft.flush}
+            onBlur={overlayHeightDraft.flush}
+          />
+          <div className="mt-1 text-xs text-app-muted">{overlayHeightDraft.value} px</div>
+        </Field>
+
+        <button
+          type="button"
+          className="btn-secondary mb-3"
+          onClick={() => {
+            // 先覆盖本地草稿再立即落库：否则「拖过滑块 → 点恢复默认」时，
+            // 滑块那次抖动提交会在防抖到期后用旧尺寸把 620×260 覆盖掉。
+            overlayWidthDraft.setValue(620)
+            overlayHeightDraft.setValue(260)
+            overlayWidthDraft.flush()
+            overlayHeightDraft.flush()
+            void window.api.overlay.resizeTo(620, 260)
+            showToast('提示板尺寸已恢复默认', 'success')
+          }}
+        >
+          恢复默认尺寸（620 × 260）
+        </button>
+
+        <Field label="静音判定时长" hint="连续静音超过该时长后，提示板会显示「转写中」">
+          <div className="flex items-center gap-3">
+            <input
+              type="range"
+              min={2}
+              max={20}
+              step={1}
+              className="flex-1"
+              value={silenceDraft.value}
+              onChange={(event) => silenceDraft.setValue(Number(event.target.value))}
+              onPointerUp={silenceDraft.flush}
+              onBlur={silenceDraft.flush}
+            />
+            <span className="w-12 text-right text-xs text-app-muted">
+              {silenceDraft.value}s
+            </span>
+          </div>
+        </Field>
+
+      </Section>
+
+      {/* 数据存储 */}
+      <Section title="数据存储">
+        <Field label="当前目录">
+          <div className="flex items-center gap-2">
+            <input className="input text-xs" readOnly value={settings.dataDir} />
+            <button
+              type="button"
+              className="btn-secondary shrink-0 px-3 text-xs"
+              onClick={() => void window.api.app.openDataDir()}
+            >
+              打开
+            </button>
+          </div>
+        </Field>
+        <div className="flex gap-2">
+          <button type="button" className="btn-secondary flex-1" onClick={changeDataDir}>
+            更改目录
+          </button>
+          <button type="button" className="btn-danger flex-1" onClick={clearAll}>
+            清空全部数据
+          </button>
+        </div>
+      </Section>
+
+      {/* 关于 */}
+      <Section title="关于">
+        <p className="text-xs leading-relaxed text-app-muted">
+          InterviewAssistant Windows 版 · v{version || '—'}
+          <br />
+          本项目是原 macOS 版（SwiftUI）的 Windows 重写版，保留相同的产品逻辑与提示词设计。
+          <br />
+          使用实时提示、录音、系统音频或屏幕捕获前，请确认符合面试方规则、当地法律与第三方服务条款。
+        </p>
+        <Field
+          label="重启应用"
+          hint="完全退出当前进程并重新启动。安装了新版本之后点这里，旧进程里的界面才会换成新版（「开始/结束面试」只是换会话，不会换进程）。"
+        >
+          <button
+            type="button"
+            className="btn-secondary shrink-0 px-3 text-xs"
+            disabled={restarting}
+            onClick={() => void restartApp()}
+          >
+            {restarting ? '正在重启…' : '重启应用'}
+          </button>
+        </Field>
+      </Section>
+    </div>
+  )
+}

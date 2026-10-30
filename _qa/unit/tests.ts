@@ -1,0 +1,2653 @@
+/**
+ * 单元测试（纯逻辑 + 数据层）
+ * 用 esbuild 转译后以 Node 运行，直接 import 应用真实源码模块。
+ */
+import { promises as fsp } from 'fs'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import zlib from 'zlib'
+
+import {
+  applyHotwordBudget,
+  applyAsrContextBudget,
+  buildRequestContext,
+  buildWhisperPrompt,
+  estimateHotwordTokens,
+  HOTWORD_TOKEN_LIMIT,
+  MAX_TERM_CHARS,
+  mergeHotwords,
+  parseCorrectionsDetailed,
+  parseHotwords,
+  parseHotwordsDetailed,
+  trimHotwordsToBudget
+} from '../../src/shared/hotwords'
+import { normalizeAPIBase, PROVIDERS } from '../../src/shared/providers'
+import {
+  assertPublicHttpUrl,
+  isAllowedExternalUrl,
+  isBlockedFetchHost
+} from '../../src/shared/url'
+import {
+  buildQuestionPrompt,
+  buildSystemPrompt,
+  isAlgorithmQuestion,
+  knowledgeBaseTextWithStats,
+  QUESTION_TYPE_BLOCKS
+} from '../../src/main/ai/prompts'
+import { migrateDataDir } from '../../src/main/store/migrate'
+import {
+  ANSWER_REPEAT_THRESHOLD,
+  classifyUtterance,
+  DUPLICATE_THRESHOLD,
+  isImmediateQuestion,
+  isCompleteUtterance,
+  questionSimilarity
+} from '../../src/shared/utterances'
+import { buildCorpusContext } from '../../src/main/asr/volcano'
+import {
+  classifyQuestionType,
+  CLARIFICATION_FALLBACK,
+  countAnswerChars,
+  countFillerWords,
+  decideClarificationAction,
+  FILLER_OVERUSE_THRESHOLD,
+  findOverusedFillers,
+  isClarificationReply,
+  isContinuationQuestion,
+  LENGTH_INSTRUCTIONS,
+  MAX_CLARIFICATION_RETRIES,
+  maxTokensFor,
+  QUESTION_BUDGETS,
+  resolveQuestionType,
+  tidyAnswerTail,
+  trimToCharBudget
+} from '../../src/shared/promptTypes'
+import type { QuestionType } from '../../src/shared/promptTypes'
+import { formatSearchMaterial, searchWeb } from '../../src/main/search'
+import {
+  budgetWithKbMatch,
+  buildMatchQuery,
+  effectiveEntryTitle,
+  findKbMatch,
+  isFollowUpQuestion,
+  normalizeAliases
+} from '../../src/shared/kbMatch'
+import { KB_ENTRY_CHAR_LIMIT, KB_MAX_ENTRIES_PER_REQUEST } from '../../src/shared/kbLimits'
+import {
+  buildExportContent,
+  buildExportFileName,
+  EXPORT_FORMATS,
+  formatDuration,
+  sanitizeFileName
+} from '../../src/shared/export'
+import type { InterviewSession } from '../../src/shared/types'
+import {
+  averageAnsweredScore,
+  MOCK_DIMENSIONS,
+  mockProgress,
+  nextUnansweredIndex,
+  normalizeEvaluation,
+  normalizeQuestions,
+  normalizeSummary,
+  parseJsonLoose,
+  scoreBand
+} from '../../src/shared/mock'
+import { selectActiveSession } from '../../src/shared/sessions'
+import { isNoInfoResearchSummary } from '../../src/shared/research'
+import { buildInterviewContext } from '../../src/shared/interviewContext'
+import { extractDocument } from '../../src/main/knowledge/importer'
+import { extractTitle, htmlToText } from '../../src/main/knowledge/web'
+import { Database } from '../../src/main/store/database'
+import type { KnowledgeBase } from '../../src/shared/types'
+
+let pass = 0
+let fail = 0
+const failures: string[] = []
+
+function ok(name: string, cond: boolean, detail = ''): void {
+  if (cond) {
+    pass++
+    console.log(`  PASS  ${name}`)
+  } else {
+    fail++
+    failures.push(name + (detail ? `  (${detail})` : ''))
+    console.log(`  FAIL  ${name}${detail ? '  -> ' + detail : ''}`)
+  }
+}
+
+function eq<T>(name: string, actual: T, expected: T): void {
+  const a = JSON.stringify(actual)
+  const e = JSON.stringify(expected)
+  ok(name, a === e, `实际=${a} 期望=${e}`)
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/* ---------------------------------------------------------------- 最小 ZIP 构造器 */
+
+function buildZip(files: { name: string; data: Buffer }[]): Buffer {
+  const locals: Buffer[] = []
+  const centrals: Buffer[] = []
+  let offset = 0
+  for (const f of files) {
+    const nameBuf = Buffer.from(f.name, 'utf-8')
+    const crc = crc32(f.data)
+    const compressed = zlib.deflateRawSync(f.data)
+    const lh = Buffer.alloc(30)
+    lh.writeUInt32LE(0x04034b50, 0)
+    lh.writeUInt16LE(20, 4)
+    lh.writeUInt16LE(0, 6)
+    lh.writeUInt16LE(8, 8) // deflate
+    lh.writeUInt16LE(0, 10)
+    lh.writeUInt16LE(0, 12)
+    lh.writeUInt32LE(crc, 14)
+    lh.writeUInt32LE(compressed.length, 18)
+    lh.writeUInt32LE(f.data.length, 22)
+    lh.writeUInt16LE(nameBuf.length, 26)
+    lh.writeUInt16LE(0, 28)
+    locals.push(lh, nameBuf, compressed)
+
+    const ch = Buffer.alloc(46)
+    ch.writeUInt32LE(0x02014b50, 0)
+    ch.writeUInt16LE(20, 4)
+    ch.writeUInt16LE(20, 6)
+    ch.writeUInt16LE(0, 8)
+    ch.writeUInt16LE(8, 10)
+    ch.writeUInt16LE(0, 12)
+    ch.writeUInt16LE(0, 14)
+    ch.writeUInt32LE(crc, 16)
+    ch.writeUInt32LE(compressed.length, 20)
+    ch.writeUInt32LE(f.data.length, 24)
+    ch.writeUInt16LE(nameBuf.length, 28)
+    ch.writeUInt16LE(0, 30)
+    ch.writeUInt16LE(0, 32)
+    ch.writeUInt16LE(0, 34)
+    ch.writeUInt16LE(0, 36)
+    ch.writeUInt32LE(0, 38)
+    ch.writeUInt32LE(offset, 42)
+    centrals.push(ch, nameBuf)
+
+    offset += 30 + nameBuf.length + compressed.length
+  }
+  const centralBuf = Buffer.concat(centrals)
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0)
+  eocd.writeUInt16LE(0, 4)
+  eocd.writeUInt16LE(0, 6)
+  eocd.writeUInt16LE(files.length, 8)
+  eocd.writeUInt16LE(files.length, 10)
+  eocd.writeUInt32LE(centralBuf.length, 12)
+  eocd.writeUInt32LE(offset, 16)
+  eocd.writeUInt16LE(0, 20)
+  return Buffer.concat([...locals, centralBuf, eocd])
+}
+
+let crcTable: number[] | null = null
+function crc32(buf: Buffer): number {
+  if (!crcTable) {
+    crcTable = []
+    for (let n = 0; n < 256; n++) {
+      let c = n
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+      crcTable[n] = c >>> 0
+    }
+  }
+  let crc = 0xffffffff
+  for (const b of buf) crc = crcTable[(crc ^ b) & 0xff] ^ (crc >>> 8)
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+async function main(): Promise<void> {
+  console.log('\n==================== A. 热词解析与 token 预算 ====================')
+  eq('注释行被忽略', parseHotwords('# 注释\nKubernetes'), ['Kubernetes'])
+  eq('等号对照拆成两词', parseHotwords('微服务=Microservices'), ['微服务', 'Microservices'])
+  // README 与设置页占位符给出的就是这一行示例，它必须**完整**解析成两个词。
+  // 原先单条上限 24 字符，会把 inter-service communication（27 字符）截成
+  // inter-service communicat —— 一个永远匹配不到真实术语的废词。
+  const readmeExample = parseHotwordsDetailed('服务间通信 | inter-service communication')
+  ok(
+    '竖线对照拆成两词，且 README 示例不被截断',
+    JSON.stringify(readmeExample.words) ===
+      JSON.stringify(['服务间通信', 'inter-service communication']) &&
+      readmeExample.truncated.length === 0,
+    `words=${JSON.stringify(readmeExample.words)} truncated=${readmeExample.truncated.length}`
+  )
+  eq('全角竖线也支持', parseHotwords('a｜b'), ['a', 'b'])
+  eq('大小写去重', parseHotwords('Redis\nredis\nREDIS'), ['Redis'])
+  eq('一行最多两词', parseHotwords('a=b=c'), ['a', 'b'])
+  // 仍然超长的词会被截断，但必须能被 `parseHotwordsDetailed` 报告出来，
+  // 设置页据此显式提示用户（而不是像以前那样静默截断）
+  const overlong = 'x'.repeat(50)
+  const overlongParsed = parseHotwordsDetailed(overlong)
+  ok(
+    `超长词截断到 ${MAX_TERM_CHARS} 字符，且被如实报告`,
+    overlongParsed.words[0].length === MAX_TERM_CHARS &&
+      overlongParsed.truncated.length === 1 &&
+      overlongParsed.truncated[0].original === overlong &&
+      overlongParsed.truncated[0].kept === overlongParsed.words[0],
+    `kept=${overlongParsed.words[0].length} 报告数=${overlongParsed.truncated.length}`
+  )
+  eq('空文本返回空数组', parseHotwords(''), [])
+
+  eq('token 估算：Redis(5 ascii)=ceil(5/4)+1=3', estimateHotwordTokens(['Redis']), 3)
+  ok('token 估算随词数单调递增', estimateHotwordTokens(['a', 'bb']) > estimateHotwordTokens(['a']))
+
+  const words = Array.from({ length: 200 }, (_, i) => `term${i}`)
+  const budget = applyHotwordBudget(words)
+  ok('超预算时发生截断', budget.truncated === true)
+  ok('截断保留靠前的词', budget.kept[0] === 'term0')
+  ok('kept 在预算内', estimateHotwordTokens(budget.kept) <= budget.limit, `用=${estimateHotwordTokens(budget.kept)} 限=${budget.limit}`)
+  ok('dropped 数正确', budget.dropped === words.length - budget.kept.length)
+
+  const trimText = ['# 注释保留', 'Kubernetes', 'gRPC'].join('\n')
+  const trimmed = trimHotwordsToBudget(trimText)
+  ok('裁剪保留注释行', trimmed.includes('# 注释保留'))
+  ok('预算充足时裁剪不丢词', trimmed.includes('Kubernetes') && trimmed.includes('gRPC'))
+
+  const merged = mergeHotwords('Kubernetes', ['Kubernetes', 'gRPC'])
+  ok('合并只追加缺失词', merged.includes('gRPC') && merged.split('Kubernetes').length === 2, merged.replace(/\n/g, '\\n'))
+  eq('合并幂等（重复点击不变化）', mergeHotwords(merged, ['Kubernetes', 'gRPC']), merged)
+  ok('合并保留用户原文', mergeHotwords('原有内容', ['Kubernetes']).startsWith('原有内容'))
+
+  eq('Whisper 提示：空数组返回 null', buildWhisperPrompt([]), null)
+  const longPrompt = buildWhisperPrompt(Array.from({ length: 200 }, () => 'abcdefghij')) as string
+  ok('Whisper 提示受 maxChars 限制', longPrompt.length <= 400 + 2, `长度=${longPrompt.length}`)
+  ok('热词上限常量为 100', HOTWORD_TOKEN_LIMIT === 100)
+
+  console.log('\n==================== B. API 地址归一化 ====================')
+  eq('去掉尾部斜杠', normalizeAPIBase('https://api.deepseek.com/'), 'https://api.deepseek.com')
+  eq('去掉 /chat/completions 后缀', normalizeAPIBase('https://x.com/v1/chat/completions'), 'https://x.com/v1')
+  eq('去掉 /messages 后缀', normalizeAPIBase('https://api.anthropic.com/v1/messages'), 'https://api.anthropic.com/v1')
+  eq('保留 /v1 路径', normalizeAPIBase('https://x.com/v1'), 'https://x.com/v1')
+  eq('空串保持空', normalizeAPIBase(''), '')
+  console.log('\n==================== C. 提示词构建 ====================')
+  ok('算法题识别：二叉树', isAlgorithmQuestion('请说一下二叉树的遍历'))
+  ok('算法题识别：leetcode', isAlgorithmQuestion('LeetCode 上的 Two Sum'))
+  ok('非算法题不误判', isAlgorithmQuestion('你为什么离职') === false)
+
+  /* ---------- 工程面试里最容易被误判成"算法题"的句型（会把回答变成四段式代码） ---------- */
+  const mustBeSpoken = [
+    '你这个调度算法是怎么设计的',
+    '怎么查找日志里的报错',
+    '你的 tech stack 有哪些',
+    '数组和链表的区别是什么',
+    '讲讲你的分段线性化',
+    '这个工况下的产热怎么算',
+    '你平时怎么排查部署问题',
+    '为什么用 PuLP 不用别的求解器'
+  ]
+  for (const q of mustBeSpoken) {
+    ok(`工程问题不误判为算法题：${q}`, isAlgorithmQuestion(q) === false)
+  }
+  const mustBeAlgo = [
+    '反转链表',
+    '写个快速排序',
+    '怎么优化这个算法的时间复杂度',
+    '实现一个二分查找',
+    '手撕一道 LRU'
+  ]
+  for (const q of mustBeAlgo) {
+    ok(`确实要代码时仍判算法题：${q}`, isAlgorithmQuestion(q) === true)
+  }
+
+  const algoPrompt = buildQuestionPrompt('反转链表', 'zh-CN')
+  ok('算法题提示词含四段结构', ['思路', '步骤', '代码', '复杂度'].every((s) => algoPrompt.includes(s)))
+  ok('算法题提示词要求 python 代码块', algoPrompt.includes('```python'))
+
+  const kb: KnowledgeBase[] = [
+    {
+      id: 'kb1',
+      name: '测试库',
+      desc: '',
+      createdAt: 1,
+      updatedAt: 1,
+      entries: [
+        { id: 'e1', title: '启用条目', content: '内容A', source: 'manual', createdAt: 1, updatedAt: 1, isEnabled: true },
+        { id: 'e2', title: '停用条目', content: '内容B', source: 'manual', createdAt: 2, updatedAt: 2, isEnabled: false },
+        { id: 'e3', title: '空条目', content: '   ', source: 'manual', createdAt: 3, updatedAt: 3, isEnabled: true }
+      ]
+    },
+    { id: 'kb2', name: '未选中库', desc: '', createdAt: 1, updatedAt: 1, entries: [] }
+  ]
+  const sysPrompt = buildSystemPrompt({ context: '背景', knowledgeBases: kb, activeIDs: ['kb1'], recentTurns: [] })
+  ok('系统提示词包含选中的知识库', sysPrompt.includes('测试库'))
+  ok('系统提示词排除未选中的知识库', sysPrompt.includes('未选中库') === false)
+  ok('系统提示词排除停用条目', sysPrompt.includes('内容B') === false)
+  ok('系统提示词排除空白条目', sysPrompt.includes('内容A') && sysPrompt.includes('空条目') === false)
+
+  const turns = Array.from({ length: 10 }, (_, i) => ({
+    id: 't' + i,
+    question: 'Q' + i,
+    answer: 'A' + i,
+    category: '',
+    feedback: '',
+    suggestedAnswer: '',
+    score: 0,
+    speakerLabel: 'interviewer' as const,
+    screenshotData: null,
+    createdAt: i
+  }))
+  const withHistory = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], recentTurns: turns })
+  // 8 轮：真实场次里语气词曾占掉一半窗口，导致指代丢失
+  ok(
+    '历史取最近 8 轮',
+    withHistory.includes('Q9') && withHistory.includes('Q2') && !withHistory.includes('Q1\n')
+  )
+
+  // 追问处理附录：实测「为什么/展开讲讲」类追问会整段复述上一轮答案后加的硬约束
+  ok('系统提示词包含 FOLLOW-UP HANDLING', sysPrompt.includes('FOLLOW-UP HANDLING'))
+  ok('追问只答增量', sysPrompt.includes('Answer only the delta'))
+  ok('追问保持前后一致', sysPrompt.includes('Stay consistent with your previous answer'))
+  ok('追问默认比首答更紧', sysPrompt.includes('they are tighter than a first answer'))
+  ok(
+    '追问不再写死 2-4 句（与题型预算冲突）',
+    sysPrompt.includes('2-4 sentences') === false
+  )
+  ok(
+    '追问在要求「展开」时用满预算',
+    sysPrompt.includes('use the full budget')
+  )
+  ok('追问附录不随参数变化（空库也有）', buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [] }).includes('FOLLOW-UP HANDLING'))
+  ok('历史格式未被附录破坏', withHistory.includes('Interviewer: Q4') && withHistory.includes('My previous answer: A4'))
+
+  console.log('\n==================== D. 火山 corpus 序列化不变量 ====================')
+  eq('无热词返回 null', buildCorpusContext([]), null)
+  eq('全空白热词返回 null', buildCorpusContext(['  ', '']), null)
+  const corpus = buildCorpusContext(['Kubernetes', ' gRPC '])
+  ok('corpus.context 必须是字符串（二次序列化）', typeof corpus?.context === 'string', `实际 ${typeof corpus?.context}`)
+  const parsed = JSON.parse(corpus!.context)
+  eq('corpus 结构为 {hotwords:[{word}]}', parsed, { hotwords: [{ word: 'Kubernetes' }, { word: 'gRPC' }] })
+
+  console.log('\n==================== D2. 误听纠正与 request.context ====================')
+  // 解析：# 注释 / 空行跳过；全角等号也认；两侧空或超长跳过；重复原词取第一条
+  const parsedCorr = parseCorrectionsDetailed(
+    [
+      '# 注释行',
+      '',
+      '试驾物流=失效物理',
+      '前去逼近＝弦逼近',
+      '没有等号的一行',
+      '=只有右侧',
+      '只有左侧=',
+      '试驾物流=第二条不生效',
+      '超长词=' + 'x'.repeat(41)
+    ].join('\n')
+  )
+  eq('纠正解析条数', parsedCorr.pairs.length, 2)
+  eq('纠正映射内容', parsedCorr.pairs, [
+    { from: '试驾物流', to: '失效物理' },
+    { from: '前去逼近', to: '弦逼近' }
+  ])
+  ok('格式不合法的行被跳过并记录', parsedCorr.skipped.length === 4)
+
+  // 预算：纠正词优先，热词用剩余额度
+  const bigHotwords = Array.from({ length: 40 }, (_, i) => `word${i}`) // 每个约 3 token
+  const ctxBudget = applyAsrContextBudget(bigHotwords, [{ from: '试驾物流', to: '失效物理' }])
+  ok('纠正词在预算内优先保留', ctxBudget.corrections.length === 1)
+  ok('纠正词占用后热词额度变小', ctxBudget.hotwords.length < 40)
+  ok('合并预算截断被标记', ctxBudget.truncated)
+  ok('纠正+热词不超总预算', ctxBudget.correctionTokens + ctxBudget.hotwordTokens <= HOTWORD_TOKEN_LIMIT)
+
+  const noCorrBudget = applyAsrContextBudget(bigHotwords, [])
+  ok('无纠正词时热词用满额度', noCorrBudget.hotwords.length > ctxBudget.hotwords.length)
+
+  // request.context：官方通道（与 corpus 平级），二次序列化
+  eq('两组都为空返回 null', buildRequestContext([], []), null)
+  const ctx = buildRequestContext(['Kubernetes', ' gRPC '], [{ from: '试驾物流', to: '失效物理' }])
+  ok('request.context 必须是字符串（二次序列化）', typeof ctx === 'string', `实际 ${typeof ctx}`)
+  const ctxParsed = JSON.parse(ctx!)
+  eq(
+    'context 结构为 {hotwords:[{word}], correct_words:{...}}',
+    ctxParsed,
+    {
+      hotwords: [{ word: 'Kubernetes' }, { word: 'gRPC' }],
+      correct_words: { 试驾物流: '失效物理' }
+    }
+  )
+  eq('只有纠正词时也构建', JSON.parse(buildRequestContext([], [{ from: 'a', to: 'b' }])!), {
+    correct_words: { a: 'b' }
+  })
+  eq('只有热词时不发 correct_words 键', JSON.parse(buildRequestContext(['x'], [])!), {
+    hotwords: [{ word: 'x' }]
+  })
+
+  console.log('\n==================== E. 文档解析（自研 ZIP/DOCX） ====================')
+  const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'ia-unit-'))
+  const docxPath = path.join(tmp, 'sample.docx')
+  const docXml =
+    '<?xml version="1.0"?><w:document><w:body>' +
+    '<w:p><w:r><w:t>第一段内容</w:t></w:r></w:p>' +
+    '<w:p><w:r><w:t>第二段 &amp; 转义</w:t></w:r></w:p>' +
+    '</w:body></w:document>'
+  fs.writeFileSync(docxPath, buildZip([{ name: 'word/document.xml', data: Buffer.from(docXml, 'utf-8') }]))
+  const docx = await extractDocument(docxPath)
+  ok('DOCX 解析出正文', docx.text.includes('第一段内容') && docx.text.includes('第二段 & 转义'), docx.text.replace(/\n/g, '|'))
+  eq('DOCX 标题取文件名', docx.title, 'sample')
+
+  const badZip = path.join(tmp, 'broken.docx')
+  fs.writeFileSync(badZip, Buffer.from('这不是一个 zip 文件'))
+  let zipErr = ''
+  try {
+    await extractDocument(badZip)
+  } catch (e) {
+    zipErr = (e as Error).message
+  }
+  ok('损坏的 DOCX 报可读错误而非崩溃', zipErr.includes('ZIP') || zipErr.includes('DOCX'), zipErr)
+
+  const docPath = path.join(tmp, 'old.doc')
+  fs.writeFileSync(docPath, Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0x00, 0x00]))
+  let docErr = ''
+  try {
+    await extractDocument(docPath)
+  } catch (e) {
+    docErr = (e as Error).message
+  }
+  ok('旧版 .doc 给出明确的不支持提示', docErr.includes('docx'), docErr)
+
+  const binPath = path.join(tmp, 'blob.bin')
+  fs.writeFileSync(binPath, Buffer.from(Array.from({ length: 500 }, (_, i) => i % 32)))
+  let binErr = ''
+  try {
+    await extractDocument(binPath)
+  } catch (e) {
+    binErr = (e as Error).message
+  }
+  ok('二进制未知类型被拒绝', binErr.length > 0, binErr)
+
+  const txtPath = path.join(tmp, 'note.md')
+  fs.writeFileSync(txtPath, '# 标题\n正文', 'utf-8')
+  eq('Markdown 原样读取', (await extractDocument(txtPath)).text, '# 标题\n正文')
+
+  console.log('\n==================== F. 网页正文抽取 ====================')
+  const html = '<html><head><title>我的标题</title><style>a{}</style></head><body><script>bad()</script><article>' +
+    '<p>正文段落一</p><p>正文段落二</p></article><footer>页脚</footer></body></html>'
+  eq('提取 title', extractTitle(html), '我的标题')
+  const bodyText = htmlToText(html)
+  ok('剥离 script', !bodyText.includes('bad()'))
+  ok('剥离 style', !bodyText.includes('a{}'))
+  ok('保留正文', bodyText.includes('正文段落一') && bodyText.includes('正文段落二'), bodyText.replace(/\n/g, '|'))
+
+  console.log('\n==================== G. 数据层（Database） ====================')
+  const dbDir = path.join(tmp, 'db1')
+  const db = new Database(dbDir)
+  eq('首次运行预置 2 个知识库', db.listKnowledgeBases().length, 2)
+  eq('会话初始为空', db.listSessions().length, 0)
+
+  const s = db.createSession({ title: 'T', role: 'R', activeKBIds: [] })
+  eq('创建会话后可查到', db.listSessions().length, 1)
+  db.addTurn(s.id, { question: 'Q', answer: 'A' })
+  eq('addTurn 写入 1 轮', db.listSessions()[0].turns.length, 1)
+  db.updateTurn(s.id, db.listSessions()[0].turns[0].id, { answer: 'A2' })
+  eq('updateTurn 生效', db.listSessions()[0].turns[0].answer, 'A2')
+  db.deleteTurn(s.id, db.listSessions()[0].turns[0].id)
+  eq('deleteTurn 生效', db.listSessions()[0].turns.length, 0)
+  db.deleteSession(s.id)
+  eq('deleteSession 生效', db.listSessions().length, 0)
+
+  const kbObj = db.createKnowledgeBase('KB', 'd')
+  db.addEntry(kbObj.id, { title: 'E', content: 'C' })
+  eq('新增条目', db.listKnowledgeBases().find((k) => k.id === kbObj.id)?.entries.length, 1)
+  db.deleteKnowledgeBase(kbObj.id)
+  ok('删除知识库级联删除条目', !db.listKnowledgeBases().some((k) => k.id === kbObj.id))
+
+  const before = db.listSessions().length
+  db.clearAll()
+  eq('clearAll 清空会话', db.listSessions().length, 0)
+  eq('clearAll 后重新种入默认知识库', db.listKnowledgeBases().length, 2)
+  ok('clearAll 前的会话数已记录', before >= 0)
+
+  console.log('\n  -- 防抖落盘 --')
+  const dbDir2 = path.join(tmp, 'db2')
+  const db2 = new Database(dbDir2)
+  const file2 = path.join(dbDir2, 'interview-assistant.json')
+  db2.createSession({ title: 'debounce', role: '', activeKBIds: [] })
+  ok('防抖期内尚未落盘或已落盘（异步）', typeof db2.listSessions().length === 'number')
+  await sleep(700)
+  ok('防抖后数据文件已生成', fs.existsSync(file2))
+  const onDisk = JSON.parse(fs.readFileSync(file2, 'utf-8'))
+  ok('落盘内容包含新建会话', onDisk.sessions.some((x: { title: string }) => x.title === 'debounce'))
+  ok('无残留 .tmp 临时文件', !fs.existsSync(file2 + '.tmp'))
+  db2.flush()
+  ok('重复 flush 不报错（dirty 已清）', true)
+
+  console.log('\n  -- 损坏数据文件恢复 --')
+  const dbDir3 = path.join(tmp, 'db3')
+  fs.mkdirSync(dbDir3, { recursive: true })
+  fs.writeFileSync(path.join(dbDir3, 'interview-assistant.json'), '{ 这不是合法 JSON', 'utf-8')
+  let recovered = true
+  let db3: Database | null = null
+  try {
+    db3 = new Database(dbDir3)
+  } catch {
+    recovered = false
+  }
+  ok('损坏 JSON 不抛异常', recovered)
+  eq('损坏后以空会话启动', db3!.listSessions().length, 0)
+  eq('损坏后重新种入默认知识库', db3!.listKnowledgeBases().length, 2)
+
+  console.log('\n==================== H. 服务商元数据 ====================')
+  eq('DeepSeek 不支持图片（截图问答会提示）', PROVIDERS.deepseek.supportsVision, false)
+  eq('OpenAI 支持图片', PROVIDERS.openai.supportsVision, true)
+  eq('Ollama 不需要 Key', PROVIDERS.ollama.requiresKey, false)
+
+  await fsp.rm(tmp, { recursive: true, force: true })
+
+  /* ---------- P1-1：单条字数裁剪必须被统计、并能上报给上层 ---------- */
+  console.log('\n==================== 知识库单条裁剪统计（P1-1） ====================')
+  {
+    const longKb: KnowledgeBase[] = [
+      {
+        id: 'klong',
+        name: '长文本库',
+        desc: '',
+        createdAt: 1,
+        updatedAt: 1,
+        entries: [
+          // 5000 字条目 + 100 字条目：条数没超、总长也没超预算，只有单条被裁
+          { id: 'l1', title: '超长', content: '甲'.repeat(5000), source: 'manual', createdAt: 1, updatedAt: 1, isEnabled: true },
+          { id: 'l2', title: '短', content: '乙'.repeat(100), source: 'manual', createdAt: 2, updatedAt: 2, isEnabled: true }
+        ]
+      }
+    ]
+    const stats = knowledgeBaseTextWithStats(longKb, ['klong'], { maxEntries: 30, contentLimit: 1500 })
+    eq('条数全部注入（不触发条数超限）', stats.usedEntries, 2)
+    eq('被裁字符数 = 5000 - 1500', stats.cutChars, 3500)
+    ok(
+      '注入文本只含前 1500 字',
+      stats.text.includes('甲'.repeat(1500)) && !stats.text.includes('甲'.repeat(1501))
+    )
+
+    // 端到端：走 buildSystemPrompt 的预算路径，必须回调 onKbTruncated 并带上 cutChars
+    let reported: { truncated: boolean; cutChars: number; contentLimit: number } | null = null
+    buildSystemPrompt({
+      context: '背景',
+      knowledgeBases: longKb,
+      activeIDs: ['klong'],
+      recentTurns: [],
+      onKbTruncated: (info) => {
+        reported = {
+          truncated: info.truncated,
+          cutChars: info.cutChars,
+          contentLimit: info.contentLimit
+        }
+      }
+    })
+    ok(
+      '单条被裁也会触发 onKbTruncated（修复前不触发）',
+      !!reported && reported.truncated === true && reported.cutChars === 3500,
+      reported ? JSON.stringify(reported) : '未触发'
+    )
+
+    // 对照：没有超长条目时不应误报
+    let falseAlarm = false
+    buildSystemPrompt({
+      context: '背景',
+      knowledgeBases: [
+        {
+          id: 'kshort',
+          name: '短库',
+          desc: '',
+          createdAt: 1,
+          updatedAt: 1,
+          entries: [
+            { id: 's1', title: '短', content: '丙'.repeat(100), source: 'manual', createdAt: 1, updatedAt: 1, isEnabled: true }
+          ]
+        }
+      ],
+      activeIDs: ['kshort'],
+      recentTurns: [],
+      onKbTruncated: () => {
+        falseAlarm = true
+      }
+    })
+    ok('没有裁剪时不误报', falseAlarm === false)
+  }
+
+  /* ---------- P2-1：数据目录迁移必须带上 shots/ ---------- */
+  console.log('\n==================== 数据目录迁移（P2-1） ====================')
+  {
+    const oldDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ia-mig-old-'))
+    const newDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ia-mig-new-'))
+    fs.writeFileSync(path.join(oldDir, 'interview-assistant.json'), '{"sessions":[],"knowledgeBases":[]}', 'utf-8')
+    fs.mkdirSync(path.join(oldDir, 'shots'), { recursive: true })
+    fs.writeFileSync(path.join(oldDir, 'shots', 'a.png'), Buffer.alloc(64, 1))
+    fs.writeFileSync(path.join(oldDir, 'shots', 'b.png'), Buffer.alloc(64, 2))
+
+    migrateDataDir(oldDir, newDir)
+    ok(
+      '数据文件被复制到新目录',
+      fs.existsSync(path.join(newDir, 'interview-assistant.json'))
+    )
+    ok(
+      '截图目录被递归复制（修复前只复制 JSON）',
+      fs.existsSync(path.join(newDir, 'shots', 'a.png')) && fs.existsSync(path.join(newDir, 'shots', 'b.png'))
+    )
+
+    // 目标已有同名文件：不覆盖（合并不打架）
+    fs.writeFileSync(path.join(newDir, 'shots', 'a.png'), Buffer.alloc(64, 9))
+    migrateDataDir(oldDir, newDir)
+    const kept = fs.readFileSync(path.join(newDir, 'shots', 'a.png'))
+    ok('重复迁移不覆盖目标已有截图', kept[0] === 9)
+
+    // 同一目录迁移应为空操作、不抛错
+    let threw = false
+    try {
+      migrateDataDir(oldDir, oldDir)
+    } catch {
+      threw = true
+    }
+    ok('同目录迁移是空操作且不抛错', threw === false)
+
+    fs.rmSync(oldDir, { recursive: true, force: true })
+    fs.rmSync(newDir, { recursive: true, force: true })
+  }
+
+  /* ---------- 转写碎片合并：判断"说完了没" ---------- */
+  console.log('\n==================== 转写碎片判定 ====================')
+  {
+    const complete = [
+      '你用过 Ansys 吗？',
+      '讲讲你的项目。',
+      '那你为什么选这个！',
+      'ok.',
+      '这样对吗?',
+      '他说“我不太确定。”',
+      '这个方案行不行。 ',
+      ''
+    ]
+    // 最后一条空串是 false，其余都算完整
+    complete.slice(0, -1).forEach((t) => ok(`完整句判定：${t}`, isCompleteUtterance(t) === true))
+    ok('空串不算完整句', isCompleteUtterance('') === false)
+
+    const fragments = [
+      '我想问一下',
+      '你刚才说的那个调度',
+      '那如果',
+      'Ansys 我',
+      '嗯'
+    ]
+    for (const t of fragments) {
+      ok(`半句判定：${t}`, isCompleteUtterance(t) === false)
+    }
+  }
+
+  /* ==================== 语气词过滤（classifyUtterance） ==================== */
+  {
+    // 用例全部取自 2026-10-18 的真实场次
+    const dropCases: Array<[string, string]> = [
+      ['嗯', '太短'],
+      ['对', '太短'],
+      ['哦', '太短'],
+      ['OK', '语气词'],
+      ['OK.', '语气词'],
+      ['嗯，好。', '语气词'],
+      ['嗯，行，挺好。', '语气词'],
+      ['对呀。', '语气词'],
+      ['明白。', '语气词'],
+      ['材料学', '无提问意图'],
+      ['传热学', '无提问意图'],
+      ['联调', '无提问意图'],
+      ['11克左右。', '无提问意图'],
+      ['450，嗯。', '无提问意图'],
+      ['嗯，你觉嗯', '无提问意图'],
+      ['没有实习哈。', '无提问意图']
+    ]
+    for (const [text, reason] of dropCases) {
+      const verdict = classifyUtterance(text)
+      ok(
+        `丢弃：${text}`,
+        verdict.action === 'drop' && verdict.reason === reason,
+        JSON.stringify(verdict)
+      )
+    }
+
+    const askCases = [
+      '陈阳能听到吗？',
+      '也不着急吧。',
+      '你今年是应届是吧？',
+      '物理呢？',
+      '数学怎么样？',
+      '考多少分啊？',
+      '这俩有啥区别吗？',
+      '什么叫联调？',
+      '专业课都有啥？',
+      'Python？',
+      '11K左右',
+      '访啥呀？你告，跟我讲讲。'
+    ]
+    for (const text of askCases) {
+      const verdict = classifyUtterance(text)
+      ok(
+        `保留：${text}`,
+        verdict.action === 'ask' && verdict.kind === 'question',
+        JSON.stringify(verdict)
+      )
+    }
+
+    const closing = classifyUtterance('行，我们今天先聊到这。')
+    ok(
+      '收尾保留为 social',
+      closing.action === 'ask' && closing.kind === 'social',
+      JSON.stringify(closing)
+    )
+    const greeting = classifyUtterance('喂')
+    ok(
+      '问候保留为 social',
+      greeting.action === 'ask' && greeting.kind === 'social',
+      JSON.stringify(greeting)
+    )
+    // 单字「嗯？」是让对方重复，不该触发一整段回答
+    ok('单字带问号仍然丢弃', classifyUtterance('嗯？').action === 'drop')
+
+    /**
+     * 寒暄前缀不许吞掉正题。
+     * 2026-10-20 真实回放：「你好，请做一下自我介绍。」被判 social，
+     * 加上「一句不超过 20 字」的规则，答案成了「你好，我这边准备好了，可以开始。」
+     */
+    const greetingWithAsk = classifyUtterance('你好，请做一下自我介绍。')
+    ok(
+      '寒暄后面带正题 → 按问题处理',
+      greetingWithAsk.action === 'ask' && greetingWithAsk.kind === 'question',
+      JSON.stringify(greetingWithAsk)
+    )
+    const hearCheck = classifyUtterance('您好，能听到吗')
+    ok(
+      '纯寒暄仍是 social',
+      hearCheck.action === 'ask' && hearCheck.kind === 'social',
+      JSON.stringify(hearCheck)
+    )
+    const helloOnly = classifyUtterance('你好')
+    ok('单句问候仍是 social', helloOnly.kind === 'social', JSON.stringify(helloOnly))
+
+    ok('长问句立即提问', isImmediateQuestion('你先简单自我介绍一下呗？') === true)
+    ok('陈述句不立即提问', isImmediateQuestion('我想看看 AI Agent 的开发方向。') === false)
+    ok('短问句不立即提问', isImmediateQuestion('物理呢？') === false)
+    /**
+     * 2026-10-23 真实日志：这两句都被判定成「半句」，白等 1200ms。
+     * 用户感知就是「两秒多才出答案」。
+     */
+    ok('8 字问号句立即提问', isImmediateQuestion('你都做过什么项目？') === true)
+    ok('句号 + 请求骨架立即提问', isImmediateQuestion('请介绍一下你自己。') === true)
+    ok('句号陈述句仍然等合并', isImmediateQuestion('我觉得这个方案可以。') === false)
+    ok('逗号结尾仍然等合并', isImmediateQuestion('请介绍一下你自己，') === false)
+
+    ok(
+      '逐字重复相似度为 1',
+      questionSimilarity('你先简单自我介绍一下呗。', '你先简单自我介绍一下呗') === 1
+    )
+    ok(
+      '不同问题相似度低',
+      questionSimilarity('数学怎么样？', '你老家是哪啊？') < 0.3
+    )
+    ok(
+      '近义但不同的问题不判重复',
+      questionSimilarity('Simulink 用了它来干嘛？', 'Simulink 做什么仿真呢？') <
+        DUPLICATE_THRESHOLD
+    )
+  }
+
+  /* ==================== 真实场次回放（2026-10-18，96 条） ==================== */
+  {
+    const fixturePath = path.resolve(__dirname, '../fixtures/real-session-2026-10-18.json')
+    if (fs.existsSync(fixturePath)) {
+      const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8')) as {
+        items: Array<{ text: string }>
+      }
+      let ask = 0
+      let social = 0
+      let drop = 0
+      for (const item of fixture.items) {
+        const verdict = classifyUtterance(item.text)
+        if (verdict.action === 'drop') drop += 1
+        else if (verdict.kind === 'social') social += 1
+        else ask += 1
+      }
+      ok('回放：提问 58 条', ask === 58, String(ask))
+      ok('回放：寒暄 3 条', social === 3, String(social))
+      ok('回放：丢弃 35 条', drop === 35, String(drop))
+      ok('回放：总数 96 条', ask + social + drop === 96, String(ask + social + drop))
+    }
+  }
+
+  /* ==================== 面试记录导出 ==================== */
+  console.log('\n---------------- 面试记录导出 ----------------')
+  {
+    const base = Date.UTC(2026, 9, 19, 12, 2, 48)
+    const session: InterviewSession = {
+      id: 's-export',
+      title: '仿真与 AI 助理工程师 / 一面',
+      role: '仿真工程师',
+      context: '目标岗位：仿真与 AI 应用助理工程师。',
+      activeKBIds: [],
+      kind: 'formal',
+      overallScore: 0,
+      summaryFeedback: '',
+      strengthsText: '',
+      improvementsText: '',
+      startedAt: base,
+      endedAt: base + 16 * 60 * 1000 + 24 * 1000,
+      updatedAt: base,
+      turns: [
+        {
+          id: 't2',
+          question: '专业课都学过哪些内容？',
+          answer: '传热学、工程热力学、自动控制。',
+          category: '',
+          feedback: '',
+          suggestedAnswer: '',
+          score: 0,
+          speakerLabel: 'interviewer',
+          screenshotData: 'shots/t2.png',
+          createdAt: base + 60000
+        },
+        {
+          id: 't1',
+          question: '你先简单自我介绍一下呗？',
+          answer: '我做过两个项目。',
+          category: '',
+          feedback: '',
+          suggestedAnswer: '',
+          score: 0,
+          speakerLabel: 'interviewer',
+          screenshotData: null,
+          createdAt: base
+        }
+      ]
+    }
+
+    // 文件名消毒：Windows 上这些字符会让写文件直接失败
+    ok(
+      '文件名消毒：非法字符被替换',
+      !/[\\/:*?"<>|]/.test(sanitizeFileName('一面/技术:面*试?"<>|'))
+    )
+    ok('文件名消毒：首尾点和空格被去掉', sanitizeFileName('  ..记录. . ') === '记录')
+    ok('文件名消毒：空标题有兜底', sanitizeFileName('   ') === '面试记录')
+    ok('文件名消毒：超长标题被截断', sanitizeFileName('长'.repeat(200)).length === 60)
+
+    ok('时长：分秒', formatDuration(16 * 60 * 1000 + 24 * 1000) === '16 分 24 秒')
+    ok('时长：纯秒', formatDuration(48000) === '48 秒')
+    ok('时长：跨小时', formatDuration(3600 * 1000 + 2 * 60 * 1000) === '1 小时 02 分')
+    ok('时长：非法值不炸', formatDuration(Number.NaN) === '0 秒')
+
+    const mdName = buildExportFileName(session, 'md', base)
+    ok('导出文件名带扩展名', mdName.endsWith('.md'), mdName)
+    ok('导出文件名含日期戳', /\d{8}-\d{4}\.md$/.test(mdName), mdName)
+    ok(
+      '三种格式都有元信息',
+      EXPORT_FORMATS.length === 3 && EXPORT_FORMATS.every((f) => f.ext.startsWith('.') && !!f.hint)
+    )
+
+    const plan = { names: { t2: 'turn-02.png' }, assetsDir: '记录.assets' }
+    const md = buildExportContent(session, 'md', { plan, exportedAt: base })
+    ok('Markdown 含标题', md.includes('# 仿真与 AI 助理工程师 / 一面'))
+    ok('Markdown 含岗位', md.includes('| 岗位 | 仿真工程师 |'))
+    ok('Markdown 含用时', md.includes('用时 16 分 24 秒'))
+    ok('Markdown 题号按时间正序', md.indexOf('第 1 题') < md.indexOf('第 2 题'))
+    ok('Markdown 第 1 题是自我介绍', md.indexOf('你先简单自我介绍一下呗？') < md.indexOf('专业课都学过哪些内容？'))
+    ok('Markdown 含回答正文', md.includes('传热学、工程热力学、自动控制。'))
+    ok('Markdown 截图用相对路径', md.includes('![第 2 题截图](记录.assets/turn-02.png)'))
+    ok('Markdown 无截图的题不插图片', (md.match(/!\[/g) ?? []).length === 1)
+    ok('Markdown 含面试背景', md.includes('目标岗位：仿真与 AI 应用助理工程师。'))
+
+    const mdNoPlan = buildExportContent(session, 'md', { exportedAt: base })
+    ok('Markdown 无截图计划时不出现 assets', !mdNoPlan.includes('.assets/'))
+
+    const txt = buildExportContent(session, 'txt', { plan, exportedAt: base })
+    ok('纯文本不含 Markdown 标题符号', !/^#/m.test(txt))
+    ok('纯文本不含加粗标记', !txt.includes('**'))
+    ok('纯文本不含表格分隔行', !txt.includes('| --- |'))
+    ok('纯文本含题号与回答', txt.includes('第 1 题') && txt.includes('我做过两个项目。'))
+    ok('纯文本截图写成文字标注', txt.includes('[截图：记录.assets/turn-02.png]'))
+
+    const json = buildExportContent(session, 'json', { plan, exportedAt: base })
+    let parsed: any = null
+    try {
+      parsed = JSON.parse(json)
+    } catch {
+      parsed = null
+    }
+    ok('JSON 可解析', !!parsed)
+    ok('JSON 有 schemaVersion', parsed?.schemaVersion === 1)
+    ok('JSON 轮次按时间正序', parsed?.session?.turns?.[0]?.id === 't1')
+    ok('JSON 记录 durationMs', parsed?.session?.durationMs === 16 * 60 * 1000 + 24 * 1000)
+    ok('JSON 截图是相对路径', parsed?.session?.turns?.[1]?.screenshot === '记录.assets/turn-02.png')
+    ok('JSON 不含 base64 截图', !json.includes('base64'))
+    ok('JSON 题号从 1 开始', parsed?.session?.turns?.[0]?.index === 1)
+
+    // 题干里带竖线不能把 Markdown 表格撑坏
+    const pipeSession: InterviewSession = {
+      ...session,
+      role: '前端 | 后端',
+      turns: []
+    }
+    const pipeMd = buildExportContent(pipeSession, 'md', { exportedAt: base })
+    ok('Markdown 表格转义竖线', pipeMd.includes('前端 \\| 后端'))
+
+    ok('空会话给出提示', pipeMd.includes('没有记录到问答内容'))
+    const txtEmpty = buildExportContent(pipeSession, 'txt', { exportedAt: base })
+    ok('空会话纯文本也有提示', txtEmpty.includes('没有记录到问答内容'))
+    const jsonEmpty = JSON.parse(buildExportContent(pipeSession, 'json', { exportedAt: base }))
+    ok('空会话 JSON 题数为 0', jsonEmpty?.session?.turnCount === 0)
+
+    // 没正常结束的会话不能算出负时长，也不能空着
+    const openSession: InterviewSession = { ...session, endedAt: null }
+    const openMd = buildExportContent(openSession, 'md', { exportedAt: base })
+    ok('未结束会话标注「未正常结束」', openMd.includes('未正常结束'))
+  }
+
+  console.log('\n==================== I. 题型判定与提示词分层 ====================')
+
+  /* ---------- I-1. 判定优先级（顺序写在 promptTypes.ts 的注释里） ---------- */
+  ok(
+    '截图优先于重复与技术',
+    classifyQuestionType({ text: '这个算法怎么写', isDuplicate: true, hasScreenshot: true }) ===
+      'screenshot'
+  )
+  ok(
+    '重复优先于问候',
+    classifyQuestionType({ text: '你好', isDuplicate: true, hasScreenshot: false }) === 'duplicate'
+  )
+  ok(
+    '技术优先于行为面（团队 + 技术栈）',
+    classifyQuestionType({ text: '你们团队用什么技术栈', isDuplicate: false, hasScreenshot: false }) ===
+      'technical'
+  )
+  ok(
+    '问候优先于确认',
+    classifyQuestionType({ text: '你好', isDuplicate: false, hasScreenshot: false }) === 'greeting'
+  )
+
+  /* ---------- I-2. 十一种题型各两例 ---------- */
+  const typeCases: Array<[QuestionType, string]> = [
+    ['greeting', '喂，您好。'],
+    ['greeting', '能听到吗'],
+    ['confirm', '好的。'],
+    ['confirm', '嗯嗯，明白。'],
+    // 算法题必须先于技术题：「时间复杂度」两个词表都有
+    ['algorithm', '手撕一下反转链表'],
+    ['algorithm', '这道题的思路是什么'],
+    ['algorithm', '这个解法的时间复杂度是多少'],
+    ['technical', '这个调度算法怎么设计的'],
+    ['technical', 'TCP 和 UDP 的区别'],
+    ['technical', '你的 tech stack 有哪些'],
+    // 带技术词的是非题归技术，不归 fact
+    ['technical', '你熟悉 Linux 吗'],
+    // 交付 / 运维类：真实测试里「怎么查找日志里的报错」曾漏判成 general，只给 60 字
+    ['technical', '怎么查找日志里的报错'],
+    ['technical', '怎么部署到 Linux 服务器上'],
+    // C / 嵌入式八股：曾漏判成 general，140 字装不下资料库里 272 字的答案
+    ['technical', 'const 关键字的作用'],
+    ['technical', 'volatile 和 const 的区别'],
+    ['technical', 'static 的作用域'],
+    ['fact', '你今年多大'],
+    ['fact', '你今年是应届是吧'],
+    ['fact', '能实习多久'],
+    // 自我介绍：2026-10-19 实测漏判成 general，60 字预算把开场题砍成 57 字空话
+    ['intro', '请介绍一下你自己'],
+    ['intro', '先做个自我介绍吧'],
+    ['intro', '介绍下自己'],
+    ['intro', '说说你自己'],
+    // 项目介绍：从 behavioral 拆出来单独成类，1000 字预算
+    ['project', '讲讲你的项目'],
+    ['project', '介绍一下自己的项目'],
+    ['project', '详细讲讲你做的那个项目'],
+    // 真实语音里的说法会插词：「最有代表性的**一个**项目」曾漏判成 general
+    ['project', '讲讲你最有代表性的一个项目'],
+    ['project', '讲一个你最有代表性的项目'],
+    // 2026-10-20 真实会话漏判：「你都做了什么项目？」只给 100 字，
+    // 原因是原表只有「做过」，「做**了**」和「哪些/什么项目」全漏
+    ['project', '你都做了什么项目'],
+    ['project', '你做过哪些项目'],
+    ['project', '你还有什么项目'],
+    // 「讲一下」和「讲讲」是两回事，原表只收了后者
+    ['project', '讲一下你的项目'],
+    ['project', '说一下你做的项目'],
+    ['behavioral', '你遇到过最大的挑战是什么'],
+    ['behavioral', '为什么离职'],
+    ['behavioral', '你和同事有过冲突吗'],
+    ['general', '你平时有什么爱好']
+  ]
+  for (const [expected, text] of typeCases) {
+    const actual = classifyQuestionType({ text, isDuplicate: false, hasScreenshot: false })
+    ok(`题型 ${expected}：${text}`, actual === expected, `实际=${actual}`)
+  }
+  ok(
+    'duplicate 两例',
+    classifyQuestionType({ text: '随便说点什么', isDuplicate: true, hasScreenshot: false }) ===
+      'duplicate' &&
+      classifyQuestionType({ text: '介绍一下自己', isDuplicate: true, hasScreenshot: false }) ===
+        'duplicate'
+  )
+  ok(
+    'screenshot 两例',
+    classifyQuestionType({ text: '这题怎么做', isDuplicate: false, hasScreenshot: true }) ===
+      'screenshot' &&
+      classifyQuestionType({ text: '你好', isDuplicate: true, hasScreenshot: true }) === 'screenshot'
+  )
+
+  /* ---------- I-2b. 重复提问的降级规则 ---------- */
+  /**
+   * 2026-10-20 真实会话：连问三次自我介绍，第三次答成「补充一点，Trinity 里……」，
+   * 一百字两句，没法当开场白念。整段交付型的题不该走「只答增量」。
+   */
+  ok(
+    '重复提问：技术追问降级成只答增量',
+    resolveQuestionType({ text: '那它有什么缺点', isRepeat: true }).type === 'duplicate'
+  )
+  ok(
+    '重复提问：自我介绍不降级，仍按完整版作答',
+    resolveQuestionType({ text: '做一下自我介绍', isRepeat: true }).type === 'intro'
+  )
+  ok(
+    '重复提问：项目讲述不降级',
+    resolveQuestionType({ text: '你都做了什么项目', isRepeat: true }).type === 'project'
+  )
+  ok(
+    '重复提问：repeatAsIncrement 与题型一致',
+    resolveQuestionType({ text: '做一下自我介绍', isRepeat: true }).repeatAsIncrement === false &&
+      resolveQuestionType({ text: '那它有什么缺点', isRepeat: true }).repeatAsIncrement === true
+  )
+  ok(
+    '首次提问永不降级',
+    resolveQuestionType({ text: '那它有什么缺点', isRepeat: false }).type === 'behavioral'
+  )
+
+  /* ---------- I-2d. 纯追问继承上一题 ---------- */
+  /**
+   * 2026-10-20 真实会话第 5 题：「还有吗？」命中 CONFIRM_PARTS，20 字预算，
+   * 回答「还有一点。」三个字。
+   */
+  for (const text of ['还有吗？', '还有呢', '继续', '然后呢', '展开说说', '举个例子', '具体说说']) {
+    ok(`纯追问：${text}`, isContinuationQuestion(text) === true)
+  }
+  /**
+   * 带应答前缀的追问：「好的，继续」。
+   * 整串既不匹配 CONTINUATION，又正好由 `好的` + `继续` 两个 CONFIRM 片段组成，
+   * 曾经被判成 confirm（20 字），回答「好的，我们继续。」——用户说的「不回答这个问题」。
+   */
+  for (const text of [
+    '好的，继续',
+    '好的继续',
+    '嗯，那你展开说说',
+    'OK 继续吧',
+    '好的，还有吗？',
+    '还有别的吗',
+    '那你继续说说'
+  ]) {
+    ok(`带前缀的追问：${text}`, isContinuationQuestion(text) === true)
+  }
+  for (const text of ['好的', '嗯', '我觉得这个方案可以', '你好']) {
+    ok(`不是追问：${text}`, isContinuationQuestion(text) === false)
+  }
+  for (const text of ['你还有什么项目', '还有吗，那你说说项目', '死锁怎么避免']) {
+    ok(`不是纯追问：${text}`, isContinuationQuestion(text) === false)
+  }
+  ok(
+    '追问继承项目题',
+    resolveQuestionType({ text: '还有吗？', isRepeat: false, previousText: '你都做了什么项目？' })
+      .type === 'project'
+  )
+  ok(
+    '带前缀的追问同样继承（好的，继续）',
+    resolveQuestionType({
+      text: '好的，继续',
+      isRepeat: false,
+      previousText: '你都做了什么项目？'
+    }).type === 'project'
+  )
+  ok(
+    '追问继承技术题',
+    resolveQuestionType({ text: '继续', isRepeat: false, previousText: '死锁怎么避免' }).type ===
+      'technical'
+  )
+  ok(
+    '没有上一题时退回确认',
+    resolveQuestionType({ text: '还有吗？', isRepeat: false, previousText: '' }).type === 'confirm'
+  )
+  ok(
+    '寒暄不参与继承（退到 general）',
+    resolveQuestionType({ text: '还有吗？', isRepeat: false, previousText: '你好' }).type === 'general'
+  )
+  ok(
+    'continuation 标记与题型同步',
+    resolveQuestionType({ text: '还有吗？', isRepeat: false, previousText: '你都做了什么项目？' })
+      .continuation === true &&
+      resolveQuestionType({ text: '你都做了什么项目？', isRepeat: false }).continuation === false
+  )
+
+  /* ---------- I-2c. 半句收尾 ---------- */
+  const halfSentence =
+    '您好，我是陈延，26 届能源与动力工程本科，可以立即到岗。我独立做过两个开源项目。' +
+    '第一个是储能调度系统 TideShift，这里正好用上我的传热学底子，' +
+    '我自己搭了电池的一阶 RC 热模型，用 SOS2'
+  const tidied = tidyAnswerTail(halfSentence)
+  ok('半句被切回最后一个停顿点', tidied.trimmed && tidied.text.endsWith('。'), tidied.text.slice(-16))
+  ok('半句收尾不留悬空逗号', !/[，、；：]$/.test(tidied.text))
+  ok('半句收尾保留前面的完整句', tidied.text.startsWith('您好，我是陈延'))
+  ok('半句收尾丢掉残片', !tidied.text.includes('用 SOS2'))
+  ok('正常收尾不动', tidyAnswerTail('这是一句完整的话。').trimmed === false)
+  ok('问号收尾不动', tidyAnswerTail('你确定吗？').trimmed === false)
+  ok('没有停顿点的残文保持原样', tidyAnswerTail('用 SOS2').trimmed === false)
+  ok('切完只剩几个字时保持原样', tidyAnswerTail('好，').trimmed === false)
+
+  /* ---------- I-3. 澄清检测正反例 ---------- */
+  const clarifyPositive = [
+    '这个问题我没太听清',
+    '您是指哪一块',
+    '能再说一遍吗',
+    '不太确定您说的是哪个',
+    '您说的是哪一个项目'
+  ]
+  for (const text of clarifyPositive) ok(`澄清正例：${text}`, isClarificationReply(text))
+  const clarifyNegative = [
+    '我按温度约束那条线来说',
+    '您问的是不是温度约束？如果是的话，我是这么处理的',
+    '这块我确认一下，先说我确定的部分。',
+    '',
+    '说白了就是缓存和数据库没对齐'
+  ]
+  for (const text of clarifyNegative) {
+    ok(`澄清反例：${text || '（空串）'}`, isClarificationReply(text) === false)
+  }
+
+  /* ---------- I-4. 字数上限与 token 预算必须同向 ---------- */
+  for (const type of Object.keys(QUESTION_BUDGETS) as QuestionType[]) {
+    const budget = QUESTION_BUDGETS[type]
+    ok(`预算 ${type}：maxTokensFor 与表一致`, maxTokensFor(type) === budget.minTokens)
+    if (budget.maxChars > 0) {
+      ok(
+        `预算 ${type}：minTokens ≥ maxChars×2`,
+        budget.minTokens >= budget.maxChars * 2,
+        `${budget.minTokens} vs ${budget.maxChars * 2}`
+      )
+      const hit = LENGTH_INSTRUCTIONS[type].match(/≤(\d+) Chinese characters/)
+      ok(`预算 ${type}：提示词字数与表一致`, Boolean(hit) && Number(hit![1]) === budget.maxChars)
+    }
+  }
+
+  /* ---------- I-4b. 预算不能把开场题卡成空话（2026-10-19 回归） ---------- */
+  ok(
+    '自我介绍预算高于通用题',
+    QUESTION_BUDGETS.intro.maxChars > QUESTION_BUDGETS.general.maxChars,
+    `${QUESTION_BUDGETS.intro.maxChars} vs ${QUESTION_BUDGETS.general.maxChars}`
+  )
+  ok(
+    '通用题预算够说清一件事（≥120 字）',
+    QUESTION_BUDGETS.general.maxChars >= 120,
+    `${QUESTION_BUDGETS.general.maxChars} 字`
+  )
+  // 2026-10-25：用户要求「基础问题字数提到 200 字以上」，technical / general 一起提。
+  // 两档必须同值——否则同一类「基础问题」因为分类不同而字数不同，用户会当成 bug。
+  ok(
+    '基础问题（general）提到 200 字',
+    QUESTION_BUDGETS.general.maxChars === 200,
+    `${QUESTION_BUDGETS.general.maxChars}`
+  )
+  ok(
+    '基础问题（technical）与 general 同档',
+    QUESTION_BUDGETS.technical.maxChars === QUESTION_BUDGETS.general.maxChars,
+    `${QUESTION_BUDGETS.technical.maxChars} vs ${QUESTION_BUDGETS.general.maxChars}`
+  )
+  ok(
+    '两档的 token 预算都跟得上新上限',
+    QUESTION_BUDGETS.general.minTokens >= 500 && QUESTION_BUDGETS.technical.minTokens >= 500,
+    `${QUESTION_BUDGETS.general.minTokens} / ${QUESTION_BUDGETS.technical.minTokens}`
+  )
+  ok(
+    '字数行里写了目标值，不只是硬线',
+    /Aim for \d+-\d+, never past 200/.test(LENGTH_INSTRUCTIONS.general) &&
+      /Aim for \d+-\d+, never past 200/.test(LENGTH_INSTRUCTIONS.technical)
+  )
+  ok(
+    'general 字数行提醒两问句都要答',
+    LENGTH_INSTRUCTIONS.general.includes('both parts get answered')
+  )
+  const introAnswer =
+    '我是陈延，能源与动力工程本科，明年六月毕业，可以立刻到岗。做过一个储能电站的调度项目，' +
+    '把原来手工排产要几个小时的活儿压到分钟级，做法是建成 MILP、用 Pyomo 调 Gurobi，' +
+    '中间最大的坑是温升约束得放在第二层修。这段经历跟贵司这个仿真交付岗对得上。'
+  ok(
+    '正常长度的自我介绍不会被硬截断',
+    trimToCharBudget(introAnswer, QUESTION_BUDGETS.intro.maxChars).trimmed === false,
+    `${countAnswerChars(introAnswer)} 字 / 预算 ${QUESTION_BUDGETS.intro.maxChars}`
+  )
+  ok(
+    '自我介绍分支含三个节拍与反空话规则',
+    ['what I am right now', 'ONE hardest piece of evidence', 'fits this role'].every((s) =>
+      QUESTION_TYPE_BLOCKS.intro.includes(s)
+    )
+  )
+  ok(
+    '自我介绍分支显式禁掉性格形容词',
+    QUESTION_TYPE_BLOCKS.intro.includes('personality adjectives')
+  )
+  ok(
+    '通用题分支要求落一个具体事实',
+    QUESTION_TYPE_BLOCKS.general.includes('one concrete fact')
+  )
+  // 项目介绍是唯一的长答题型：1000 字，且必须六拍齐全
+  ok(
+    '项目介绍预算 1000 字',
+    QUESTION_BUDGETS.project.maxChars === 1000,
+    `${QUESTION_BUDGETS.project.maxChars}`
+  )
+  ok(
+    '项目介绍是最大的预算',
+    Object.values(QUESTION_BUDGETS).every(
+      (b) => b.maxChars === 0 || b.maxChars <= QUESTION_BUDGETS.project.maxChars
+    )
+  )
+  ok(
+    '项目介绍分支含六个节拍',
+    ['the problem', 'my role', 'the approach', 'hardest obstacle', 'the result', 'do differently'].every(
+      (s) => QUESTION_TYPE_BLOCKS.project.includes(s)
+    )
+  )
+  ok(
+    '项目介绍分支要求每段都有事实（防注水）',
+    QUESTION_TYPE_BLOCKS.project.includes('every paragraph must carry a fact')
+  )
+  ok(
+    '项目介绍 1000 字不会被误截断',
+    trimToCharBudget('一二三四五六七八九十。'.repeat(90), QUESTION_BUDGETS.project.maxChars).trimmed ===
+      false
+  )
+  ok(
+    '项目介绍超出仍会被截断',
+    trimToCharBudget('一二三四五六七八九十。'.repeat(120), QUESTION_BUDGETS.project.maxChars)
+      .trimmed === true
+  )
+  // 事实/是非题必须真的短
+  ok(
+    '事实题预算 ≤60 字',
+    QUESTION_BUDGETS.fact.maxChars <= 60,
+    `${QUESTION_BUDGETS.fact.maxChars}`
+  )
+  ok(
+    '事实题分支禁止讲故事',
+    QUESTION_TYPE_BLOCKS.fact.includes('do not turn it into a story')
+  )
+  // 算法题给的是思路，不是代码
+  ok(
+    '算法题分支要求口述复杂度',
+    QUESTION_TYPE_BLOCKS.algorithm.includes('complexity') &&
+      QUESTION_TYPE_BLOCKS.algorithm.includes('not code')
+  )
+
+  /* ---------- I-5. 每种题型都拼进对应分支 ---------- */
+  /** 分支标题不一定等于大写的题型名 */
+  const BLOCK_HEADINGS: Partial<Record<QuestionType, string>> = {
+    intro: 'SELF-INTRODUCTION',
+    project: 'PROJECT WALKTHROUGH',
+    fact: 'FACT / YES-NO',
+    algorithm: 'ALGORITHM APPROACH',
+    technical: 'TECHNICAL PRINCIPLE'
+  }
+  for (const type of Object.keys(QUESTION_TYPE_BLOCKS) as QuestionType[]) {
+    const prompt = buildSystemPrompt({
+      context: '',
+      knowledgeBases: [],
+      activeIDs: [],
+      questionType: type
+    })
+    const heading = BLOCK_HEADINGS[type] ?? type.toUpperCase()
+    ok(`分支注入 ${type}`, prompt.includes(`QUESTION TYPE — ${heading}`))
+  }
+
+  /* ---------- I-6. 知识库命中：有现成答案时以它为准 ---------- */
+  const kbFixture: KnowledgeBase[] = [
+    {
+      id: 'kb-c',
+      name: 'C语言只是库',
+      desc: '',
+      createdAt: 1,
+      entries: [
+        {
+          id: 'e-const',
+          title: '1. const 关键字的作用',
+          content: '1）修饰普通变量：防止意外修改。2）修饰全局变量：全局作用域容易被改，尽量用 const。3）增强程序的健壮性：函数内部不希望改传入指针指向的数据。',
+          isEnabled: true,
+          createdAt: 1
+        },
+        {
+          id: 'e-off',
+          title: '2. volatile 关键字的作用',
+          content: 'volatile 告诉编译器不要优化这个变量。',
+          isEnabled: false,
+          createdAt: 2
+        }
+      ]
+    },
+    {
+      id: 'kb-other',
+      name: '其他库',
+      desc: '',
+      createdAt: 2,
+      entries: [
+        {
+          id: 'e-other',
+          title: '1. const 关键字的作用',
+          content: '别的库里的同名条目。',
+          isEnabled: true,
+          createdAt: 1
+        }
+      ]
+    }
+  ]
+  const matchConst = findKbMatch('const 关键字的作用。', kbFixture, ['kb-c'])
+  ok('命中：标题与问题一致', matchConst?.entryId === 'e-const', JSON.stringify(matchConst))
+  ok('命中方式为 title', matchConst?.via === 'title', matchConst?.via)
+  ok('未勾选的知识库不参与匹配', findKbMatch('const 关键字的作用。', kbFixture, []) === null)
+  ok('只匹配勾选的库', findKbMatch('const 关键字的作用。', kbFixture, ['kb-other'])?.kbId === 'kb-other')
+  ok('停用的条目不参与匹配', findKbMatch('volatile 关键字的作用', kbFixture, ['kb-c']) === null)
+  ok('无关问题不误命中', findKbMatch('你平时有什么爱好', kbFixture, ['kb-c']) === null)
+  ok('过短的问题不做匹配', findKbMatch('为什么', kbFixture, ['kb-c']) === null)
+
+  /**
+   * 反向匹配：标题比问题短。
+   * 2026-10-20 用户实测就是这条漏了——标题「自我介绍」、问题「做一个自我介绍」，
+   * 单向覆盖率 4/7=0.57 判不中，日志里没有 kb=yes，答案只有 340 字。
+   */
+  const kbIntro: KnowledgeBase[] = [
+    {
+      id: 'kb-me',
+      name: '新资料',
+      desc: '',
+      createdAt: 1,
+      entries: [
+        { id: 'e-intro', title: '自我介绍', content: '您好，我是某某，26 届能动专业本科。'.repeat(20), isEnabled: true, createdAt: 1 },
+        { id: 'e-hot', title: '热词', content: '一些关键词。'.repeat(50), isEnabled: true, createdAt: 2 }
+      ]
+    }
+  ]
+  ok(
+    '反向命中：标题是问题的一部分',
+    findKbMatch('做一个自我介绍。', kbIntro, ['kb-me'])?.entryId === 'e-intro',
+    JSON.stringify(findKbMatch('做一个自我介绍。', kbIntro, ['kb-me']))
+  )
+  ok(
+    '反向命中：先做个自我介绍吧',
+    findKbMatch('先做个自我介绍吧', kbIntro, ['kb-me'])?.entryId === 'e-intro'
+  )
+  ok(
+    '反向命中：介绍一下你自己',
+    findKbMatch('介绍一下你自己', kbIntro, ['kb-me'])?.entryId === 'e-intro'
+  )
+  ok(
+    '反向不误伤：介绍自己的项目 ≠ 自我介绍',
+    findKbMatch('介绍自己的项目', kbIntro, ['kb-me']) === null,
+    JSON.stringify(findKbMatch('介绍自己的项目', kbIntro, ['kb-me']))
+  )
+  ok(
+    '过短的标题不参与反向匹配（热词）',
+    findKbMatch('面试热词有哪些', kbIntro, ['kb-me']) === null
+  )
+
+  /**
+   * TOPIC_SHIFT 闸门：覆盖率不足 1.0 的反向命中，问题里不能出现新话题。
+   * 「介绍一下你自己」和「介绍自己的项目」对标题「自我介绍」都是 3/4，
+   * 唯一的区别就是后者多了「项目」这个词——闸门必须正好卡在这条线上。
+   */
+  ok(
+    '反向命中：请你简单介绍一下你自己吧',
+    findKbMatch('请你简单介绍一下你自己吧', kbIntro, ['kb-me'])?.entryId === 'e-intro'
+  )
+  ok(
+    '反向不误伤：介绍自己的实习经历 ≠ 自我介绍',
+    findKbMatch('介绍自己的实习经历', kbIntro, ['kb-me']) === null,
+    JSON.stringify(findKbMatch('介绍自己的实习经历', kbIntro, ['kb-me']))
+  )
+  ok(
+    '反向不误伤：谈谈你的职业规划 ≠ 自我介绍',
+    findKbMatch('谈谈你的职业规划', kbIntro, ['kb-me']) === null
+  )
+  // 反过来：问题本身带话题锚点、标题也带同一个锚点，属于整句命中，闸门不拦
+  const kbProject: KnowledgeBase[] = [
+    {
+      id: 'kb-proj',
+      name: '新资料',
+      desc: '',
+      createdAt: 1,
+      entries: [
+        { id: 'e-proj', title: '项目经历', content: '储能调度项目，我负责算法部分。'.repeat(20), isEnabled: true, createdAt: 1 }
+      ]
+    }
+  ]
+  ok(
+    '整句命中不受话题闸门影响：讲一下你的项目经历',
+    findKbMatch('讲一下你的项目经历', kbProject, ['kb-proj'])?.entryId === 'e-proj',
+    JSON.stringify(findKbMatch('讲一下你的项目经历', kbProject, ['kb-proj']))
+  )
+
+  /**
+   * 没起标题的条目：数据库和 UI 都不拦空标题，
+   * 标题一空正向反向全断，只剩「正文原样包含问题」这条窄路。
+   * 兜底规则是用正文首行当标题。
+   */
+  const kbNoTitle: KnowledgeBase[] = [
+    {
+      id: 'kb-raw',
+      name: '粘贴进来的答案',
+      desc: '',
+      createdAt: 1,
+      entries: [
+        {
+          id: 'e-raw',
+          title: '',
+          content: 'const 关键字的作用\nconst 意味着只读，用来修饰常变量。\n被 const 修饰的变量值不能再改变。',
+          isEnabled: true,
+          createdAt: 1
+        },
+        {
+          id: 'e-blank',
+          title: '   ',
+          content: '2. volatile 的作用\nvolatile 告诉编译器不要优化这个变量，每次都从内存读。',
+          isEnabled: true,
+          createdAt: 2
+        }
+      ]
+    }
+  ]
+  ok(
+    '无标题条目：用正文首行当标题，仍能反向命中',
+    findKbMatch('const 关键字的作用', kbNoTitle, ['kb-raw'])?.entryId === 'e-raw',
+    JSON.stringify(findKbMatch('const 关键字的作用', kbNoTitle, ['kb-raw']))
+  )
+  ok(
+    '无标题条目：entryTitle 用首行兜底（不是空串，否则提示词里出现「」）',
+    findKbMatch('const 关键字的作用', kbNoTitle, ['kb-raw'])?.entryTitle === 'const 关键字的作用',
+    findKbMatch('const 关键字的作用', kbNoTitle, ['kb-raw'])?.entryTitle
+  )
+  ok(
+    '纯空白标题等同无标题：剥掉首行序号后仍能命中',
+    findKbMatch('volatile 的作用', kbNoTitle, ['kb-raw'])?.entryId === 'e-blank',
+    JSON.stringify(findKbMatch('volatile 的作用', kbNoTitle, ['kb-raw']))
+  )
+  ok(
+    '无标题且首行是答案正文时不误命中无关问题',
+    findKbMatch('你平时有什么爱好', kbNoTitle, ['kb-raw']) === null,
+    JSON.stringify(findKbMatch('你平时有什么爱好', kbNoTitle, ['kb-raw']))
+  )
+  ok(
+    'effectiveEntryTitle：有标题就原样用，不裁到 30 字',
+    effectiveEntryTitle('1. ' + '很长的标题'.repeat(10), '正文') === '1. ' + '很长的标题'.repeat(10),
+    effectiveEntryTitle('1. ' + '很长的标题'.repeat(10), '正文').length + ' 字'
+  )
+  ok(
+    'effectiveEntryTitle：标题空白时退回首行并截到 30 字',
+    effectiveEntryTitle('  ', '正'.repeat(80) + '\n第二行') === '正'.repeat(30),
+    effectiveEntryTitle('  ', '正'.repeat(80) + '\n第二行').length + ' 字'
+  )
+  /**
+   * 序号前缀只能剥「真序号」，不能把正文吃空。
+   * 老写法 `/^[\s\d一二三四五六七八九十]+[.、）)．]?\s*​/` 会这样：
+   *   「一一对应关系」→ 整行没了；「1234567」→ 整行没了。
+   * 标题短时看不出来，用正文首行兜底时直接等于没标题。
+   */
+  ok(
+    '序号前缀：一、自我介绍 → 自我介绍',
+    effectiveEntryTitle('', '一、自我介绍\n正文') === '自我介绍',
+    effectiveEntryTitle('', '一、自我介绍\n正文')
+  )
+  ok(
+    '序号前缀：1. const 关键字的作用 → const 关键字的作用',
+    effectiveEntryTitle('', '1. const 关键字的作用\n正文') === 'const 关键字的作用',
+    effectiveEntryTitle('', '1. const 关键字的作用\n正文')
+  )
+  ok(
+    '序号前缀：一一对应这种正文不被当成序号吃空',
+    effectiveEntryTitle('', '一一对应关系要理清\n正文') === '一一对应关系要理清',
+    effectiveEntryTitle('', '一一对应关系要理清\n正文')
+  )
+  ok(
+    '序号前缀：纯数字开头的正文不被吃空',
+    effectiveEntryTitle('', '1234567 是测试数据\n正文') === '1234567 是测试数据',
+    effectiveEntryTitle('', '1234567 是测试数据\n正文')
+  )
+
+  /**
+   * 英文 token 必须整体匹配。
+   *
+   * 2026-10-20 基准（`_qa/kb-match-bench.ts`）第一次跑就撞出来的 bug：
+   * 按**字符**算覆盖率时，问题「const 关键字的作用」对标题
+   * 「static 关键字的作用」能算出 9/11 = 0.82——const 里的 s、t、c
+   * 在 static 里都找得到，中文部分又完全一样，于是问 const 答成了 static。
+   * 用户库里 const / static / volatile 三条并列时，这是个会答错题的 bug。
+   */
+  const kbLatin: KnowledgeBase[] = [
+    {
+      id: 'kb-c',
+      name: 'C 语言',
+      desc: '',
+      createdAt: 1,
+      entries: [
+        { id: 'e-const', title: 'const 关键字的作用', content: 'const 意味着只读，防止意外修改。', source: 'manual', createdAt: 1, updatedAt: 1, isEnabled: true },
+        { id: 'e-static', title: 'static 关键字的作用', content: 'static 修饰局部变量时生命周期变成整个程序。', source: 'manual', createdAt: 2, updatedAt: 2, isEnabled: true },
+        { id: 'e-vol', title: 'volatile 关键字的作用', content: 'volatile 告诉编译器不要优化这个变量。', source: 'manual', createdAt: 3, updatedAt: 3, isEnabled: true }
+      ]
+    }
+  ]
+  ok(
+    'const 不会命中 static（英文 token 整体匹配）',
+    findKbMatch('const 关键字的作用。', kbLatin, ['kb-c'])?.entryId === 'e-const',
+    JSON.stringify(findKbMatch('const 关键字的作用。', kbLatin, ['kb-c']))
+  )
+  ok(
+    'volatile 不会命中 const',
+    findKbMatch('volatile 关键字的作用', kbLatin, ['kb-c'])?.entryId === 'e-vol',
+    JSON.stringify(findKbMatch('volatile 关键字的作用', kbLatin, ['kb-c']))
+  )
+  ok(
+    '多个命中时取覆盖率更高的，而不是字数更短的',
+    findKbMatch('static 关键字的作用', kbLatin, ['kb-c'])?.entryId === 'e-static',
+    JSON.stringify(findKbMatch('static 关键字的作用', kbLatin, ['kb-c']))
+  )
+
+  /**
+   * 内置停用词清洗。
+   * token 化之后短问题的分母很小，「吗」「有啥用」这种噪声一个就吃掉一半分。
+   */
+  ok(
+    '停用词：「你能讲讲 const 是干嘛的吗」→ const',
+    findKbMatch('你能讲讲 const 是干嘛的吗', kbLatin, ['kb-c'])?.entryId === 'e-const',
+    JSON.stringify(findKbMatch('你能讲讲 const 是干嘛的吗', kbLatin, ['kb-c']))
+  )
+  ok(
+    '停用词：「volatile 有啥用」→ volatile',
+    findKbMatch('volatile 有啥用', kbLatin, ['kb-c'])?.entryId === 'e-vol',
+    JSON.stringify(findKbMatch('volatile 有啥用', kbLatin, ['kb-c']))
+  )
+  /**
+   * 剥停用词不能把信息剥没：剥完如果更差，要退回原文。
+   * 「请你简单介绍一下你自己吧」剥掉「简单」「介绍一下」「吧」之后只剩「请你你自己」，
+   * 反而把 intro 的关键触发词「介绍」剥掉了——必须两个变体都试。
+   */
+  ok(
+    '剥停用词不劣化原文：「请你简单介绍一下你自己吧」仍命中',
+    findKbMatch('请你简单介绍一下你自己吧', kbIntro, ['kb-me'])?.entryId === 'e-intro',
+    JSON.stringify(findKbMatch('请你简单介绍一下你自己吧', kbIntro, ['kb-me']))
+  )
+
+  /**
+   * 正反向用不同的覆盖率口径 —— 2026-10-20 十轮基准（`_qa/kb-match-10rounds.ts`）
+   * 撞出来的三个坑，逐个钉住。
+   */
+  const kbMix: KnowledgeBase[] = [
+    {
+      id: 'kb-mix',
+      name: '混合库',
+      desc: '',
+      createdAt: 1,
+      entries: [
+        { id: 'm-proc', title: '进程和线程的区别', content: '进程有独立地址空间，线程共享。', source: 'manual', createdAt: 1, updatedAt: 1, isEnabled: true },
+        { id: 'm-tcpudp', title: 'TCP 和 UDP 的区别', content: 'TCP 面向连接可靠，UDP 无连接开销小。', source: 'manual', createdAt: 2, updatedAt: 2, isEnabled: true },
+        { id: 'm-avalanche', title: 'Redis 缓存雪崩', content: '大量 key 同时过期，请求全打到数据库。', source: 'manual', createdAt: 3, updatedAt: 3, isEnabled: true },
+        { id: 'm-mysql', title: 'MySQL 索引失效的场景', content: '对索引列做函数运算、前导模糊匹配 like %x。', source: 'manual', createdAt: 4, updatedAt: 4, isEnabled: true },
+        { id: 'm-vdom', title: 'React 虚拟 DOM', content: '用 JS 对象描述真实 DOM，diff 后批量更新。', source: 'manual', createdAt: 5, updatedAt: 5, isEnabled: true },
+        { id: 'm-vmem', title: '虚拟内存的作用', content: '让每个进程以为自己独占连续内存。', source: 'manual', createdAt: 6, updatedAt: 6, isEnabled: true },
+        { id: 'm-heapstack', title: '堆和栈的区别', content: '栈自动分配释放，堆手动申请释放。', source: 'manual', createdAt: 7, updatedAt: 7, isEnabled: true },
+        { id: 'm-https', title: 'HTTP 和 HTTPS 的区别', content: 'HTTPS 在 HTTP 下面加了 TLS。', source: 'manual', createdAt: 8, updatedAt: 8, isEnabled: true },
+        { id: 'm-rdbaof', title: 'Redis 持久化 RDB 和 AOF', content: 'RDB 快照，AOF 追加写命令。', source: 'manual', createdAt: 9, updatedAt: 9, isEnabled: true }
+      ]
+    }
+  ]
+  // 正向必须用加权覆盖率：纯中文的话「和 / 的 / 区 / 别」对「进程和线程的区别」是满分
+  ok(
+    '正向不用纯中文分：「TCP 和 UDP 的区别」不会答成「进程和线程」',
+    findKbMatch('TCP 和 UDP 的区别', kbMix, ['kb-mix'])?.entryId === 'm-tcpudp',
+    JSON.stringify(findKbMatch('TCP 和 UDP 的区别', kbMix, ['kb-mix']))
+  )
+  // 反向要用纯中文兜底：口语里没人说「Redis 缓存雪崩」全称
+  ok(
+    '反向用纯中文兜底：「缓存雪崩怎么解决」命中「Redis 缓存雪崩」',
+    findKbMatch('缓存雪崩怎么解决', kbMix, ['kb-mix'])?.entryId === 'm-avalanche',
+    JSON.stringify(findKbMatch('缓存雪崩怎么解决', kbMix, ['kb-mix']))
+  )
+  // 英文词按字符加权，避免 mysql 这种长 token 被当成 1 分
+  ok(
+    '英文按字符加权：「MySQL 索引什么时候会失效」命中索引失效',
+    findKbMatch('MySQL 索引什么时候会失效', kbMix, ['kb-mix'])?.entryId === 'm-mysql',
+    JSON.stringify(findKbMatch('MySQL 索引什么时候会失效', kbMix, ['kb-mix']))
+  )
+  // 中文样本 < 3 的标题不参与纯中文分，否则「虚拟」两字能吃下所有含虚拟的问题
+  ok(
+    '中文样本不足 3 字不参与纯中文分：虚拟内存 ≠ React 虚拟 DOM',
+    findKbMatch('虚拟内存的作用 这个有什么好处', kbMix, ['kb-mix'])?.entryId === 'm-vmem',
+    JSON.stringify(findKbMatch('虚拟内存的作用 这个有什么好处', kbMix, ['kb-mix']))
+  )
+
+  /**
+   * 比较类问句的「尾巴」不能占分母。
+   *
+   * 正向覆盖率的分母是**问题自己的字数**，所以「有啥不一样」「的区别」这些
+   * 问句框架会白白稀释分数：
+   *   「UDP 和 TCP 有啥不一样」12 字，只有 udp/和/tcp 共 7 字能在标题里找到
+   *   → 7/12 = 0.58，漏判。剥掉尾巴剩 [udp, 和, tcp] → 3/3 = 1.0。
+   * 反向也要两边都剥：标题「进程和线程的区别」剥成「进程和线程」，
+   * 否则「的/区/别」永远进分母、问题里又永远没有，长问句一律漏判。
+   */
+  ok(
+    '比较尾巴不占分母：「UDP 和 TCP 有啥不一样」命中「TCP 和 UDP 的区别」',
+    findKbMatch('UDP 和 TCP 有啥不一样', kbMix, ['kb-mix'])?.entryId === 'm-tcpudp',
+    JSON.stringify(findKbMatch('UDP 和 TCP 有啥不一样', kbMix, ['kb-mix']))
+  )
+  ok(
+    '「的区别」也剥：「AOF 和 RDB 的区别」命中「Redis 持久化 RDB 和 AOF」',
+    findKbMatch('AOF 和 RDB 的区别', kbMix, ['kb-mix'])?.entryId === 'm-rdbaof',
+    JSON.stringify(findKbMatch('AOF 和 RDB 的区别', kbMix, ['kb-mix']))
+  )
+  ok(
+    '反向两边都剥尾巴：「进程和线程到底有什么区别」命中「进程和线程的区别」',
+    findKbMatch('进程和线程到底有什么区别', kbMix, ['kb-mix'])?.entryId === 'm-proc',
+    JSON.stringify(findKbMatch('进程和线程到底有什么区别', kbMix, ['kb-mix']))
+  )
+  ok(
+    '口语比较句：「栈和堆有啥不一样」命中「堆和栈的区别」',
+    findKbMatch('栈和堆有啥不一样', kbMix, ['kb-mix'])?.entryId === 'm-heapstack',
+    JSON.stringify(findKbMatch('栈和堆有啥不一样', kbMix, ['kb-mix']))
+  )
+  ok(
+    '「A 比 B 好在哪」也能命中：「HTTPS 比 HTTP 安全在哪」',
+    findKbMatch('HTTPS 比 HTTP 安全在哪', kbMix, ['kb-mix'])?.entryId === 'm-https',
+    JSON.stringify(findKbMatch('HTTPS 比 HTTP 安全在哪', kbMix, ['kb-mix']))
+  )
+
+  /* ------------------------------------------------------------------ */
+  /* 其他叫法（aliases）                                                  */
+  /* ------------------------------------------------------------------ */
+
+  ok(
+    '别名拆分：中英文逗号 / 顿号 / 分号 / 换行都认',
+    normalizeAliases('a，b、c;d\ne').join('|') === 'a|b|c|d|e',
+    normalizeAliases('a，b、c;d\ne').join('|')
+  )
+  ok(
+    '别名去重 + 剥空：空串别名会命中一切，必须丢掉',
+    normalizeAliases(['x', ' x ', '', '  ', 'y']).join('|') === 'x|y',
+    normalizeAliases(['x', ' x ', '', '  ', 'y']).join('|')
+  )
+  ok(
+    '别名封顶 8 条：它是匹配耗时的乘法因子',
+    normalizeAliases(Array.from({ length: 20 }, (_, i) => `a${i}`)).length === 8,
+    String(normalizeAliases(Array.from({ length: 20 }, (_, i) => `a${i}`)).length)
+  )
+
+  const kbAlias: KnowledgeBase[] = [
+    {
+      id: 'kb-alias',
+      name: '别名库',
+      desc: '',
+      createdAt: 1,
+      entries: [
+        {
+          id: 'a-deadlock',
+          title: '死锁的四个必要条件',
+          content: '互斥、请求与保持、不可剥夺、循环等待。',
+          aliases: ['怎么避免死锁', '死锁怎么产生'],
+          source: 'manual',
+          createdAt: 1,
+          updatedAt: 1,
+          isEnabled: true
+        },
+        {
+          id: 'a-vmem',
+          title: '虚拟内存的作用',
+          content: '让每个进程以为自己独占连续内存。',
+          aliases: ['内存不够用的时候系统怎么办'],
+          source: 'manual',
+          createdAt: 2,
+          updatedAt: 2,
+          isEnabled: true
+        }
+      ]
+    }
+  ]
+  ok(
+    '别名能命中：标题「死锁的四个必要条件」← 问「怎么避免死锁」',
+    findKbMatch('怎么避免死锁', kbAlias, ['kb-alias'])?.entryId === 'a-deadlock',
+    JSON.stringify(findKbMatch('怎么避免死锁', kbAlias, ['kb-alias']))
+  )
+  ok(
+    '别名命中时 via=alias，诊断日志能看出「标题没起作用」',
+    findKbMatch('怎么避免死锁', kbAlias, ['kb-alias'])?.via === 'alias',
+    String(findKbMatch('怎么避免死锁', kbAlias, ['kb-alias'])?.via)
+  )
+  ok(
+    '别名不抢标题的命中：问「虚拟内存的作用」仍然走标题',
+    findKbMatch('虚拟内存的作用', kbAlias, ['kb-alias'])?.via === 'title',
+    String(findKbMatch('虚拟内存的作用', kbAlias, ['kb-alias'])?.via)
+  )
+  ok(
+    '没配别名时行为不变：同一句问不出来',
+    findKbMatch(
+      '怎么避免死锁',
+      kbAlias.map((kb) => ({
+        ...kb,
+        entries: kb.entries.map((e) => ({ ...e, aliases: undefined }))
+      })),
+      ['kb-alias']
+    ) === null,
+    JSON.stringify(
+      findKbMatch(
+        '怎么避免死锁',
+        kbAlias.map((kb) => ({
+          ...kb,
+          entries: kb.entries.map((e) => ({ ...e, aliases: undefined }))
+        })),
+        ['kb-alias']
+      )
+    )
+  )
+
+  /* ------------------------------------------------------------------ */
+  /* 上下文合并（追问）                                                   */
+  /* ------------------------------------------------------------------ */
+
+  ok('追问判定：短 + 带指代词', isFollowUpQuestion('那它有什么缺点'), '')
+  ok('追问判定：「这个的底层实现呢」', isFollowUpQuestion('这个的底层实现呢'), '')
+  ok('追问判定：超过 12 字不算追问', !isFollowUpQuestion('操作系统里进程和线程到底有什么区别'), '')
+  ok('追问判定：没有指代词不算追问', !isFollowUpQuestion('缓存雪崩怎么解决'), '')
+  ok(
+    '追问判定：话题换了就不拼（「这个项目」不是追问）',
+    !isFollowUpQuestion('这个项目有什么难点'),
+    ''
+  )
+  ok(
+    '拼接：追问时拼上一题的问题',
+    buildMatchQuery('那它有什么缺点', 'Redis 缓存雪崩是什么') ===
+      'Redis 缓存雪崩是什么 那它有什么缺点',
+    buildMatchQuery('那它有什么缺点', 'Redis 缓存雪崩是什么')
+  )
+  ok('拼接：不是追问时原样返回', buildMatchQuery('缓存雪崩怎么解决', '上一题') === '缓存雪崩怎么解决', '')
+  ok('拼接：没有上一题时原样返回', buildMatchQuery('那它有什么缺点', '') === '那它有什么缺点', '')
+
+  const kbFollow: KnowledgeBase[] = [
+    {
+      id: 'kb-follow',
+      name: '追问库',
+      desc: '',
+      createdAt: 1,
+      entries: [
+        {
+          id: 'f-avalanche',
+          title: 'Redis 缓存雪崩',
+          content: '大量 key 同时过期，请求全打到数据库。',
+          source: 'manual',
+          createdAt: 1,
+          updatedAt: 1,
+          isEnabled: true
+        }
+      ]
+    }
+  ]
+  ok(
+    '追问单独问命中不了：「那它有什么缺点」',
+    findKbMatch('那它有什么缺点', kbFollow, ['kb-follow']) === null,
+    JSON.stringify(findKbMatch('那它有什么缺点', kbFollow, ['kb-follow']))
+  )
+  ok(
+    '拼上上一题就能命中：「Redis 缓存雪崩是什么」+「那它有什么缺点」',
+    findKbMatch(
+      buildMatchQuery('那它有什么缺点', 'Redis 缓存雪崩是什么'),
+      kbFollow,
+      ['kb-follow']
+    )?.entryId === 'f-avalanche',
+    JSON.stringify(
+      findKbMatch(
+        buildMatchQuery('那它有什么缺点', 'Redis 缓存雪崩是什么'),
+        kbFollow,
+        ['kb-follow']
+      )
+    )
+  )
+
+  /**
+   * 正文长度 vs 注入完整性。
+   * 一旦命中整条正文都会进提示词，首行只在「没有标题」时才当标题用。
+   * 但整条注入有个硬边界：单条最多 1500 字，超出部分模型完全看不到。
+   * 这里把「以内整条进、超出被截」钉住，避免以后有人顺手把这个上限调小。
+   */
+  const shortBody = '一二三四五六七八九十。'.repeat(45) + '末尾短句。' // 500 字
+  const longBody = '一二三四五六七八九十。'.repeat(200) + '末尾长句。' // 2205 字
+  const bodyKb = (content: string): KnowledgeBase[] => [
+    {
+      id: 'kb-len',
+      name: '长度测试库',
+      desc: '',
+      createdAt: 1,
+      entries: [
+        {
+          id: 'e-len',
+          title: '项目介绍',
+          content,
+          source: 'manual',
+          createdAt: 1,
+          updatedAt: 1,
+          isEnabled: true
+        }
+      ]
+    }
+  ]
+  const promptFor = (content: string): string =>
+    buildSystemPrompt({
+      context: '',
+      knowledgeBases: bodyKb(content),
+      activeIDs: ['kb-len'],
+      questionType: 'project'
+    })
+
+  ok('单条 1500 字以内：整条正文都进提示词（含末尾）', promptFor(shortBody).includes('末尾短句。'))
+  ok(
+    '单条超过 1500 字：尾部被截掉，模型看不到',
+    promptFor(longBody).includes('末尾长句。') === false
+  )
+  ok(
+    '截断按 1500 字执行（正文前 1400 字在、1600 字不在）',
+    promptFor(longBody).includes('一二三四五六七八九十。'.repeat(127)) &&
+      !promptFor(longBody).includes('一二三四五六七八九十。'.repeat(146)),
+    `长条目 ${countAnswerChars(longBody)} 字`
+  )
+  ok(
+    '上限常量与提示词实际行为一致（shared/kbLimits.ts 是唯一来源）',
+    KB_ENTRY_CHAR_LIMIT === 1500 && KB_MAX_ENTRIES_PER_REQUEST === 30,
+    `${KB_ENTRY_CHAR_LIMIT} / ${KB_MAX_ENTRIES_PER_REQUEST}`
+  )
+
+  const kbEntryChars = countAnswerChars(kbFixture[0].entries[0].content)
+  ok(
+    '命中后预算放宽到能装下条目',
+    budgetWithKbMatch(150, kbEntryChars) >= kbEntryChars,
+    `预算=${budgetWithKbMatch(150, kbEntryChars)} 条目=${kbEntryChars}`
+  )
+  ok('短条目不放宽（不缩水）', budgetWithKbMatch(150, 40) === 150, `${budgetWithKbMatch(150, 40)}`)
+  ok('超长条目封顶 800', budgetWithKbMatch(150, 5000) === 800, `${budgetWithKbMatch(150, 5000)}`)
+  // 余量至少要能容下一句话，否则「至少写到条目字数」的下限一落地就撞硬截断
+  ok(
+    '余量至少 60 字（下限落地后不被整句砍掉）',
+    budgetWithKbMatch(150, 505) >= 505 + 60,
+    `${budgetWithKbMatch(150, 505)}`
+  )
+  ok(
+    '余量随条目长度增长（12%）',
+    budgetWithKbMatch(150, 600) === 600 + 72,
+    `${budgetWithKbMatch(150, 600)}`
+  )
+
+  const kbFocusedPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: kbFixture,
+    activeIDs: ['kb-c'],
+    questionType: 'technical',
+    kbFocus: { entryTitle: '1. const 关键字的作用', entryChars: kbEntryChars }
+  })
+  ok('命中时注入「以它为准」段', kbFocusedPrompt.includes('Answer Source For This Question'))
+  ok(
+    '命中时换掉题型字数行（否则会自相矛盾）',
+    kbFocusedPrompt.includes('is the FLOOR, not the target') &&
+      // 不写死数字：预算一改这里就该自动跟着变，否则断言会「假绿」
+      !kbFocusedPrompt.includes(`≤${QUESTION_BUDGETS.technical.maxChars} Chinese characters`)
+  )
+  ok(
+    '命中时把条目字数写成下限而不是目标',
+    kbFocusedPrompt.includes(`Write at least ${kbEntryChars} Chinese characters`),
+    `条目=${kbEntryChars}`
+  )
+  ok(
+    '命中时要求专有名词原样带过来（不能换成「拿过几个奖」）',
+    kbFocusedPrompt.includes('must be carried over word for word')
+  )
+  ok(
+    '命中时要求答完自查要点数量',
+    kbFocusedPrompt.includes("count the entry's points")
+  )
+  ok(
+    '通用知识库段要求有对应条目时以它为准',
+    kbFocusedPrompt.includes('it is the source of truth')
+  )
+  ok(
+    '不再写「reference material, not a script」',
+    kbFocusedPrompt.includes('not a script') === false
+  )
+  const noKbPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [] })
+  // 1.0.20 把 general 从 140 提到 200，这条断言跟着改（与 QUESTION_BUDGETS 同源）
+  ok('未命中时仍是普通字数行', noKbPrompt.includes('≤200 Chinese characters'))
+  ok('未命中时没有「以它为准」段', noKbPrompt.includes('Answer Source For This Question') === false)
+  const greetingPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'greeting'
+  })
+  ok(
+    'greeting 分支不含技术四段式',
+    !greetingPrompt.includes('1. 核心思路') && !greetingPrompt.includes('QUESTION TYPE — TECHNICAL')
+  )
+  ok('greeting 注入 20 字上限', greetingPrompt.includes('≤20 Chinese characters'))
+  const technicalPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'technical'
+  })
+  ok('technical 显式允许口语分点', technicalPrompt.includes('第一…第二…'))
+  ok('technical 仍禁止 Markdown 列表', technicalPrompt.includes('NEVER use Markdown'))
+  ok(
+    '字数行排在题型分支之后',
+    technicalPrompt.indexOf('HARD LENGTH CAP') > technicalPrompt.indexOf('QUESTION TYPE — TECHNICAL')
+  )
+  ok(
+    '默认题型为 general',
+    buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [] }).includes(
+      'QUESTION TYPE — GENERAL'
+    )
+  )
+  const basePrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [] })
+  ok('全文不含「多说」', basePrompt.includes('多说') === false)
+  ok('含带猜测确认示例', basePrompt.includes('您问的是不是'))
+  ok('含事实纠正示例', basePrompt.includes('是 470 多，不是 450'))
+  ok('保留 FOLLOW-UP HANDLING（既有断言依赖）', basePrompt.includes('FOLLOW-UP HANDLING'))
+
+  /* ---------- I-6. 口头禅统计边界 ---------- */
+  ok('口头禅 0 次不告警', findOverusedFillers('我用的是温度约束').length === 0)
+  ok('口头禅 2 次不告警', findOverusedFillers('其实我想说，其实这块').length === 0)
+  const threeTimes = findOverusedFillers('其实一，其实二，其实三')
+  ok(
+    '口头禅 3 次告警',
+    threeTimes.length === 1 && threeTimes[0].count === 3,
+    JSON.stringify(threeTimes)
+  )
+  ok('阈值可调（>1 即告警）', findOverusedFillers('其实一，其实二', 1).length === 1)
+  ok(
+    '四个词都能统计',
+    countFillerWords('说白了，其实，然后，就是说').every((item) => item.count === 1)
+  )
+  ok('默认阈值是 2', FILLER_OVERUSE_THRESHOLD === 2)
+
+  /* ---------- I-7. 澄清兜底决策（重试硬上限 1 次） ---------- */
+  ok('正常答案 → accept', decideClarificationAction('我按温度约束那条线来说', false) === 'accept')
+  ok('首次命中 → retry', decideClarificationAction('这个问题我没太听清', false) === 'retry')
+  ok('重试仍命中 → fallback', decideClarificationAction('这个问题我没太听清', true) === 'fallback')
+  ok('重试已正常 → accept', decideClarificationAction('我按温度约束那条线来说', true) === 'accept')
+  ok('重试上限为 1', MAX_CLARIFICATION_RETRIES === 1)
+  ok('兜底话术本身不触发澄清检测', isClarificationReply(CLARIFICATION_FALLBACK) === false)
+
+  /* ---------- I-8. 按句硬截断 ---------- */
+  ok('短文本不截断', trimToCharBudget('我做过储能调度。', 60).trimmed === false)
+  ok('上限为 0 不截断', trimToCharBudget('一二三四五', 0).trimmed === false)
+  ok('空串不截断', trimToCharBudget('', 60).trimmed === false)
+  const longText = '第一句话说完了。第二句话也说完了。第三句话还是说完了。'
+  const trimmedText = trimToCharBudget(longText, 20)
+  ok('超限时按句截断', trimmedText.trimmed === true, trimmedText.text)
+  ok(
+    '截断后不超过上限',
+    Array.from(trimmedText.text.replace(/\s/g, '')).length <= 20,
+    `${trimmedText.text.length}`
+  )
+  ok('截断后保留完整句', trimmedText.text.endsWith('。'), trimmedText.text)
+  const oneLongSentence = '这一句话特别长'.repeat(10) + '。'
+  ok('第一句就超限时保留原样', trimToCharBudget(oneLongSentence, 20).trimmed === false)
+
+  /**
+   * 复现 2026-10-19 第五次真实测试的翻车现场：
+   * 原文 222 字 = 22 字的空泛开头 + 一个 180 字长句，只保留完整句的结果是
+   * 砍到 22 字，答案只剩「两条线」这句空话。必须按分句补满。
+   */
+  const thinThenHuge =
+    '我的技术栈主要围绕仿真交付和 AI 应用两条线。' +
+    '仿真这块以 Python 为主，用 Pyomo 建 MILP 模型调 Gurobi 求解，热模型自己写一阶 RC，' +
+    '结果后处理用 pandas 和 matplotlib；AI 这块用 LangGraph 搭多 Agent 流程，配 RAG 做检索评测，' +
+    '部署在 Linux 服务器上跑，脚本和命令行都比较熟。'
+  const filled = trimToCharBudget(thinThenHuge, 120)
+  ok('空泛开头 + 超长句：仍然截断', filled.trimmed === true)
+  ok(
+    '空泛开头 + 超长句：不只剩开头那句空话',
+    countAnswerChars(filled.text) > 40,
+    `${countAnswerChars(filled.text)} 字`
+  )
+  ok(
+    '空泛开头 + 超长句：不超预算',
+    countAnswerChars(filled.text) <= 120,
+    `${countAnswerChars(filled.text)} 字`
+  )
+  ok('按分句补出来的内容也收在句号上', filled.text.endsWith('。'), filled.text)
+  const singleWithCommas = '先是把问题拆成几块，然后按优先级排，最后逐块验证，再把结论收一下。'
+  const cutSingle = trimToCharBudget(singleWithCommas, 20)
+  ok('单句带逗号超限时按分句切', cutSingle.trimmed === true, cutSingle.text)
+  ok('分句切完仍不超预算', countAnswerChars(cutSingle.text) <= 20, `${cutSingle.text}`)
+  /**
+   * 计字口径：去空白。
+   *
+   * 真实测试出现过「报告 125 字 / 预算 120 字，却没被截断」的假象——
+   * 报告用 `text.length`，预算用去空白计字。两条断言把口径钉住。
+   */
+  ok('计字忽略空白', countAnswerChars('AB CD') === 4, `${countAnswerChars('AB CD')}`)
+  ok(
+    '含空格的文本按去空白字数判定是否超限',
+    trimToCharBudget('一二三四五六七八九十 一二三四五六七八九十', 20).trimmed === false
+  )
+
+  /* ------------------------------------------------------------------ */
+  /* 联网搜索（只给公司调研用）                                          */
+  /* ------------------------------------------------------------------ */
+
+  console.log('\n============ 联网搜索（公司调研） ============')
+  {
+    const realFetch = globalThis.fetch
+    /** 临时替换全局 fetch，测完立刻还原——后面还有别的用例可能用到 */
+    const withFetch = async (
+      impl: (url: string, init?: RequestInit) => Promise<unknown>,
+      run: () => Promise<void>
+    ): Promise<void> => {
+      globalThis.fetch = ((url: string, init?: RequestInit) =>
+        impl(String(url), init)) as typeof fetch
+      try {
+        await run()
+      } finally {
+        globalThis.fetch = realFetch
+      }
+    }
+    const jsonResponse = (body: unknown, status = 200): Response =>
+      ({
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => body,
+        text: async () => JSON.stringify(body)
+      }) as unknown as Response
+
+    ok('搜索：空查询直接返回空数组', (await searchWeb('  ', { provider: 'deepseek', apiKey: 'k' })).length === 0)
+
+    let offError = ''
+    try {
+      await searchWeb('某公司', { provider: 'off', apiKey: 'k' })
+    } catch (error) {
+      offError = error instanceof Error ? error.message : String(error)
+    }
+    ok('搜索：关闭时抛出可读错误', offError.includes('已关闭'), offError)
+
+    let keyError = ''
+    try {
+      await searchWeb('某公司', { provider: 'deepseek', apiKey: '' })
+    } catch (error) {
+      keyError = error instanceof Error ? error.message : String(error)
+    }
+    ok('搜索：缺 Key 时抛出可读错误（而不是静默返回空）', keyError.includes('Key'), keyError)
+
+    await withFetch(
+      async () =>
+        jsonResponse({
+          results: [
+            {
+              title: 'A 公司完成 B 轮融资',
+              url: 'https://news.example.com/a',
+              summary: '2025 年完成 B 轮。',
+              snippet: '短摘要',
+              rerank_score: 2.4,
+              authority: 3,
+              date: '2025-06-01T00:00:00+00:00'
+            },
+            {
+              title: '无关结果',
+              url: 'https://spam.example.com/x',
+              summary: '不相关',
+              rerank_score: 0.3
+            },
+            {
+              title: '没有摘要的结果',
+              url: 'https://no-summary.example.com',
+              rerank_score: 2
+            }
+          ]
+        }),
+      async () => {
+        const hits = await searchWeb('A 公司', { provider: 'deepseek', apiKey: 'k' })
+        ok('搜索：低于相关度阈值的结果被丢掉', hits.length === 1, String(hits.length))
+        ok('搜索：没有摘要的结果被丢掉（避免空材料）', hits.every((h) => h.summary.length > 0))
+        ok('搜索：相关度与权威度透传', hits[0]?.score === 2.4 && hits[0]?.authority === 3)
+      }
+    )
+
+    await withFetch(
+      async () => jsonResponse({ error: { message: 'bad key' } }, 401),
+      async () => {
+        let msg = ''
+        try {
+          await searchWeb('A 公司', { provider: 'deepseek', apiKey: 'bad' })
+        } catch (error) {
+          msg = error instanceof Error ? error.message : String(error)
+        }
+        ok('搜索：401 翻译成「Key 无效」而不是裸状态码', msg.includes('Key 无效'), msg)
+      }
+    )
+
+    await withFetch(
+      async () => jsonResponse({ error: { message: 'no balance' } }, 402),
+      async () => {
+        let msg = ''
+        try {
+          await searchWeb('A 公司', { provider: 'deepseek', apiKey: 'k' })
+        } catch (error) {
+          msg = error instanceof Error ? error.message : String(error)
+        }
+        ok('搜索：402 翻译成「余额不足」', msg.includes('余额不足'), msg)
+      }
+    )
+
+    /**
+     * 材料格式：编号 + 来源 + 时间缺一不可。
+     * 时间缺失必须写「时间未知」，否则模型会把旧闻当近期动态写进调研。
+     */
+    const material = formatSearchMaterial('A 公司', [
+      {
+        title: 'A 公司完成 B 轮融资',
+        url: 'https://news.example.com/a',
+        summary: '2025 年完成 B 轮。',
+        date: '2025-06-01T00:00:00+00:00'
+      },
+      { title: '旧闻', url: 'https://old.example.com', summary: '没有日期' }
+    ])
+    ok('材料：带公司名和条数', material.includes('A 公司') && material.includes('共 2 条'))
+    ok('材料：日期截到天', material.includes('发布：2025-06-01'), material.split('\n').slice(0, 8).join(' | '))
+    ok('材料：没有日期的写「时间未知」', material.includes('发布：时间未知'))
+    ok('材料：带来源链接', material.includes('来源：https://old.example.com'))
+  }
+
+  /* ==================================================================
+   * 模拟面试与打分
+   *
+   * 这一块几乎全在测「模型不听话时怎么办」——返回的 JSON 会带围栏、
+   * 会夹说明文字、分数会越界、四个维度会只给两个。真实调用里这些
+   * 全都发生过，而每一种都会让界面显示一个错的分（或直接空白）。
+   * ================================================================== */
+  console.log('\n==================== N. 模拟面试：脏 JSON 与打分清洗 ====================')
+
+  // --- parseJsonLoose：模型给什么形状都要能读 ---
+  eq('纯 JSON 直接解析', parseJsonLoose<{ a: number }>('{"a":1}'), { a: 1 })
+  eq(
+    '```json 围栏',
+    parseJsonLoose<{ a: number }>('```json\n{"a":2}\n```'),
+    { a: 2 }
+  )
+  eq(
+    '围栏不带语言标记',
+    parseJsonLoose<{ a: number }>('```\n{"a":3}\n```'),
+    { a: 3 }
+  )
+  eq(
+    '前面夹一句说明',
+    parseJsonLoose<{ a: number }>('好的，评分如下：\n{"a":4}\n希望有帮助。'),
+    { a: 4 }
+  )
+  eq(
+    '围栏 + 前后说明文字',
+    parseJsonLoose<{ a: number }>('结果在这里：\n```json\n{"a":5}\n```\n以上。'),
+    { a: 5 }
+  )
+  eq(
+    '字符串里含 } 不会被提前截断',
+    parseJsonLoose<{ a: string }>('说明：{"a":"这句里有}右括号"} 完'),
+    { a: '这句里有}右括号' }
+  )
+  eq('顶层数组', parseJsonLoose<string[]>('说明[1,2,3]结束'), [1, 2, 3] as unknown as string[])
+  ok('完全不是 JSON 返回 null', parseJsonLoose('我没法回答这个问题。') === null)
+  ok('空串返回 null', parseJsonLoose('   ') === null)
+
+  // --- normalizeEvaluation：分数与维度都要夹到合法区间 ---
+  const evalStandard = normalizeEvaluation({
+    score: 82,
+    dimensions: { content: 22, structure: 20, specificity: 18, fit: 22 },
+    feedback: '第二段只有结论没有依据。',
+    suggestedAnswer: '我在上一家公司负责订单系统。'
+  })
+  ok('标准评分能读出分数', evalStandard?.score === 82, String(evalStandard?.score))
+  ok('标准评分能读出四维', evalStandard?.dimensions?.content === 22)
+  ok('标准评分能读出点评', evalStandard?.feedback.includes('第二段') === true)
+  ok('标准评分能读出示范答案', evalStandard?.suggestedAnswer.startsWith('我在') === true)
+
+  // 模型自相矛盾时以分项之和为准：用户看到的总分必须对得上那四根条形
+  const evalMismatch = normalizeEvaluation({
+    score: 80,
+    dimensions: { content: 20, structure: 15, specificity: 15, fit: 10 }
+  })
+  ok(
+    '总分与分项不一致时以分项之和为准',
+    evalMismatch?.score === 60,
+    `score=${evalMismatch?.score}`
+  )
+
+  const evalOverflow = normalizeEvaluation({
+    score: 130,
+    dimensions: { content: 30, structure: 40, specificity: 25, fit: 25 }
+  })
+  ok('分项越界被夹到 0–25', evalOverflow?.dimensions?.structure === 25, String(evalOverflow?.dimensions?.structure))
+  ok('总分不超过 100', evalOverflow!.score <= 100, String(evalOverflow?.score))
+
+  const evalNegative = normalizeEvaluation({ score: -20, feedback: '答非所问' })
+  ok('负分夹到 0', evalNegative?.score === 0, String(evalNegative?.score))
+
+  ok(
+    '字符串分数「82 分」能读出 82',
+    normalizeEvaluation({ score: '82 分', feedback: 'x' })?.score === 82
+  )
+  ok(
+    '缺维度时 dimensions 为 null（不编数）',
+    normalizeEvaluation({ score: 70, feedback: 'x' })?.dimensions === null
+  )
+
+  const evalPartial = normalizeEvaluation({
+    dimensions: { content: 20, structure: 10 }
+  })
+  ok(
+    '只给两个维度时按均值补齐另外两个',
+    evalPartial?.dimensions !== null &&
+      evalPartial?.dimensions?.specificity === 15 &&
+      evalPartial?.dimensions?.fit === 15,
+    JSON.stringify(evalPartial?.dimensions)
+  )
+
+  ok(
+    '包一层 {"evaluation": {...}} 也能读',
+    normalizeEvaluation({ evaluation: { score: 66, feedback: 'y' } })?.score === 66
+  )
+  ok(
+    '中文维度名也能读',
+    normalizeEvaluation({ dimensions: { 内容: 20, 结构: 20, 具体: 20, 匹配: 20 } })?.score === 80
+  )
+  ok(
+    '中文键的示范答案也能读',
+    normalizeEvaluation({ score: 60, 示范答案: '可以这样答' })?.suggestedAnswer === '可以这样答'
+  )
+  ok('既没分数也没点评 → null', normalizeEvaluation({}) === null)
+  ok('非对象 → null', normalizeEvaluation('82') === null)
+
+  // --- normalizeQuestions ---
+  const qsStandard = normalizeQuestions(
+    {
+      questions: [
+        { category: '自我介绍', question: '先做个自我介绍' },
+        { category: '项目深挖', question: '订单系统里最难的是什么' }
+      ]
+    },
+    5
+  )
+  eq('标准出题结果', qsStandard, [
+    { category: '自我介绍', question: '先做个自我介绍' },
+    { category: '项目深挖', question: '订单系统里最难的是什么' }
+  ])
+
+  const qsPrefix = normalizeQuestions(
+    ['1. 先做个自我介绍', '- 讲讲你的项目', '• 有什么想问我的'].map((question) => ({ question })),
+    5
+  )
+  eq(
+    '去掉列表前缀',
+    qsPrefix.map((item) => item.question),
+    ['先做个自我介绍', '讲讲你的项目', '有什么想问我的']
+  )
+
+  const qsDedup = normalizeQuestions(
+    {
+      questions: [
+        { question: '请先做个自我介绍' },
+        { question: '先做个自我介绍' },
+        { question: '先做个自我介绍。' }
+      ]
+    },
+    5
+  )
+  ok('近似重复的题目只留一条', qsDedup.length === 1, `count=${qsDedup.length}`)
+
+  const qsShort = normalizeQuestions(
+    { questions: [{ question: '嗯' }, { question: '' }, { question: '说说你的项目' }] },
+    5
+  )
+  eq('过短的「问题」被丢弃', qsShort.map((item) => item.question), ['说说你的项目'])
+
+  const qsLimit = normalizeQuestions(
+    { questions: Array.from({ length: 9 }, (_, index) => ({ question: `第 ${index + 1} 个问题是什么` })) },
+    5
+  )
+  ok('题目数量截断到 count', qsLimit.length === 5, `count=${qsLimit.length}`)
+
+  ok(
+    '纯字符串数组也能读',
+    normalizeQuestions(['介绍一下你自己', '说说项目难点'], 5).length === 2
+  )
+  ok('没有题目时返回空数组', normalizeQuestions({ foo: 'bar' }, 5).length === 0)
+  ok(
+    '缺分类时给默认标签',
+    normalizeQuestions([{ question: '介绍一下你自己' }], 5)[0].category === '面试题'
+  )
+
+  // --- normalizeSummary ---
+  const sumStandard = normalizeSummary(
+    {
+      overallScore: 78,
+      summary: '整体能答到点上，但结构偏散。',
+      strengths: ['项目题把指标说清楚了'],
+      improvements: ['第二题压到 90 秒内']
+    },
+    50
+  )
+  ok('总评分数', sumStandard?.overallScore === 78)
+  ok('总评文字', sumStandard?.summary.includes('结构偏散') === true)
+  ok('总评强项', sumStandard?.strengths[0] === '项目题把指标说清楚了')
+  ok('总评待改进', sumStandard?.improvements[0] === '第二题压到 90 秒内')
+
+  ok(
+    '总评没给分数时用逐题平均兜底',
+    normalizeSummary({ summary: '还行' }, 63)?.overallScore === 63
+  )
+  ok(
+    '总评分数越界被夹到 100',
+    normalizeSummary({ overallScore: 140, summary: 'x' })?.overallScore === 100
+  )
+  eq(
+    '字符串形式的强项按行拆开',
+    normalizeSummary({ summary: 'x', strengths: '- 第一点\n- 第二点' }, 0)?.strengths,
+    ['第一点', '第二点']
+  )
+  ok('总评什么都没有 → null', normalizeSummary({}, 0) === null)
+
+  // --- scoreBand 档位边界 ---
+  console.log('\n==================== O. 模拟面试：档位、进度与会话判定 ====================')
+  eq('90 分是「可以直接念」', scoreBand(90).label, '可以直接念')
+  eq('89 分掉到下一档', scoreBand(89).label, '内容够，表达可再紧')
+  eq('75 分仍在第二档', scoreBand(75).label, '内容够，表达可再紧')
+  eq('74 分进第三档', scoreBand(74).label, '缺关键信息')
+  eq('59 分进第四档', scoreBand(59).label, '答得偏浅')
+  eq('39 分掉到最后一档', scoreBand(39).label, '基本没答到')
+  eq('0 分档位', scoreBand(0).tone, 'danger')
+  eq('100 分档位', scoreBand(100).tone, 'success')
+  eq('负分按 0 处理', scoreBand(-10).tone, 'danger')
+
+  // --- 进度与平均分 ---
+  const progressTurns = [{ answer: '答了' }, { answer: '' }, { answer: '也答了' }]
+  eq('进度统计', mockProgress(progressTurns), { answered: 2, total: 3, done: false })
+  eq('全部答完时 done 为真', mockProgress([{ answer: 'a' }, { answer: 'b' }]).done, true)
+  eq('没有题目时 done 为假', mockProgress([]).done, false)
+  eq('下一个待答是第 2 题（0 基）', nextUnansweredIndex(progressTurns), 1)
+  eq('全部答完返回 -1', nextUnansweredIndex([{ answer: 'a' }]), -1)
+
+  // 未作答的题不能按 0 分算进平均：5 题只答 2 题、每题 80，
+  // 按 5 题平均是 32 分，会给出一个「你很差」的错误结论。
+  eq(
+    '平均分只统计已作答且已评分的题',
+    averageAnsweredScore([
+      { answer: '答了', score: 80 },
+      { answer: '', score: 0 },
+      { answer: '也答了', score: 60 },
+      { answer: '答了但还没评分', score: 0 }
+    ]),
+    70
+  )
+  eq('一题都没评分时平均分为 0', averageAnsweredScore([{ answer: '', score: 0 }]), 0)
+
+  // --- selectActiveSession 按 kind 过滤 ---
+  const mkSession = (
+    id: string,
+    kind: InterviewSession['kind'] | undefined,
+    startedAt: number,
+    endedAt: number | null = null
+  ): InterviewSession =>
+    ({
+      id,
+      title: id,
+      role: '',
+      context: '',
+      activeKBIds: [],
+      kind,
+      overallScore: 0,
+      summaryFeedback: '',
+      strengthsText: '',
+      improvementsText: '',
+      startedAt,
+      endedAt,
+      updatedAt: startedAt,
+      turns: []
+    }) as InterviewSession
+
+  const mixedSessions = [
+    mkSession('formal-old', 'formal', 100),
+    mkSession('mock-new', 'mock', 300),
+    mkSession('formal-new', 'formal', 200)
+  ]
+  eq(
+    '默认只认正式面试（模拟面试不抢会话）',
+    selectActiveSession(mixedSessions)?.id,
+    'formal-new'
+  )
+  eq('显式取模拟面试', selectActiveSession(mixedSessions, 'mock')?.id, 'mock-new')
+  eq(
+    '老数据没有 kind 字段时按正式面试处理',
+    selectActiveSession([mkSession('legacy', undefined, 10)])?.id,
+    'legacy'
+  )
+  ok(
+    '已结束的模拟面试不算进行中',
+    selectActiveSession([mkSession('mock-done', 'mock', 10, 20)], 'mock') === null
+  )
+
+  // --- 导出：模拟面试要带上评分与点评 ---
+  const mockSession = {
+    ...mkSession('mock-export', 'mock', 1000, 2000),
+    title: '模拟面试 · 后端',
+    role: '后端工程师',
+    overallScore: 78,
+    summaryFeedback: '整体能答到点上。',
+    strengthsText: '项目题把指标说清楚了',
+    improvementsText: '第二题压到 90 秒内',
+    turns: [
+      {
+        id: 't1',
+        question: '先做个自我介绍',
+        answer: '我是做后端的。',
+        category: '自我介绍',
+        feedback: '缺少量化结果。',
+        suggestedAnswer: '我有五年后端经验，最近一年做订单系统。',
+        score: 78,
+        dimensions: { content: 20, structure: 20, specificity: 18, fit: 20 },
+        speakerLabel: 'interviewer',
+        screenshotData: null,
+        createdAt: 1100
+      }
+    ]
+  } as unknown as InterviewSession
+
+  const mockMd = buildExportContent(mockSession, 'md')
+  ok('导出 md：含评分总览', mockMd.includes('## 评分总览'))
+  ok('导出 md：含总分与档位', mockMd.includes('78 / 100'), mockMd.slice(0, 200))
+  ok('导出 md：含总评文字', mockMd.includes('整体能答到点上'))
+  ok('导出 md：含强项', mockMd.includes('项目题把指标说清楚了'))
+  ok('导出 md：含单题点评', mockMd.includes('缺少量化结果'))
+  ok('导出 md：含示范答案', mockMd.includes('我有五年后端经验'))
+  ok('导出 md：未作答的题不显示分数', !mockMd.includes('0 / 100'))
+
+  const formalSession = {
+    ...mkSession('formal-export', 'formal', 1000, 2000),
+    turns: [
+      {
+        id: 'f1',
+        question: '讲讲你的项目',
+        answer: '做了订单系统。',
+        category: '',
+        feedback: '',
+        suggestedAnswer: '',
+        score: 0,
+        speakerLabel: 'interviewer',
+        screenshotData: null,
+        createdAt: 1100
+      }
+    ]
+  } as unknown as InterviewSession
+  const formalMd = buildExportContent(formalSession, 'md')
+  ok('导出 md：正式面试不出现评分总览', !formalMd.includes('评分总览'))
+  ok('导出 md：正式面试不出现点评段', !formalMd.includes('**点评**'))
+
+  const mockJson = JSON.parse(buildExportContent(mockSession, 'json'))
+  ok('导出 json：含单题分数', mockJson.session.turns[0].score === 78)
+  ok('导出 json：含点评', mockJson.session.turns[0].feedback === '缺少量化结果。')
+  ok('导出 json：含示范答案', mockJson.session.turns[0].suggestedAnswer.includes('五年后端'))
+  ok('导出 json：含四维分项', mockJson.session.turns[0].dimensions.content === 20)
+  ok('导出 json：含会话总分', mockJson.session.overallScore === 78)
+
+  console.log('\n==================== P. 2026-10-25 真实会话（AI 应用岗） ====================')
+
+  // --- 1. 公司了解题单独成类 ---
+  const q = (text: string): QuestionType =>
+    classifyQuestionType({ text, isDuplicate: false, hasScreenshot: false })
+  eq('「你对我们公司有什么了解？」→ company', q('你对我们公司有什么了解？'), 'company')
+  eq('「了解我们公司吗」→ company', q('了解我们公司吗'), 'company')
+  eq('「为什么想来我们公司」→ company', q('为什么想来我们公司'), 'company')
+  eq('「为什么选择我们」→ company', q('为什么选择我们'), 'company')
+  eq('「你对我们团队有什么印象」→ company', q('你对我们团队有什么印象'), 'company')
+  eq('「你了解我们公司的产品吗」→ company', q('你了解我们公司的产品吗'), 'company')
+  // 反例：带技术词的仍归技术，带「团队」的仍归行为面
+  eq('「你们公司用什么技术栈」仍归 technical', q('你们公司用什么技术栈'), 'technical')
+  eq('「你怎么跟团队协作」仍归 behavioral', q('你怎么跟团队协作'), 'behavioral')
+  eq('company 预算 200 字', QUESTION_BUDGETS.company.maxChars, 200)
+  eq('company token 下限 550', QUESTION_BUDGETS.company.minTokens, 550)
+  ok(
+    'company 有独立的长度指令，且写了「不许编」',
+    LENGTH_INSTRUCTIONS.company.includes('never invent specifics')
+  )
+  ok(
+    'company 有独立的题型块',
+    QUESTION_TYPE_BLOCKS.company.includes('COMPANY / MOTIVATION')
+  )
+
+  // --- 2. AI 应用岗词汇归 technical ---
+  const aiQuestions = [
+    '请解释一下什么是大语言模型？它和传统的自然语言处理模型有什么本质区别？',
+    '目前业界主流的闭源和开源大语言模型有什么？请分别举例，有几个代表性？',
+    '什么是模型的微调？',
+    'LLM 的上下文窗口不够用怎么办？',
+    '怎么把 token 消耗降下来',
+    'RAG 里召回和重排分别解决什么问题',
+    '微调和 RAG 应该怎么选'
+  ]
+  for (const item of aiQuestions) {
+    eq(`AI 词汇归技术题：${item.slice(0, 16)}…`, q(item), 'technical')
+  }
+  // 反例：刻意不收「模型」这个泛词
+  eq('「你这个模型怎么评估」不该被当成技术题', q('你这个模型怎么评估'), 'general')
+
+  // --- 3. 空壳调研摘要 ---
+  ok(
+    '「资料未提及…无法完成摘要」判为空壳',
+    isNoInfoResearchSummary('资料未提及具体公司信息，无法完成摘要。')
+  )
+  ok('「没有找到相关公司信息」判为空壳', isNoInfoResearchSummary('没有找到相关的公司信息'))
+  ok('空串判为空壳', isNoInfoResearchSummary('   '))
+  ok(
+    '短但有内容的摘要不算空壳',
+    !isNoInfoResearchSummary('做 AI 教育，主做公开课')
+  )
+  ok(
+    '正常摘要不算空壳',
+    !isNoInfoResearchSummary('公司主做 AI 应用培训，2023 年成立，公开课是主要产品线。')
+  )
+
+  // --- 4. 拼 context 时丢掉空壳摘要 ---
+  const baseDraft = {
+    role: 'AI 应用开发工程师',
+    jd: '要求熟悉 LLM 应用开发',
+    companyName: '赋范空间',
+    companyUrl: '',
+    companyNotes: '',
+    research: '资料未提及具体公司信息，无法完成摘要。',
+    activeKBIds: []
+  }
+  const dirtyContext = buildInterviewContext(baseDraft)
+  ok('空壳摘要不进 context', !dirtyContext.includes('公司调研摘要'))
+  ok('空壳摘要正文不进 context', !dirtyContext.includes('资料未提及'))
+  ok('岗位与公司名照旧保留', dirtyContext.includes('目标岗位') && dirtyContext.includes('赋范空间'))
+  const cleanContext = buildInterviewContext({
+    ...baseDraft,
+    research: '公司主做 AI 应用培训，公开课是主要产品线。'
+  })
+  ok('正常摘要仍然进 context', cleanContext.includes('公司调研摘要'))
+
+  // --- 5. 追问重复阈值 ---
+  ok(
+    '答案重复阈值比问题重复阈值松',
+    ANSWER_REPEAT_THRESHOLD < DUPLICATE_THRESHOLD,
+    `${ANSWER_REPEAT_THRESHOLD} < ${DUPLICATE_THRESHOLD}`
+  )
+
+  // --- 6. 两问句不许把第二问整段截掉 ---
+  // 用 2026-10-25 真实会话第 7 题的答案做夹具：问「闭源和开源分别举例」，
+  // 模型先答闭源（113 字）再答开源，闭源那段占 180 预算的 63%。
+  // 旧阈值（0.6）判定「够多了」直接收尾，开源整段消失——题目问了两边，只答一边。
+  const closedSource =
+    '闭源里代表性的是 OpenAI 的 GPT 系列，从 GPT-3.5 到 GPT-4o，还有 Anthropic 的 Claude，以及 Google 的 Gemini。' +
+    '国内闭源主流是 DeepSeek 和通义千问的商用 API，阿里的 Qwen-Max 也算。'
+  const openSource =
+    '开源这边最能打的是 Meta 的 Llama 系列，还有 Qwen 的开源权重版本、DeepSeek 全系以及 Mistral，' +
+    '选择面其实比闭源宽不少，尤其适合自己部署和微调。'
+  const twoPart = closedSource + openSource
+  const twoPartTrimmed = trimToCharBudget(twoPart, 180)
+  ok('两问句截断后仍覆盖第二问', twoPartTrimmed.text.includes('开源'), twoPartTrimmed.text)
+  ok('两问句截断后仍以句号收尾', /。$/.test(twoPartTrimmed.text), twoPartTrimmed.text)
+  ok(
+    '两问句截断后没有超出预算',
+    countAnswerChars(twoPartTrimmed.text) <= 180,
+    String(countAnswerChars(twoPartTrimmed.text))
+  )
+  ok(
+    '内容已经够长时不再硬补分句',
+    trimToCharBudget(twoPart, 130).text === closedSource,
+    '不该为了凑数把句子切碎'
+  )
+
+  /* ---------------- 抓取目标校验（SSRF） ---------------- */
+  console.log('\n---- 抓取目标校验（SSRF） ----')
+
+  ok('回环地址被拦', isBlockedFetchHost('127.0.0.1'), '127.0.0.1')
+  ok('回环 127.x 整段被拦', isBlockedFetchHost('127.8.9.10'), '127.8.9.10')
+  ok('localhost 被拦', isBlockedFetchHost('localhost'), 'localhost')
+  ok('10/8 被拦', isBlockedFetchHost('10.1.2.3'), '10.1.2.3')
+  ok('172.16/12 被拦', isBlockedFetchHost('172.20.0.1'), '172.20.0.1')
+  ok('172.32 不算内网', !isBlockedFetchHost('172.32.0.1'), '172.32.0.1 是公网')
+  ok('192.168/16 被拦', isBlockedFetchHost('192.168.1.1'), '192.168.1.1')
+  ok('云元数据地址被拦', isBlockedFetchHost('169.254.169.254'), '169.254.169.254')
+  ok('IPv6 回环被拦', isBlockedFetchHost('::1'), '::1')
+  ok('IPv6 带方括号也被拦', isBlockedFetchHost('[::1]'), '[::1]')
+  ok('IPv6 ULA 被拦', isBlockedFetchHost('fd00::1'), 'fd00::1')
+  ok('IPv4 映射的 IPv6 被拦', isBlockedFetchHost('::ffff:127.0.0.1'), '::ffff:127.0.0.1')
+  ok('普通公网域名放行', !isBlockedFetchHost('example.com'), 'example.com')
+  ok('公网 IP 放行', !isBlockedFetchHost('8.8.8.8'), '8.8.8.8')
+
+  const rejectUrl = (u: string): boolean => {
+    try {
+      assertPublicHttpUrl(u)
+      return false
+    } catch {
+      return true
+    }
+  }
+  ok('本机 Ollama 端口被拒', rejectUrl('http://127.0.0.1:11434/api/tags'), '127.0.0.1:11434')
+  ok('内网 IP 被拒', rejectUrl('http://192.168.1.1/'), '192.168.1.1')
+  ok('云元数据被拒', rejectUrl('http://169.254.169.254/latest/meta-data/'), '元数据')
+  ok('file: 协议被拒', rejectUrl('file:///C:/Windows/win.ini'), 'file:')
+  ok('带账号密码的 URL 被拒', rejectUrl('https://user:pass@example.com/'), 'userinfo')
+  ok('非 80/443 端口被拒', rejectUrl('http://example.com:8080/'), ':8080')
+  ok('正常 https 放行', !rejectUrl('https://example.com/a?b=1'), 'https://example.com')
+  ok('http 80 放行', !rejectUrl('http://example.com/'), 'http://example.com')
+
+  ok('javascript: 不能当外链打开', !isAllowedExternalUrl('javascript:alert(1)'), 'javascript:')
+  ok('file: 不能当外链打开', !isAllowedExternalUrl('file:///C:/Windows/'), 'file:')
+  ok('https 可以当外链打开', isAllowedExternalUrl('https://example.com'), 'https://example.com')
+
+  console.log('\n==================== 汇总 ====================')
+  console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)
+  if (failures.length) {
+    console.log('失败项：')
+    for (const f of failures) console.log('   - ' + f)
+  }
+}
+
+main().catch((e) => {
+  console.error('测试脚本异常:', e)
+  process.exitCode = 1
+})

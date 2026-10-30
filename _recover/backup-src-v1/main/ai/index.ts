@@ -1,0 +1,444 @@
+import { normalizeAPIBase, PROVIDERS } from '../../shared/providers'
+import type { APIConfig, AIProvider } from '../../shared/types'
+
+/**
+ * AI 服务层 —— 逐条对应原 Swift `Shared/AIService.swift`。
+ *
+ * 调用方式分为三族：
+ *  - OpenAI 兼容（ollama / volcano / openai / deepseek）：POST {base}/chat/completions
+ *  - Claude：Anthropic Messages API
+ *  - Gemini：Google AI generateContent
+ */
+
+const REQUEST_TIMEOUT_MS = 120_000
+
+export class AIError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message)
+    this.name = 'AIError'
+  }
+}
+
+function validateCredentials(config: APIConfig): void {
+  const meta = PROVIDERS[config.provider]
+  if (!meta.requiresKey) return
+  if (!config.apiKey.trim()) {
+    throw new AIError(
+      `未读取到 ${meta.shortLabel} API Key。请在「设置 → API 配置」中重新填写并保存。`
+    )
+  }
+}
+
+/** AbortError 是不是「外部主动取消」造成的 */
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'AbortError' || /aborted/i.test(error.message))
+}
+
+/**
+ * 把中止翻译成人话：区分「被新请求取代」与「超时」。
+ *
+ * 之前两者都会以 `AbortError: This operation was aborted` 这种英文裸信息冒到界面上，
+ * 用户既看不懂也不知道该不该重试。
+ */
+function describeAbortError(externalSignal?: AbortSignal): AIError {
+  return externalSignal?.aborted
+    ? new AIError('已取消上一次生成（你发起了新的提问）')
+    : new AIError(`请求超时（${REQUEST_TIMEOUT_MS / 1000} 秒内未完成），请检查网络或稍后重试。`)
+}
+
+/**
+ * 带超时的 fetch。
+ *
+ * `externalSignal` 用于「发起新请求前中止上一个」，它与内部超时定时器**并行生效**：
+ * 任一先触发都会中止本次请求。两者合并到同一个 controller，
+ * 保证调用方拿到的仍是标准 AbortError（再由 describeAbortError 翻译）。
+ */
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  externalSignal?: AbortSignal
+): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const abortFromOutside = (): void => controller.abort()
+
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort()
+    else externalSignal.addEventListener('abort', abortFromOutside)
+  }
+
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } catch (error) {
+    if (isAbortError(error)) throw describeAbortError(externalSignal)
+    throw error
+  } finally {
+    clearTimeout(timer)
+    externalSignal?.removeEventListener('abort', abortFromOutside)
+  }
+}
+
+/** 从响应体里尽量提取服务端的可读错误信息 */
+async function readError(response: Response, fallback: string): Promise<string> {
+  let body = ''
+  try {
+    body = await response.text()
+  } catch {
+    /* ignore */
+  }
+  if (!body) return `${fallback} (HTTP ${response.status})`
+  try {
+    const json = JSON.parse(body)
+    const message = json?.error?.message ?? json?.message ?? json?.error?.code
+    if (typeof message === 'string' && message) {
+      return `${fallback} (HTTP ${response.status}): ${message}`
+    }
+  } catch {
+    /* 不是 JSON，直接用原文 */
+  }
+  return `${fallback} (HTTP ${response.status}): ${body.slice(0, 500)}`
+}
+
+/* ==========================================================================
+ * SSE 解析
+ * ========================================================================== */
+
+/**
+ * 逐行解析 `data: {...}` 形式的 SSE 流。
+ * 对应原版 `for try await line in bytes.lines` 的循环。
+ */
+async function consumeSSE(
+  response: Response,
+  onData: (payload: string) => void
+): Promise<void> {
+  const reader = response.body?.getReader()
+  if (!reader) throw new AIError('响应没有可读的数据流')
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+
+    // SSE 事件以换行分隔；保留最后一个不完整片段
+    let newlineIndex: number
+    while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
+      const line = buffer.slice(0, newlineIndex).replace(/\r$/, '')
+      buffer = buffer.slice(newlineIndex + 1)
+      if (line.startsWith('data: ')) {
+        onData(line.slice(6))
+      }
+    }
+  }
+  // 处理没有以换行结尾的最后一个事件
+  const tail = buffer.trim()
+  if (tail.startsWith('data: ')) onData(tail.slice(6))
+}
+
+/* ==========================================================================
+ * 消息体构造（含多模态）
+ * ========================================================================== */
+
+export interface ImageInput {
+  /** base64（不含 data: 前缀） */
+  base64: string
+  /** image/png 等 */
+  mimeType: string
+}
+
+type ContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
+function buildOpenAIMessage(question: string, image?: ImageInput): unknown {
+  if (!image) return { role: 'user', content: `Interview question: ${question}` }
+  const content: ContentBlock[] = [
+    { type: 'text', text: question },
+    { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.base64}` } }
+  ]
+  return { role: 'user', content }
+}
+
+/* ==========================================================================
+ * 各服务商实现
+ * ========================================================================== */
+
+interface StreamOptions {
+  config: APIConfig
+  systemPrompt: string
+  question: string
+  maxTokens: number
+  image?: ImageInput
+  onToken: (token: string) => void
+  /** 外部取消信号：发起新请求时用来中止上一次未完成的生成 */
+  signal?: AbortSignal
+}
+
+/** OpenAI 兼容：ollama / volcano / openai / deepseek */
+async function streamOpenAICompatible(options: StreamOptions): Promise<string> {
+  const { config, systemPrompt, question, maxTokens, image, onToken, signal } = options
+  const base = normalizeAPIBase(config.apiURL)
+  if (!base) throw new AIError('API 地址为空或格式错误')
+
+  const body: Record<string, unknown> = {
+    model: config.model,
+    stream: true,
+    messages: [{ role: 'system', content: systemPrompt }, buildOpenAIMessage(question, image)],
+    max_tokens: maxTokens
+  }
+  if (config.provider === 'deepseek') {
+    // DeepSeek Flash 默认开启思考；面试回答需要立即拿到正文，
+    // 否则短连接测试会把 token 预算全花在 reasoning_content 上。
+    body.thinking = { type: 'disabled' }
+  }
+
+  const response = await fetchWithTimeout(
+    `${base}/chat/completions`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.apiKey || 'ollama'}`
+      },
+      body: JSON.stringify(body)
+    },
+    signal
+  )
+
+  if (!response.ok) throw new AIError(await readError(response, 'AI API 请求失败'))
+
+  let full = ''
+  await consumeSSE(response, (payload) => {
+    if (payload === '[DONE]') return
+    try {
+      const json = JSON.parse(payload)
+      const token = json?.choices?.[0]?.delta?.content
+      if (typeof token === 'string' && token) {
+        full += token
+        onToken(token)
+      }
+    } catch {
+      /* 忽略心跳等非 JSON 行 */
+    }
+  })
+
+  const text = full.trim()
+  if (!text) throw new AIError('AI 返回为空，请检查模型名称、API Key 或 API 地址。')
+  return text
+}
+
+/** Claude：Anthropic Messages API */
+async function streamClaude(options: StreamOptions): Promise<string> {
+  const { config, systemPrompt, question, maxTokens, image, onToken, signal } = options
+  const url = config.apiURL.trim()
+  if (!url) throw new AIError('Claude API 地址为空或格式错误')
+
+  const userContent: unknown[] = [{ type: 'text', text: question }]
+  if (image) {
+    userContent.unshift({
+      type: 'image',
+      source: { type: 'base64', media_type: image.mimeType, data: image.base64 }
+    })
+  }
+
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': config.apiKey,
+        'anthropic-version': '2023-06-01'
+      },
+      body: JSON.stringify({
+        model: config.model,
+        max_tokens: maxTokens,
+        stream: true,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: userContent }]
+      })
+    },
+    signal
+  )
+
+  if (!response.ok) throw new AIError(await readError(response, 'Claude API 请求失败'))
+
+  let full = ''
+  await consumeSSE(response, (payload) => {
+    try {
+      const json = JSON.parse(payload)
+      if (json?.type === 'content_block_delta' && typeof json?.delta?.text === 'string') {
+        full += json.delta.text
+        onToken(json.delta.text)
+      } else if (json?.type === 'message_delta' && typeof json?.delta?.text === 'string') {
+        full += json.delta.text
+        onToken(json.delta.text)
+      }
+    } catch {
+      /* ignore */
+    }
+  })
+
+  const text = full.trim()
+  if (!text) throw new AIError('Claude 返回为空，请检查模型名称或 API Key。')
+  return text
+}
+
+/** Gemini：Google AI generateContent（走 SSE 流式） */
+async function streamGemini(options: StreamOptions): Promise<string> {
+  const { config, systemPrompt, question, maxTokens, image, onToken, signal } = options
+  const base = config.apiURL.trim().replace(/\/+$/, '')
+  if (!base) throw new AIError('Gemini API 地址为空或格式错误')
+
+  const parts: unknown[] = [{ text: question }]
+  if (image) {
+    parts.unshift({ inline_data: { mime_type: image.mimeType, data: image.base64 } })
+  }
+
+  const url = `${base}/models/${config.model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(config.apiKey)}`
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts }],
+        generationConfig: { maxOutputTokens: maxTokens }
+      })
+    },
+    signal
+  )
+
+  if (!response.ok) throw new AIError(await readError(response, 'Gemini API 请求失败'))
+
+  let full = ''
+  await consumeSSE(response, (payload) => {
+    try {
+      const json = JSON.parse(payload)
+      // 一个候选的文本可能被拆进多个 parts，只取 parts[0] 会**静默丢字**；
+      // 这里把该候选的所有 part 文本拼起来。
+      const parts = json?.candidates?.[0]?.content?.parts
+      const text = Array.isArray(parts)
+        ? parts
+            .map((part: { text?: unknown }) =>
+              typeof part?.text === 'string' ? part.text : ''
+            )
+            .join('')
+        : ''
+      if (text) {
+        full += text
+        onToken(text)
+      }
+    } catch {
+      /* ignore */
+    }
+  })
+
+  const result = full.trim()
+  if (!result) throw new AIError('Gemini 返回为空，请检查模型名称或 API Key。')
+  return result
+}
+
+/* ==========================================================================
+ * 对外接口
+ * ========================================================================== */
+
+export interface StreamCallbacks {
+  onToken: (token: string) => void
+  /**
+   * 外部取消信号。
+   *
+   * 放在回调对象里而不是再加一个位置参数，是为了保持 `streamResponse` 的调用形式不变
+   * （调用点很多，加尾参容易漏改、也不易读）。
+   */
+  signal?: AbortSignal
+}
+
+/**
+ * 流式调用 —— 对应原版 `AIService.streamResponse`。
+ * 返回完整文本；过程中通过 onToken 增量回调。
+ */
+export async function streamResponse(
+  config: APIConfig,
+  systemPrompt: string,
+  question: string,
+  maxTokens: number,
+  callbacks: StreamCallbacks,
+  image?: ImageInput
+): Promise<string> {
+  validateCredentials(config)
+  const options: StreamOptions = {
+    config,
+    systemPrompt,
+    question,
+    maxTokens,
+    image,
+    onToken: callbacks.onToken,
+    signal: callbacks.signal
+  }
+  let text: string
+  switch (config.provider) {
+    case 'claude':
+      text = await streamClaude(options)
+      break
+    case 'gemini':
+      text = await streamGemini(options)
+      break
+    case 'ollama':
+    case 'volcano':
+    case 'openai':
+    case 'deepseek':
+      text = await streamOpenAICompatible(options)
+      break
+    default: {
+      const exhaustive: never = config.provider
+      throw new AIError(`未知的服务商: ${String(exhaustive)}`)
+    }
+  }
+
+  /**
+   * 兜底：请求被取消时，底层**不一定**会以异常告终。
+   *
+   * 实测（Node 20 + undici）：响应头已经到达之后再 abort，body reader 会以
+   * 「流正常结束」的形式返回，于是这里会拿到一段**被截断的**文本。
+   * 若不拦下来，`ai:ask` 就会把这半截回答当成完整结果写进历史记录 ——
+   * 比「多个请求并发」本身更糟。所以只要信号已中止，一律按取消处理。
+   */
+  if (callbacks.signal?.aborted) throw describeAbortError(callbacks.signal)
+
+  return text
+}
+
+/** 非流式调用（模拟面试评分、公司调研等场景用） */
+export async function callAIModel(
+  config: APIConfig,
+  systemPrompt: string,
+  question: string,
+  maxTokens = 900,
+  image?: ImageInput
+): Promise<string> {
+  let text = ''
+  await streamResponse(config, systemPrompt, question, maxTokens, {
+    onToken: (token) => {
+      text += token
+    }
+  }, image)
+  return text
+}
+
+/** 连接测试 —— 对应原版 APIConfigView 的「测试连接」 */
+export async function testConnection(config: APIConfig): Promise<string> {
+  try {
+    await callAIModel(config, 'Reply with the single word OK.', 'Connection test', 64)
+    return '✅ 连接成功'
+  } catch (error) {
+    return error instanceof Error ? error.message : '连接失败'
+  }
+}
+
+export function providerSupportsVision(provider: AIProvider): boolean {
+  return PROVIDERS[provider].supportsVision
+}
+

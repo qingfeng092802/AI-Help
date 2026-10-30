@@ -1,0 +1,103 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 应用主窗口是普通桌面窗口，overlay / region 两个入口在各自 html 里覆盖成透明 */
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-app-bg text-app-text;
+    font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 应用内不需要文本被误选中，输入框和答案区例外（见下方 .selectable） */
+  body {
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  .selectable {
+    user-select: text;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-app-border;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-app-border bg-app-surface;
+  }
+
+  .label {
+    @apply mb-1.5 block text-[13px] font-medium text-app-text;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm
+      text-app-text outline-none transition
+      placeholder:text-app-muted focus:border-app-muted;
+  }
+
+  textarea.input {
+    @apply resize-y leading-relaxed;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-app-text px-3.5 py-2
+      text-sm font-medium text-white transition hover:opacity-90
+      disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-app-border
+      bg-app-surface px-3.5 py-2 text-sm font-medium text-app-text transition
+      hover:bg-app-bg disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200
+      bg-red-50 px-3.5 py-2 text-sm font-medium text-red-600 transition
+      hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .pill {
+    @apply inline-flex items-center gap-1 rounded-full border border-app-border
+      bg-app-surface px-2.5 py-0.5 text-xs text-app-muted;
+  }
+
+  .mono {
+    font-family: ui-monospace, 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  }
+
+  /* 悬浮窗可拖拽区：标题栏拖动窗口，按钮区必须排除 */
+  .drag {
+    -webkit-app-region: drag;
+  }
+
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+
+  .overlay-resize-grip {
+    @apply absolute bottom-0 right-0 flex h-4 w-4 cursor-nwse-resize items-center
+      justify-center text-app-muted;
+  }
+}

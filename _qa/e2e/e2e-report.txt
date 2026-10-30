@@ -1,0 +1,58 @@
+==================== 环境 ====================
+隔离根目录: C:\Users\15539\AppData\Local\Temp\ia-e2e-1793331457590
+userData: C:\Users\15539\AppData\Local\Temp\ia-e2e-1793331457590\userData
+documents: C:\Users\15539\AppData\Local\Temp\ia-e2e-1793331457590\documents
+electron: 33.4.11 / node 20.18.3 / chrome 130.0.6723.191
+平台: win32 x64
+
+窗口数: 2
+  - overlay.html  624x260  visible=false destroyed=false
+  - index.html  1181x800  visible=false destroyed=false
+
+==================== 1. 启动与窗口 ====================
+  PASS  主窗口已创建
+  PASS  提示板窗口已创建
+  PASS  提示板默认隐藏（启动后 hide）  -> isVisible=false
+
+==================== 2. 渲染进程安全边界 ====================
+  PASS  window.api 已注入主窗口  -> typeof=object
+  PASS  无 Node 逃逸（contextIsolation + nodeIntegration:false 生效）  -> ["undefined","undefined","undefined"]
+  PASS  window.api 已注入提示板  -> typeof=object
+
+==================== 3. 数据层：默认种子与持久化路径 ====================
+  PASS  首次运行预置 2 个知识库  -> 实际 2
+  PASS  会话列表初始为空  -> 实际 0
+
+==================== 4. 设置与凭证 ====================
+  PASS  settings:get 可用且含 apiKeyMasked  -> provider=deepseek
+  PASS  默认 dataDir 指向 Documents/InterviewAssistantData  -> C:\Users\15539\AppData\Local\Temp\ia-e2e-1793331457590\documents\InterviewAssistantData
+  PASS  明文中不含任何 API Key 字段
+
+==================== 5. data:changed 广播覆盖（核心回归点） ====================
+  PASS  [对照] session:create 广播 data:changed（主窗口）  -> 计数=1
+  PASS  [对照] session:create 广播 data:changed（提示板）  -> 计数=1
+  PASS  session:addTurn 广播 data:changed（主窗口）  -> 计数=1（0 即缺陷）
+  PASS  session:addTurn 广播 data:changed（提示板）  -> 计数=1（0 即缺陷）
+  PASS  [对照] session:update 广播 data:changed  -> 计数=1
+
+==================== 6. 会话数据完整性 ====================
+  PASS  addTurn 确实写入了数据（与广播缺失无关）  -> turns=1
+
+==================== 7. 提示板会话判定逻辑 ====================
+  PASS  会话已结束 -> 提示板不再认为有进行中的会话  -> overlay 判定=null
+
+==================== 8. 其他叫法（aliases）落库 ====================
+  PASS  updateEntry 广播 data:changed  -> 计数=1
+  PASS  别名去重后落库（重复项被合并）  -> ["怎么避免死锁","死锁怎么产生"]
+  PASS  别名真的写进了数据文件（重新 list 还能读到）  -> ["怎么避免死锁","死锁怎么产生"]
+  PASS  清空别名后是空数组（不是 undefined，避免脏数据残留）  -> []
+
+==================== 9. 公司调研：入参校验与搜索开关 ====================
+  PASS  公司调研：空入参给出可读错误  -> Error invoking remote method 'ai:researchCompany': Error: 请填写公司名称或官网地址
+  PASS  公司调研：搜索关闭时不静默失败，而是提示已关闭  -> Error invoking remote method 'ai:researchCompany': Error: 联网搜索已关闭：请在设置里选择搜索服务商
+
+==================== 10. 主进程未捕获异常 ====================
+  PASS  渲染进程无报错注入点（window.api 完整）
+
+==================== 汇总 ====================
+共 25 项，通过 25，失败 0

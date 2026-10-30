@@ -1,0 +1,30 @@
+# 依赖与构建产物
+node_modules/
+out/
+dist/
+*.tsbuildinfo
+
+# 打包/测试副产物
+dist-archive/
+_recover/dist-archive-*/
+.trash-*/
+*.log
+
+# 本机数据（绝不该进仓库：里面有真实密钥与面试记录）
+.env
+.env.*
+**/secrets.json
+**/settings.json
+**/interview-assistant.json
+**/diag.log
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# 测试临时产物
+_qa/_shot-*.png
+_qa/_cdp-probe.js

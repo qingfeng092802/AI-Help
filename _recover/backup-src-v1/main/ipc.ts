@@ -1,0 +1,2224 @@
+import { app, dialog, globalShortcut, ipcMain, shell } from 'electron'
+import fs from 'fs'
+import path from 'path'
+import {
+  applyAsrContextBudget,
+  applyHotwordBudget,
+  parseCorrections,
+  parseHotwords
+} from '../shared/hotwords'
+import {
+  buildExportFileName,
+  EXPORT_FORMATS,
+  type ExportFormat,
+  type ExportSessionResult
+} from '../shared/export'
+import { PROVIDERS } from '../shared/providers'
+import { isAllowedExternalUrl } from '../shared/url'
+import { isNoInfoResearchSummary } from '../shared/research'
+import {
+  ANSWER_REPEAT_THRESHOLD,
+  classifyUtterance,
+  DUPLICATE_THRESHOLD,
+  questionSimilarity
+} from '../shared/utterances'
+import {
+  CLARIFICATION_FALLBACK,
+  countAnswerChars,
+  decideClarificationAction,
+  findOverusedFillers,
+  isContinuationQuestion,
+  maxTokensFor,
+  QUESTION_BUDGETS,
+  resolveQuestionType,
+  tidyAnswerTail,
+  trimToCharBudget
+} from '../shared/promptTypes'
+import { budgetWithKbMatch, buildMatchQuery, findKbMatch } from '../shared/kbMatch'
+import {
+  averageAnsweredScore,
+  DEFAULT_MOCK_COUNT,
+  DEFAULT_MOCK_DIFFICULTY,
+  MOCK_QUESTION_COUNTS,
+  normalizeEvaluation,
+  normalizeQuestions,
+  normalizeSummary,
+  parseJsonLoose,
+  type MockDifficulty,
+  type MockSummary
+} from '../shared/mock'
+import type {
+  APIConfig,
+  AIProvider,
+  ASRProvider,
+  AppSettings,
+  AudioSource,
+  VolcanoASRConfig,
+  WhisperASRConfig
+} from '../shared/types'
+import { AIError, callAIModel, streamResponse, testConnection } from './ai'
+import { writeSessionExport } from './export'
+import { migrateDataDir } from './store/migrate'
+import { ScreenshotStore } from './store/shots'
+import {
+  buildCompanyResearchSystemPrompt,
+  buildMockFeedbackSystemPrompt,
+  buildMockQuestionSystemPrompt,
+  buildMockSummarySystemPrompt,
+  buildQuestionPrompt,
+  buildStructuredTechnicalSystemPrompt,
+  buildSystemPrompt,
+  DEFAULT_KB_LIMITS,
+  knowledgeBaseTextWithStats,
+  type KbTruncationInfo
+} from './ai/prompts'
+import { AsrManager, testAsrConnection } from './asr'
+import { captureFullScreen, captureRegion, downscaleForModel, splitDataUrl } from './capture'
+import { extractDocument, SUPPORTED_EXTENSIONS } from './knowledge/importer'
+import { fetchUrl } from './knowledge/web'
+import { formatSearchMaterial, searchWeb } from './search'
+import { Database } from './store/database'
+import { SecretStore } from './store/secrets'
+import { SettingsStore } from './store/settings'
+import {
+  broadcastToAll,
+  createMainWindow,
+  createRegionWindow,
+  getMainWindow,
+  getOverlayWindow,
+  hideOverlay,
+  isOverlayVisible,
+  rebuildOverlayWindow,
+  rememberOverlaySize,
+  resizeOverlay,
+  resizeOverlayTo,
+  setOverlayAlwaysOnTop,
+  isOverlayContentProtected,
+  isTrayReady,
+  isOverlayCollapsed,
+  isOverlayPinned,
+  setOverlayCollapsed,
+  setOverlayContentProtection,
+  setOverlayOpaque,
+  setOverlayRebuildHandler,
+  showOverlay,
+  submitRegionSelection,
+  toggleOverlay
+} from './windows'
+
+/* ============================== 服务单例 ============================== */
+
+let database: Database
+let settings: SettingsStore
+let shots: ScreenshotStore
+let secrets: SecretStore
+let asr: AsrManager
+
+export function initServices(): void {
+  settings = new SettingsStore()
+  // 把上次拖动手柄得到的提示板尺寸注入窗口模块（窗口创建时要用）
+  rememberOverlaySize(settings.get('overlayWidth'), settings.get('overlayHeight'))
+  secrets = new SecretStore()
+  database = new Database(settings.get('dataDir'))
+  shots = new ScreenshotStore(settings.get('dataDir'))
+
+  // 收尾上次异常退出/被强杀留下的「幽灵会话」：进程都没了，不可能还在面试中。
+  // 不收尾的话，「面试准备」页会一直显示「结束面试」而不显示「开始面试」，
+  // 而且点一次只关掉最新那条（更旧的还在），看起来就像「开始面试按钮消失了」。
+  setOverlayOpaque(settings.get('overlayOpaque'))
+  // 屏幕共享时隐藏提示板：这个开关只在被点击时生效过，重启/重建窗口后就丢了（见 windows.ts 注释）
+  setOverlayContentProtection(settings.get('hiddenFromScreenCapture'))
+  // 置顶状态同样必须在这里还原：窗口模块里的默认值是 true，
+  // 不注入的话「取消置顶」在重启后又变回置顶（用户会觉得设置没保存）
+  setOverlayAlwaysOnTop(settings.get('overlayPinned'))
+  // 语音源全局热键：启动即注册；被占用的条目记日志，不打断启动
+  registerOverlayToggleShortcut()
+
+  const asrKeyConflicts = applyAsrShortcuts(settings.get('asrShortcuts'))
+  if (asrKeyConflicts.length) {
+    console.warn('[hotkey] 以下语音热键未注册：' + asrKeyConflicts.join('、'))
+  }
+
+  const staleSessions = database.endStaleSessions()
+  if (staleSessions > 0) {
+    console.warn(`[db] 已自动结束 ${staleSessions} 个上次未正常收尾的会话`)
+  }
+
+  asr = new AsrManager({
+    onStatus: (event) => {
+      /**
+       * 识别报错以前只弹一个 toast，现场反馈「一直不出字」时翻不到任何记录。
+       * 写一行诊断，才能分清是连不上、服务端超时，还是根本没采到音频。
+       */
+      if (event.state === 'error') writeDiagLog(`[asr_error] ${event.message}`)
+      broadcastToAll('asr:status', event)
+    },
+    onUtterance: (text) => broadcastToAll('asr:utterance', { text, isFinal: true }),
+    onLevel: (level) => broadcastToAll('asr:level', level),
+    // 被内容门槛拦下的转写只回传诊断信息，不参与提问。
+    // 提示板据此显示「丢弃(语气词)：嗯」，用户能看见过滤确实生效了。
+    onDropped: (text, reason) => broadcastToAll('asr:dropped', { text, reason })
+  })
+
+  /**
+   * 提示板窗口被重建前（切兼容模式 / 收起成圆环）必须先停掉识别。
+   *
+   * 音频采集活在提示板页面里，窗口一销毁，MediaStream 就断了；而主进程的
+   * `asr.running` 还停在 true，表现为「界面看着在识别、其实永远没有音频」，
+   * 最后以服务端超时收场。停掉之后由提示板提示用户重新点语音源 ——
+   * 有了上面 `start()` 的健康检查，重新点是真的能连上的。
+   */
+  setOverlayRebuildHandler(() => {
+    asr?.stop()
+  })
+}
+
+/**
+ * 提示板尺寸落库防抖。
+ *
+ * 拖动右下角缩放手柄时，每个 `pointermove` 都会发一次 `overlay:resizeTo`
+ * （125Hz 鼠标 ≈ 每秒上百次）。原先每次都 `settings.patch` → 同步
+ * `writeFileSync` 全量重写 settings.json，再广播 `settings:changed` 让两个窗口
+ * 各回读一次设置 —— 缩放会明显卡顿，对 SSD 也是无谓磨损。
+ * 现在只在停手 400ms 后落库一次；退出前由 `flushDatabase()` 兜底。
+ */
+let overlaySizeSaveTimer: NodeJS.Timeout | null = null
+let pendingOverlaySize: { width: number; height: number } | null = null
+
+function scheduleOverlaySizePersist(width: number, height: number): void {
+  pendingOverlaySize = { width: Math.round(width), height: Math.round(height) }
+  if (overlaySizeSaveTimer) clearTimeout(overlaySizeSaveTimer)
+  overlaySizeSaveTimer = setTimeout(flushOverlaySizePersist, 400)
+}
+
+function flushOverlaySizePersist(): void {
+  if (overlaySizeSaveTimer) {
+    clearTimeout(overlaySizeSaveTimer)
+    overlaySizeSaveTimer = null
+  }
+  const size = pendingOverlaySize
+  pendingOverlaySize = null
+  if (!size) return
+  settings.patch({ overlayWidth: size.width, overlayHeight: size.height })
+  broadcastToAll('settings:changed')
+}
+
+export function flushDatabase(): void {
+  database?.flush()
+  flushOverlaySizePersist()
+}
+
+/**
+ * 启动阶段读取设置的只读入口。
+ *
+ * 主进程入口（index.ts）需要在注册全局热键之前拿到用户保存的截图快捷键，
+ * 但它不该自己 new 一个 SettingsStore —— 那会造出第二个实例，两边状态分叉。
+ */
+export function readSettings(): AppSettings | null {
+  return settings ? settings.all() : null
+}
+
+/* ============================== 配置组装 ============================== */
+
+/** 从设置 + 凭证里组装出**指定服务商**的 API 配置 */
+function apiConfigFor(provider: AIProvider): APIConfig {
+  const meta = PROVIDERS[provider]
+  return {
+    provider,
+    apiURL: settings.get('apiURLs')[provider] || meta.defaultURL,
+    apiKey: secrets.read(`api-key-${provider}`),
+    model: settings.get('apiModels')[provider] || meta.defaultModel
+  }
+}
+
+/** 当前生效的 API 配置 */
+function currentAPIConfig(): APIConfig {
+  return apiConfigFor(settings.get('apiProvider'))
+}
+
+/**
+ * 解析设置里的术语表，并按 token 预算截断。
+ *
+ * 截断在主进程做一次即可，两条 ASR 链路共用结果，避免各算一遍出现不一致。
+ */
+function currentHotwords(): string[] {
+  const words = parseHotwords(settings.get('hotwords'))
+  const budget = applyHotwordBudget(words)
+  if (budget.truncated) {
+    console.warn(
+      `[asr] 热词超预算：估算 ${budget.tokens} tokens，上限 ${budget.limit}，` +
+        `已保留前 ${budget.kept.length} 个，丢弃 ${budget.dropped} 个`
+    )
+  }
+  return budget.kept
+}
+
+/**
+ * 火山链路的上下文配置：热词 + 误听纠正（correct_words）。
+ *
+ * 两者共享 100 token 预算且**纠正词优先** —— 热词是发音层面的「提示」，
+ * 纠正词是识别结果上的「替换」，能修发音完全跑偏的词（如英文专名被听成中文）。
+ * Whisper 链路没有该机制，仍走 currentHotwords()。
+ */
+function currentAsrContext(): { hotwords: string[]; corrections: Array<{ from: string; to: string }> } {
+  const words = parseHotwords(settings.get('hotwords'))
+  const corrections = parseCorrections(settings.get('asrCorrections') ?? '')
+  const budget = applyAsrContextBudget(words, corrections)
+  if (budget.truncated) {
+    console.warn(
+      `[asr] ASR 上下文超预算（上限 ${budget.limit}）：纠正词保留 ${budget.corrections.length} 条` +
+        `（约 ${budget.correctionTokens} tokens），热词保留 ${budget.hotwords.length} 个` +
+        `（约 ${budget.hotwordTokens} tokens），超出部分已按优先级丢弃`
+    )
+  }
+  return { hotwords: budget.hotwords, corrections: budget.corrections }
+}
+
+function volcanoConfig(): VolcanoASRConfig {
+  const context = currentAsrContext()
+  return {
+    appId: secrets.read('asr-volcano-app-key'),
+    accessToken: secrets.read('asr-volcano-access-key'),
+    apiKey: secrets.read('asr-volcano-api-key'),
+    resourceId: settings.get('volcanoResourceId') || 'volc.seedasr.sauc.duration',
+    language: settings.get('asrLanguage') || 'zh-CN',
+    hotwords: context.hotwords,
+    corrections: context.corrections
+  }
+}
+
+function whisperConfig(): WhisperASRConfig {
+  return {
+    apiURL: settings.get('apiURLs')['whisper'] || 'https://api.openai.com/v1',
+    apiKey: secrets.read('asr-whisper-api-key'),
+    model: settings.get('apiModels')['whisper'] || 'whisper-1',
+    language: settings.get('asrLanguage') || 'zh-CN',
+    hotwords: currentHotwords()
+  }
+}
+
+/** 把会话的背景资料拼成 context 字符串 */
+function buildSessionContext(sessionId: string): string {
+  const session = database.listSessions().find((item) => item.id === sessionId)
+  if (!session) return ''
+  return [session.role && `目标岗位：${session.role}`, session.context].filter(Boolean).join('\n\n')
+}
+
+/**
+ * 取一段答案的开头，用来在追问时告诉模型「这部分已经讲过了」。
+ *
+ * 2026-10-25 真实会话里连着两次「还有吗？」，第二遍又把批处理脚本讲了一遍
+ * （两段答案相似度 0.572）。根因是追问提示词只说了「接着上一题（你都做过什么项目）」
+ * ——模型看到的锚点是那道**主问题**，完全不知道上一轮追问已经补过什么。
+ * 把上一段答案的第一句摘给它，代价约 40 字，效果比再加三条形容词好得多。
+ */
+function answerOpening(text: string, limit = 40): string {
+  const value = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!value) return ''
+  const stop = value.search(/[。！？!?]/)
+  const head = stop >= 0 ? value.slice(0, stop) : value
+  return head.length > limit ? `${head.slice(0, limit)}…` : head
+}
+
+/**
+ * 知识库上下文被裁剪时，通知界面如实告知用户。
+ *
+ * 之前这里是静默的：知识库全文无上限地拼进每次请求，请求被服务端拒绝时
+ * 用户只看到一句 HTTP 400，完全不知道原因是知识库太大。
+ */
+function notifyKbTruncated(info: KbTruncationInfo): void {
+  // 三类裁剪分别说清楚：条数超限 / 单条字数超限 / 总预算不足
+  const reasons: string[] = []
+  if (info.usedEntries < info.totalEntries) {
+    reasons.push(`条数超限（注入 ${info.usedEntries}/${info.totalEntries} 条）`)
+  }
+  if (info.cutChars > 0) {
+    reasons.push(`单条字数超限（每条最多 ${info.contentLimit} 字，共裁掉 ${info.cutChars} 字）`)
+  }
+  if (info.shrunkByBudget) {
+    reasons.push(`总预算不足（注入 ${info.injectedChars}/${info.budget} 字符）`)
+  }
+  console.warn(`[ai] 知识库上下文已裁剪：${reasons.join('；') || '原因未知'}`)
+  broadcastToAll('ai:kbTruncated', info)
+}
+
+/**
+ * 当前进行中的问答生成。
+ *
+ * 语音识别可能在上一个回答还没生成完时又送来下一句（用户连续提问）。
+ * 之前两个 `ai:ask` 会并发跑：界面只认最新的 requestId，上一个的 token 被丢弃，
+ * 但它**仍在消耗 token 配额**，而且仍然会写进历史记录。所以发起新生成前，
+ * 先把上一个中止掉，保证任意时刻只有一条在跑。
+ */
+let activeAskController: AbortController | null = null
+
+/** 开始一次新的生成，并中止上一次未完成的生成；返回本次的取消信号 */
+function beginAskRequest(): AbortSignal {
+  activeAskController?.abort()
+  const controller = new AbortController()
+  activeAskController = controller
+  return controller.signal
+}
+
+/** 生成结束（成功 / 失败 / 被取消）：只有仍是当前那一次时才清空 */
+function endAskRequest(signal: AbortSignal): void {
+  if (activeAskController?.signal === signal) activeAskController = null
+}
+
+/**
+ * 写一条诊断日志。
+ *
+ * 落盘规则与 `diag:log` 通道完全一致（`userData/diag.log`，超过 300KB 截断），
+ * 主进程内部的打点也走这里，避免出现两套格式。写失败不影响主流程。
+ */
+function writeDiagLog(message: string): void {
+  try {
+    const file = path.join(app.getPath('userData'), 'diag.log')
+    const line = `[${new Date().toISOString()}] ${String(message).slice(0, 500)}\n`
+    fs.appendFileSync(file, line, 'utf-8')
+    const st = fs.statSync(file)
+    if (st.size > 300 * 1024) {
+      fs.writeFileSync(file, line, 'utf-8')
+    }
+  } catch {
+    /* 诊断日志写失败不影响功能 */
+  }
+}
+
+/*
+ * 澄清兜底的判定与决策已抽到 `shared/promptTypes.ts`：
+ *   isClarificationReply() / decideClarificationAction() / CLARIFICATION_FALLBACK
+ *
+ * 放在 shared 的原因：它需要被单测直接覆盖（「重试不超过 1 次」这条规则
+ * 只能靠纯函数测，跑不了 Electron）。这里不再保留第二份正则，避免两套规则分叉。
+ */
+
+/* ============================== 语音源全局热键 ============================== */
+
+/** 当前已注册的语音源热键，换绑前要先解绑 */
+let registeredAsrKeys: string[] = []
+
+/**
+ * 隐藏提示板时统一收掉识别（BUG-28）。
+ *
+ * 提示板是唯一能控制识别的 UI：侧边栏把它藏起来之后，用户没有任何入口能停，
+ * 麦克风就会一直开着。所以 ✕ 按钮 / 侧边栏隐藏 / 结束面试 三条路都走这里，
+ * 保证「提示板不可见 ⇒ 识别已停」。asr.stop() 幂等，重复调用无害。
+ */
+function stopRecognitionAndNotify(): void {
+  asr.stop()
+  broadcastToAll('overlay:hidden')
+}
+
+/**
+ * 展开/收起提示板的热键：Ctrl+Enter。
+ *
+ * 为什么必须是全局热键：提示板是 `focusable: false` 的窗口，收不到键盘事件。
+ * 提示板被隐藏时按下它，会先把窗口显示出来，再走收起逻辑。
+ */
+const OVERLAY_TOGGLE_SHORTCUT = 'Control+Enter'
+
+function toggleOverlayCollapsedFromAnywhere(): boolean {
+  const window = getOverlayWindow()
+  if (!window) return false
+  // 隐藏状态下先显示出来，否则按了热键"什么都没发生"
+  if (!window.isVisible()) showOverlay()
+  const collapsed = setOverlayCollapsed(!isOverlayCollapsed())
+  broadcastToAll('overlay:collapsed-changed', collapsed)
+  return collapsed
+}
+
+function registerOverlayToggleShortcut(): void {
+  try {
+    const ok = globalShortcut.register(OVERLAY_TOGGLE_SHORTCUT, () => {
+      toggleOverlayCollapsedFromAnywhere()
+    })
+    if (!ok) {
+      console.warn(`[hotkey] ${OVERLAY_TOGGLE_SHORTCUT} 被其他程序占用，展开/收起热键不可用`)
+    }
+  } catch (error) {
+    console.warn('[hotkey] 注册展开/收起热键失败:', error)
+  }
+}
+
+/** 语音源切换的具体动作：让提示板切到指定音频源（全局热键与诊断接口共用） */
+function triggerAsrSource(source: AudioSource): void {
+  getOverlayWindow()?.webContents.send('overlay:setSource', { source })
+}
+
+/**
+ * 注册/换绑语音源全局热键，返回**未生效**的条目（被其他程序占用或格式非法）。
+ *
+ * 为什么必须是全局热键：提示板是 `focusable: false` 的窗口，永远收不到键盘输入，
+ * 应用内快捷键对它毫无意义。全局热键让用户在会议软件/浏览器里直接按，不用切窗口。
+ */
+function applyAsrShortcuts(shortcuts: AppSettings['asrShortcuts']): string[] {
+  for (const acc of registeredAsrKeys) {
+    try {
+      globalShortcut.unregister(acc)
+    } catch {
+      /* ignore */
+    }
+  }
+  registeredAsrKeys = []
+
+  const entries: Array<[string, AudioSource, string]> = [
+    [shortcuts.microphone, 'microphone', '麦克风'],
+    [shortcuts.system, 'system', '系统音频'],
+    [shortcuts.mute, 'mute', '静音']
+  ]
+
+  const conflicts: string[] = []
+  for (const [accelerator, source, label] of entries) {
+    if (!accelerator) continue // 留空 = 不注册
+    try {
+      const ok = globalShortcut.register(accelerator, () => triggerAsrSource(source))
+      if (ok) {
+        registeredAsrKeys.push(accelerator)
+      } else {
+        conflicts.push(`${label}（${accelerator}，被其他程序占用）`)
+      }
+    } catch {
+      conflicts.push(`${label}（${accelerator}，格式无效）`)
+    }
+  }
+  return conflicts
+}
+
+/* ============================== 写库必须广播 ============================== */
+
+/**
+ * 「写库必须广播」的机制化保证。
+ *
+ * 为什么必须机制化：提示板窗口在应用启动时就已创建，之后只做 hide/show，
+ * React 组件**不会重新挂载**，它只在挂载时和收到 `data:changed` 时刷新会话状态。
+ * 所以任何一个改数据的 handler 漏掉广播，就会表现为「提示板一直认为没有会话、
+ * 截图按钮永久失效」这类极难排查的问题 —— 历史上真的踩过，而且后来又在
+ * 5 个 handler 上重演了一次。
+ *
+ * 靠人肉逐个记着写 `broadcastToAll(...)` 被证明不可靠，所以把「广播」与
+ * 「写库」绑成一个高阶函数：**新增或修改写数据的 handler 一律走这里**，
+ * 从机制上杜绝漏写。
+ *
+ * @param channels 需要广播的通道
+ * @param fn       真正的写库逻辑（同步）
+ */
+function mutating<T extends unknown[], R>(
+  channels: readonly string[],
+  fn: (...args: T) => R
+): (...args: T) => R {
+  return (...args: T): R => {
+    const result = fn(...args)
+    for (const channel of channels) broadcastToAll(channel)
+    return result
+  }
+}
+
+/**
+ * 异步版包装器（写库逻辑里有 `await` 时用）。
+ *
+ * @param shouldBroadcast 依据返回值判断「这次是否真的改了数据」，
+ *                        避免只读分支 / 失败分支也触发一次无意义的全量回读。
+ */
+function mutatingAsync<T extends unknown[], R>(
+  channels: readonly string[],
+  fn: (...args: T) => Promise<R>,
+  shouldBroadcast: (result: R) => boolean = () => true
+): (...args: T) => Promise<R> {
+  return async (...args: T): Promise<R> => {
+    const result = await fn(...args)
+    if (shouldBroadcast(result)) {
+      for (const channel of channels) broadcastToAll(channel)
+    }
+    return result
+  }
+}
+
+/** 常用通道组合 */
+const DATA_CHANGED = ['data:changed'] as const
+const SETTINGS_CHANGED = ['settings:changed'] as const
+/** 既换了数据又改了设置（如切换数据目录、清空全部数据） */
+const DATA_AND_SETTINGS = ['data:changed', 'settings:changed'] as const
+
+/* ============================== IPC 注册 ============================== */
+
+export function registerIpcHandlers(): void {
+  registerSettingsHandlers()
+  registerAiHandlers()
+  registerKnowledgeHandlers()
+  registerSessionHandlers()
+  registerMockHandlers()
+  registerAsrHandlers()
+  registerCaptureHandlers()
+  registerWindowHandlers()
+  registerAppHandlers()
+}
+
+/* ------------------------------ 设置 ------------------------------ */
+
+function registerSettingsHandlers(): void {
+  ipcMain.handle(
+    'settings:get',
+    (): AppSettings & { apiKeyMasked: Record<string, string>; searchKeyMasked: string } => {
+      const all = settings.all()
+      const apiKeyMasked: Record<string, string> = {}
+      for (const provider of Object.keys(PROVIDERS)) {
+        apiKeyMasked[provider] = secrets.masked(`api-key-${provider}`)
+      }
+      /**
+       * 搜索 Key 单独报一份掩码。为空时界面要能显示「未单独配置，将复用 DeepSeek 的 Key」——
+       * 这个「复用」关系只在主进程里成立，渲染进程看不到 secrets，必须由这里说明。
+       */
+      const searchKeyMasked = secrets.masked(`search-api-key-${all.searchProvider}`)
+      return { ...all, apiKeyMasked, searchKeyMasked }
+    }
+  )
+
+  ipcMain.handle(
+    'settings:patch',
+    mutating(SETTINGS_CHANGED, (_event, patch: Partial<AppSettings>) => {
+      // 渲染进程监听 settings:changed（App.tsx），不广播的话提示板字号/透明度、
+      // 以及切换服务商后的界面都不会跟着更新
+      return settings.patch(patch)
+    })
+  )
+
+  ipcMain.handle(
+    'settings:setApiKey',
+    mutating(SETTINGS_CHANGED, (_event, provider: string, key: string) => {
+      secrets.write(`api-key-${provider}`, key)
+      return secrets.masked(`api-key-${provider}`)
+    })
+  )
+
+  ipcMain.handle(
+    'settings:setAsrCredential',
+    mutating(SETTINGS_CHANGED, (_event, name: string, value: string) => {
+      secrets.write(name, value)
+      return secrets.masked(name)
+    })
+  )
+
+  ipcMain.handle('settings:getAsrCredentialMasked', (_event, name: string) => secrets.masked(name))
+
+  // 切换数据目录：既换掉了 database 实例（数据变了），又改了 dataDir 设置，
+  // 因此两个通道都要广播。
+  ipcMain.handle(
+    'settings:chooseDataDir',
+    mutatingAsync(
+      DATA_AND_SETTINGS,
+      async () => {
+        const window = getMainWindow()
+        const result = await dialog.showOpenDialog(window ?? undefined!, {
+          title: '选择数据存储位置',
+          properties: ['openDirectory', 'createDirectory']
+        })
+        if (result.canceled || result.filePaths.length === 0) return null
+
+        const parent = result.filePaths[0]
+        const target = path.join(parent, 'InterviewAssistantData')
+        const previous = settings.get('dataDir')
+
+        try {
+          // 先把当前数据落盘，再整份复制到新目录
+          database.flush()
+          fs.mkdirSync(target, { recursive: true })
+
+          // 迁移数据文件 + 外置截图目录（只迁 JSON 会让历史截图全部失效）
+          migrateDataDir(previous, target)
+
+          settings.patch({ dataDir: target })
+          database = new Database(target)
+          // 截图目录跟着数据目录走，必须一起换，否则换目录后历史截图全部丢失
+          shots = new ScreenshotStore(target)
+          return target
+        } catch (error) {
+          throw new Error(
+            error instanceof Error ? `切换数据目录失败：${error.message}` : '切换数据目录失败'
+          )
+        }
+      },
+      // 用户取消时并没有动任何数据，不必惊动其它窗口
+      (target) => target !== null
+    )
+  )
+
+  // 清空数据后知识库被重新播种，因此数据与设置都要通知
+  ipcMain.handle(
+    'settings:clearAllData',
+    mutating(DATA_AND_SETTINGS, () => {
+      database.clearAll()
+      database.removeAllShots()
+      return true
+    })
+  )
+}
+
+/* ------------------------------ AI ------------------------------ */
+
+function registerAiHandlers(): void {
+  ipcMain.handle('ai:testConnection', async (_event, providerOverride?: string) => {
+    /**
+     * 指定了服务商就必须连它的地址、模型、密钥一起换。
+     *
+     * 原来只改了 `provider` 字段，`apiURL / apiKey / model` 仍是当前服务商的 ——
+     * 于是「测试其他服务商」永远用错密钥去打错的地址，必然失败，
+     * 而且失败原因看起来像「Key 无效」，很容易把用户带偏。
+     */
+    const config = providerOverride
+      ? apiConfigFor(providerOverride as AIProvider)
+      : currentAPIConfig()
+    return testConnection(config)
+  })
+
+  /** 底层流式调用：调用方自己提供 systemPrompt */
+  ipcMain.handle(
+    'ai:stream',
+    async (
+      _event,
+      payload: {
+        requestId: string
+        systemPrompt: string
+        question: string
+        maxTokens?: number
+        imageDataUrl?: string
+      }
+    ) => {
+      const { requestId, systemPrompt, question, maxTokens = 900, imageDataUrl } = payload
+      try {
+        const image = imageDataUrl ? splitDataUrl(imageDataUrl) : undefined
+        const text = await streamResponse(
+          currentAPIConfig(),
+          systemPrompt,
+          question,
+          maxTokens,
+          { onToken: (token) => broadcastToAll('ai:token', { requestId, token }) },
+          image
+        )
+        broadcastToAll('ai:done', { requestId, text })
+        return { ok: true, text }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'AI 调用失败'
+        broadcastToAll('ai:done', { requestId, text: '', error: message })
+        return { ok: false, error: message }
+      }
+    }
+  )
+
+  /**
+   * 高层编排：识别到的问题 → 组装提示词 → 流式回答 → 写入历史。
+   * 对应原版 `ReceiverCoordinator` 里处理语音问题的那条链路。
+   */
+  ipcMain.handle(
+    'ai:ask',
+    mutatingAsync(
+      DATA_CHANGED,
+      async (
+        _event,
+        payload: { requestId: string; sessionId: string; question: string; saveTurn?: boolean }
+      ) => {
+        const { requestId, sessionId, question, saveTurn = true } = payload
+
+        /**
+         * 计时起点。用户反馈「要两秒多才出字」，而这条链路上有四段可能慢：
+         * 建提示词（读库、拼上下文）、建连、首字、逐字。不打点就只能猜。
+         * 结果写一行 `[timing]`，见下面 answer 日志旁边。
+         */
+        const askStartedAt = Date.now()
+
+        /**
+         * 兜底：ASR 出口（AsrManager.emitUtterance）已经过滤过语气词，
+         * 这里再判一次，防的是将来新增调用点绕过那个出口。
+         * 返回 skipped 而不是报错 —— 过滤是正常行为，不该弹错误提示。
+         */
+        const verdict = classifyUtterance(question)
+        if (verdict.action === 'drop') {
+          return { ok: true, skipped: true, reason: verdict.reason }
+        }
+
+        const session = database.listSessions().find((item) => item.id === sessionId)
+        const recentTurns = [...(session?.turns ?? [])].sort((a, b) => a.createdAt - b.createdAt)
+
+        /**
+         * 近乎逐字重复的提问（本场 Q5 与 Q8 的自我介绍答案逐字相同）。
+         * 不做「直接跳过」—— 面试官重复问往往是因为没听清，跳过会让候选人彻底沉默；
+         * 改成只答增量，并允许在开头纠正对方听错的地方。
+         */
+        const repeated = recentTurns
+          .slice(-3)
+          .reverse()
+          .find((turn) => questionSimilarity(question, turn.question) >= DUPLICATE_THRESHOLD)
+
+        /**
+         * 上一题的问题文本。三处要用，先算出来：
+         *   1. 题型继承——「还有吗」「继续」这类纯追问本身不含话题；
+         *   2. 知识库匹配的追问补全（见下面的 `buildMatchQuery`）；
+         *   3. 追问提示词里那句「接着上一题」。
+         */
+        const previousQuestion = recentTurns.at(-1)?.question ?? ''
+        /**
+         * 追问的追问：「还有吗」→「好的，继续」。
+         *
+         * 只取最近一条会丢话题——上一题本身也是追问，它的题型判出来是 confirm，
+         * 继承下去就退化成 general（140 字）。所以往回找到最近一个**有话题**的问题。
+         */
+        const anchorQuestion =
+          [...recentTurns].reverse().find((turn) => !isContinuationQuestion(turn.question))
+            ?.question ?? previousQuestion
+
+        /**
+         * 题型判定。只决定「怎么答」和「给多少 token」，不决定「要不要答」——
+         * 后者已经由上面的 classifyUtterance 决定，两者不要混。
+         *
+         * screenshot 目前走 buildStructuredTechnicalSystemPrompt（见 ai:askScreenshot），
+         * 不经过这里，所以 hasScreenshot 恒为 false；保留该入参是为了将来接入时不改签名。
+         *
+         * ── 重复提问对 intro / project 不降级（2026-10-20）──────────────────
+         *
+         * 真实会话里连问三次「做一下自我介绍」，第三次被判成 duplicate，
+         * 答案是「补充一点，Trinity 里我用了 LangGraph……」——一百字、两句，
+         * 完全没法当开场白念。duplicate 的「只答增量」对追问是对的，对
+         * **整段交付型**的题（自我介绍、项目讲述）是错的：面试官重复问，
+         * 要的就是再听一遍完整的。
+         *
+         * ── 纯追问继承上一题（2026-10-20）────────────────────────────────
+         *
+         * 同一场会话第 5 题「还有吗？」命中了 `CONFIRM_PARTS`，套 20 字预算，
+         * 回答是「还有一点。」三个字。这类句子自己没有话题，题型必须往上继承。
+         */
+        const {
+          type: questionType,
+          repeatAsIncrement,
+          continuation
+        } = resolveQuestionType({
+          text: question,
+          isRepeat: Boolean(repeated),
+          hasScreenshot: false,
+          previousText: anchorQuestion
+        })
+
+        /**
+         * 知识库命中检测。
+         *
+         * 用户反馈「AI 答的和资料库里存的不一样」，实测（kb-fidelity-main.js）
+         * 确认了两层原因：没勾选知识库时资料库压根没进 prompt；勾选了也会被
+         * 题型字数上限压成摘要。这里负责第二层：命中后放宽预算并要求按条目要点答。
+         *
+         * 只查标题和「正文原样包含问题」，不做语义匹配——宁可漏判，不可误判。
+         */
+        const activeKBIds = session?.activeKBIds ?? []
+        /**
+         * 追问补全：把上一题的问题拼进来**只用于匹配**。
+         *
+         * 「那它有什么缺点」「这个有什么好处」这种问法离开上一题就是无意义的字符串，
+         * 实测（`_qa/kb-match-10rounds.ts` G5）靠这一步能把追问的命中从 2/6 提到 6/6。
+         *
+         * 注意 `matchQuery` 绝不能进 prompt——`userPrompt` 用的仍是原始 `question`。
+         */
+        const matchQuery = buildMatchQuery(
+          question,
+          continuation ? anchorQuestion : previousQuestion
+        )
+        const kbMatch = findKbMatch(matchQuery, database.listKnowledgeBases(), activeKBIds)
+        if (kbMatch) {
+          writeDiagLog(
+            `[kb_match] ${kbMatch.via} kb=${kbMatch.kbName} entry=${kbMatch.entryTitle}` +
+              ` chars=${kbMatch.entryChars}${matchQuery === question ? '' : ' ctx=yes'}`
+          )
+        }
+
+        const extraRules: string[] = []
+        if (verdict.kind === 'social') {
+          extraRules.push('这是寒暄或收尾，用一句不超过 20 字的话回应，不要展开。')
+        }
+        /**
+         * 纯追问：题型已经继承上一题，这里补的是「怎么接」。
+         * 不写清楚的话，模型会当成一个新问题重新开头，或者干脆只应一句「还有一点」。
+         */
+        if (continuation) {
+          /**
+           * 上一轮实际答了什么，比「上一题问了什么」更重要。
+           *
+           * 「还有吗」→「还有吗」这种连续追问，锚点（anchorQuestion）两轮都指向
+           * 那道主问题，提示词看起来一模一样，模型就把同一个补充又说了一遍。
+           * 所以这里把上一段答案的第一句摘出来，明说「这部分不要再讲」。
+           */
+          const lastTurn = recentTurns.at(-1)
+          const alreadySaid = answerOpening(lastTurn?.answer ?? '')
+          const previousWasContinuation = lastTurn
+            ? isContinuationQuestion(lastTurn.question)
+            : false
+          extraRules.push(
+            `对方说的是「${question}」，这是接着「${anchorQuestion}」往下问，不是新题。` +
+              (alreadySaid ? `上一题你已经讲过：${alreadySaid}。这部分不要再讲一遍。` : '') +
+              (previousWasContinuation
+                ? '而且这已经是同一话题的第二轮追问——上一轮补过的内容全部作废，' +
+                  '必须换一个项目或换一个完全不同的角度，不许复用上一题的例子的开场和句式。'
+                : '') +
+              '直接补充新的：项目题补下一个项目，或者补上一题的难点、失败尝试、量化结果；' +
+              '技术题补下一个点（边界条件、失败场景、参数取舍）。' +
+              '不要重新自我介绍，也不要用「还有一点」「还有一些」这种空话开头，第一句就要给实质内容。'
+          )
+        }
+        if (repeatAsIncrement) {
+          extraRules.push(
+            `你上一轮已经回答过「${repeated!.question}」，这次不要重复。` +
+              '只补一句增量（80 字以内，要带一个具体细节）；如果对方复述的数字或事实与你说的不一致，第一句先纠正。'
+          )
+        } else if (repeated) {
+          /**
+           * 整段交付型的题（自我介绍 / 项目讲述）被重复问：当成「再讲一遍」，
+           * 不是「补一句」。只要求换切入顺序，避免逐字复读显得像机器人。
+           */
+          extraRules.push(
+            `对方又让你讲一次「${repeated.question}」。这次要**完整重讲一遍**，` +
+              '不是补充：换一个切入顺序（比如先讲结论再讲项目），但覆盖的信息量要和标准答案相当，' +
+              '不要只说「补充一点」。'
+          )
+        }
+
+        const userPrompt =
+          buildQuestionPrompt(question, settings.get('asrLanguage')) +
+          (extraRules.length ? `\n\n${extraRules.join('\n')}` : '')
+        /**
+         * token 预算与提示词里的字数上限同向，映射表在 shared/promptTypes.ts。
+         * 寒暄再压一道 120 的上限：social 里可能夹着收尾话，题型却判成 general。
+         *
+         * 命中知识库时按放宽后的字数反推 token：不跟着放，答案会在 token 层
+         * 先被截断，提示词里的新预算等于白写。
+         */
+        const charBudget = kbMatch
+          ? budgetWithKbMatch(QUESTION_BUDGETS[questionType].maxChars, kbMatch.entryChars)
+          : QUESTION_BUDGETS[questionType].maxChars
+        const baseTokens = maxTokensFor(questionType)
+        const maxTokens =
+          verdict.kind === 'social'
+            ? Math.min(120, baseTokens)
+            : kbMatch
+              ? Math.max(baseTokens, Math.ceil(charBudget * 2.5))
+              : baseTokens
+
+        const systemPrompt = buildSystemPrompt({
+          context: buildSessionContext(sessionId),
+          knowledgeBases: database.listKnowledgeBases(),
+          activeIDs: activeKBIds,
+          recentTurns,
+          // 显式限制知识库注入量：缺省值也在 buildSystemPrompt 内兜底，
+          // 这里写明是为了让「上限是多少」在调用点一眼可见。
+          kbLimits: DEFAULT_KB_LIMITS,
+          onKbTruncated: notifyKbTruncated,
+          questionType,
+          kbFocus: kbMatch
+            ? { entryTitle: kbMatch.entryTitle, entryChars: kbMatch.entryChars }
+            : undefined
+        })
+
+        const config = currentAPIConfig()
+        const signal = beginAskRequest()
+        /** 提示词拼好的时刻，用来把「建提示词」和「等模型」分开 */
+        const promptReadyAt = Date.now()
+        /** 首字时刻：`onToken` 第一次被调用时记下，用来算「多久看到第一个字」 */
+        let firstTokenAt = 0
+        try {
+          let answer = await streamResponse(config, systemPrompt, userPrompt, maxTokens, {
+            onToken: (token) => {
+              if (!firstTokenAt) firstTokenAt = Date.now()
+              broadcastToAll('ai:token', { requestId, token })
+            },
+            signal
+          })
+
+          /**
+           * 输出侧兜底：提示词允许「带猜测的确认」，但模型仍可能整句反问。
+           *
+           * 两段式，重试硬上限 1 次：
+           *   1. 首次命中 → 重生成一次（不流式推 token，避免和第一遍叠在一起）
+           *   2. 重试仍命中 → 不再请求第三次，整体替换为兜底话术
+           *   3. 重试为空 / 失败 → 保留第一遍，至少不是空的
+           */
+          if (decideClarificationAction(answer, false) === 'retry') {
+            try {
+              const retry = await streamResponse(
+                config,
+                systemPrompt,
+                `${userPrompt}\n\n（不要反问。直接按最近一轮的话题作答；如果指代不清，先用一句话说明你理解的是哪个话题，然后回答。）`,
+                // 重试必须用与首次相同的预算：项目介绍要 2500 tokens，
+                // 这里再卡一个固定上限，重试出来的答案必然被砍在半句上。
+                maxTokens,
+                { onToken: () => {}, signal }
+              )
+              const trimmed = retry.trim()
+              if (!trimmed) {
+                // 重试拿到空结果：保留第一遍，不把空字符串写进历史
+              } else if (decideClarificationAction(trimmed, true) === 'accept') {
+                answer = trimmed
+                broadcastToAll('ai:replace', { requestId, text: answer })
+              } else {
+                // 第二次仍在反问：降级为兜底话术，不再消耗第三次请求
+                answer = CLARIFICATION_FALLBACK
+                broadcastToAll('ai:replace', { requestId, text: answer })
+                writeDiagLog(
+                  `[clarification_fallback] type=${questionType} question=${question.slice(0, 60)}`
+                )
+              }
+            } catch (retryError) {
+              // 被新提问中止时必须继续往外抛，不能把上一轮的答案写进历史
+              if (signal.aborted) throw retryError
+              // 其它失败保留第一遍结果，不影响主流程
+            }
+          }
+
+          /**
+           * 追问重复兜底：提示词说了「别重复」，但模型仍可能把上一轮补过的内容
+           * 换个说法再讲一遍（真实会话里连着两次「还有吗」，相似度 0.572）。
+           *
+           * 只对**追问**生效，且重试硬上限 1 次：
+           *  - 正常重复提问（面试官复述同一题）本来就要内容相近，不能拦；
+           *  - 重试后取「更像上一题的那份」之外的那份，等于保证不劣化；
+           *  - 被新提问中止时照旧往外抛，不把上一轮的答案写进历史。
+           */
+          if (continuation) {
+            const previousAnswer = recentTurns.at(-1)?.answer ?? ''
+            const similarity = previousAnswer
+              ? questionSimilarity(answer, previousAnswer)
+              : 0
+            if (similarity >= ANSWER_REPEAT_THRESHOLD) {
+              try {
+                const retry = await streamResponse(
+                  config,
+                  systemPrompt,
+                  `${userPrompt}\n\n（你刚才那段和上一题几乎重复了。换一个完全不同的项目或角度重答，` +
+                    '不许再用上一题讲过的例子、数字和句式。）',
+                  maxTokens,
+                  { onToken: () => {}, signal }
+                )
+                const candidate = retry.trim()
+                if (candidate) {
+                  const next = questionSimilarity(candidate, previousAnswer)
+                  writeDiagLog(
+                    `[continuation_retry] type=${questionType} ` +
+                      `sim=${similarity.toFixed(2)}->${next.toFixed(2)}`
+                  )
+                  if (next < similarity) {
+                    answer = candidate
+                    broadcastToAll('ai:replace', { requestId, text: answer })
+                  }
+                }
+              } catch (retryError) {
+                if (signal.aborted) throw retryError
+                // 其它失败保留第一遍，至少不是空的
+              }
+            }
+          }
+
+          /**
+           * 追问重复兜底：提示词说了「别重复」，但模型仍可能把上一轮补过的内容
+           * 换个说法再讲一遍（真实会话里连着两次「还有吗」，相似度 0.572）。
+           *
+           * 只对**追问**生效，且重试硬上限 1 次：
+           *  - 正常重复提问（面试官复述同一题）本来就要内容相近，不能拦；
+           *  - 重试后取「更像上一题的那份」之外的那份，等于保证不劣化；
+           *  - 被新提问中止时照旧往外抛，不把上一轮的答案写进历史。
+           */
+          if (continuation) {
+            const previousAnswer = recentTurns.at(-1)?.answer ?? ''
+            const similarity = previousAnswer
+              ? questionSimilarity(answer, previousAnswer)
+              : 0
+            if (similarity >= ANSWER_REPEAT_THRESHOLD) {
+              try {
+                const retry = await streamResponse(
+                  config,
+                  systemPrompt,
+                  `${userPrompt}\n\n（你刚才那段和上一题几乎重复了。换一个完全不同的项目或角度重答，` +
+                    '不许再用上一题讲过的例子、数字和句式。）',
+                  maxTokens,
+                  { onToken: () => {}, signal }
+                )
+                const candidate = retry.trim()
+                if (candidate) {
+                  const next = questionSimilarity(candidate, previousAnswer)
+                  writeDiagLog(
+                    `[continuation_retry] type=${questionType} ` +
+                      `sim=${similarity.toFixed(2)}->${next.toFixed(2)}`
+                  )
+                  if (next < similarity) {
+                    answer = candidate
+                    broadcastToAll('ai:replace', { requestId, text: answer })
+                  }
+                }
+              } catch (retryError) {
+                if (signal.aborted) throw retryError
+                // 其它失败保留第一遍，至少不是空的
+              }
+            }
+          }
+
+          /**
+           * 被下一次提问中止：不落库、不报错。
+           *
+           * 用户已经问了新问题，这条半截答案对他没价值；落库反而会在历史里
+           * 留下一条断句（真实会话导出里就有一条停在「用 SOS2」的自我介绍）。
+           * 也不弹 toast —— 中止是用户自己触发的，不是故障。
+           */
+          if (signal.aborted) {
+            writeDiagLog(
+              `[answer_aborted] type=${questionType} chars=${countAnswerChars(answer)}`
+            )
+            broadcastToAll('ai:done', { requestId, text: '', aborted: true })
+            return { ok: false, aborted: true }
+          }
+
+          /**
+           * 半句兜底：流被上游掐断时 `consumeSSE` 读到 `done` 就正常结束，
+           * 拿到的是一段残文，不报错、也不超预算，`trimToCharBudget` 管不到。
+           * 这里把它切回最后一个停顿点，宁可少一句，不留半句。
+           */
+          const tidied = tidyAnswerTail(answer)
+          if (tidied.trimmed) {
+            writeDiagLog(
+              `[length_tail] type=${questionType} ` +
+                `${countAnswerChars(answer)}->${countAnswerChars(tidied.text)}`
+            )
+            answer = tidied.text
+            broadcastToAll('ai:replace', { requestId, text: answer })
+          }
+
+          /**
+           * 字数硬兜底。
+           *
+           * 提示词里的字数上限在真实测试里全部被突破（60 字上限写出 114 字），
+           * `max_tokens` 也兜不住（中文 tokenizer 比估计省）。所以落库前按句砍一次：
+           * 保留完整句，宁可少说一句，也不留半句。
+           *
+           * `charBudget` 在上面的题型判定处已经算好（命中知识库时会被放宽），
+           * 这里直接用，不要重新取 `QUESTION_BUDGETS`——那会把放宽结果覆盖掉。
+           */
+          let wasTrimmed = false
+          if (charBudget > 0) {
+            const limited = trimToCharBudget(answer, charBudget)
+            if (limited.trimmed) {
+              writeDiagLog(
+                `[length_trim] type=${questionType} ${countAnswerChars(answer)}->${countAnswerChars(limited.text)}`
+              )
+              answer = limited.text
+              wasTrimmed = true
+            }
+          }
+
+          /**
+           * 每条回答留一行体检记录。
+           *
+           * 真实测试时，报告里的字数和预算判定用的是两套尺子（`text.length` vs
+           * 去空白计字），看日志会以为「125 字却没被截断」。这行把题型、实际字数、
+           * 预算、是否截断写在一起，用户反馈「回答被砍了」时也能直接看出原因。
+           */
+          writeDiagLog(
+            `[answer] type=${questionType} chars=${countAnswerChars(answer)}` +
+              ` max=${charBudget || 'none'} trimmed=${wasTrimmed ? 'yes' : 'no'}` +
+              (kbMatch ? ' kb=yes' : '')
+          )
+
+          /**
+           * 分段计时。四个数对应四种「慢」：
+           *   prep  —— 建提示词（读库、拼上下文、拼 KB）。正常应 < 20ms。
+           *   prompt—— 提示词总字数。KB 越大、历史越长，这个数越大，
+           *            首字也跟着慢（上传 + 预填充都在服务端按这个量算钱和时间）。
+           *   first —— 从进函数到第一个字。扣掉 prep 就是「建连 + 服务端排队 + 预填充」。
+           *   total —— 整段生成完。
+           */
+          writeDiagLog(
+            `[timing] type=${questionType} prep=${promptReadyAt - askStartedAt}` +
+              ` prompt=${systemPrompt.length + userPrompt.length}` +
+              ` first=${firstTokenAt ? firstTokenAt - askStartedAt : -1}` +
+              ` total=${Date.now() - askStartedAt}`
+          )
+
+          /**
+           * 口头禅观测：只统计、默认不重写。
+           * 超过阈值写一条诊断日志（含词、次数、题型），不额外发请求。
+           * 真要自动重写时再加设置项——现在加等于给一个永不生效的开关。
+           */
+          const overused = findOverusedFillers(answer)
+          if (overused.length > 0) {
+            writeDiagLog(
+              `[filler_overuse] type=${questionType} ` +
+                overused.map((item) => `${item.word}=${item.count}`).join(' ')
+            )
+          }
+
+          let turnId: string | undefined
+          // 会话已结束就不再写历史：提示板可能还握着一份过期引用（例如刚被结束、
+          // 或渲染进程没来得及清），这里在权威层再挡一次，避免答案落进已结束的会话。
+          if (saveTurn && session && !session.endedAt) {
+            turnId = database.addTurn(sessionId, { question, answer, speakerLabel: 'interviewer' })?.id
+          }
+          broadcastToAll('ai:done', { requestId, text: answer, turnId })
+          return { ok: true, text: answer, turnId }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'AI 调用失败'
+          broadcastToAll('ai:done', { requestId, text: '', error: message })
+          return { ok: false, error: message }
+        } finally {
+          endAskRequest(signal)
+        }
+      },
+      // 只有真的写入了一轮问答才通知其它窗口刷新；报错分支没有改数据，不必惊动界面
+      (result) => Boolean((result as { turnId?: string } | null)?.turnId)
+    )
+  )
+
+  /** 截图问答：把截图交给多模态模型分析 */
+  ipcMain.handle(
+    'ai:askScreenshot',
+    mutatingAsync(
+      DATA_CHANGED,
+      async (
+        _event,
+        payload: {
+          requestId: string
+          sessionId: string
+          imageDataUrl: string
+          question?: string
+          saveTurn?: boolean
+        }
+      ) => {
+        const { requestId, sessionId, imageDataUrl, question, saveTurn = true } = payload
+        const config = currentAPIConfig()
+        const meta = PROVIDERS[config.provider]
+
+        if (!meta.supportsVision) {
+          const message = `${meta.shortLabel} 不支持图片输入，请在「设置 → API 配置」中切换到 OpenAI / Claude / Gemini / 火山方舟 / Ollama 的多模态模型后再使用截图问答。`
+          broadcastToAll('ai:done', { requestId, text: '', error: message })
+          return { ok: false, error: message }
+        }
+
+        const session = database.listSessions().find((item) => item.id === sessionId)
+        const systemPrompt = buildStructuredTechnicalSystemPrompt({
+          context: buildSessionContext(sessionId),
+          knowledgeBases: database.listKnowledgeBases(),
+          activeIDs: session?.activeKBIds ?? [],
+          kbLimits: DEFAULT_KB_LIMITS,
+          onKbTruncated: notifyKbTruncated
+        })
+
+        const signal = beginAskRequest()
+        try {
+          const image = splitDataUrl(imageDataUrl)
+          const promptText =
+            question?.trim() ||
+            '请识别这张截图中的题目或内容，并给出适合面试现场讲解的答案。'
+
+          const answer = await streamResponse(
+            config,
+            systemPrompt,
+            promptText,
+            1400,
+            {
+              onToken: (token) => broadcastToAll('ai:token', { requestId, token }),
+              signal
+            },
+            image
+          )
+
+          let turnId: string | undefined
+          // 同 ai:ask：会话已结束就不再写历史
+          if (saveTurn && session && !session.endedAt) {
+            const turn = database.addTurn(sessionId, {
+              question: question?.trim() || '［截图问答］',
+              answer,
+              speakerLabel: 'interviewer'
+            })
+            turnId = turn?.id
+            // 截图落盘为独立文件，JSON 里只存相对路径（BUG-02）：
+            // 之前 base64 内联进数据文件，40 轮截图 ≈ 15.7MB 且每次落盘整体重写
+            if (turn) {
+              const rel = shots.save(turn.id, imageDataUrl)
+              if (rel) database.setTurnScreenshot(sessionId, turn.id, rel)
+            }
+          }
+          broadcastToAll('ai:done', { requestId, text: answer, turnId })
+          return { ok: true, text: answer, turnId }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : '截图问答失败'
+          broadcastToAll('ai:done', { requestId, text: '', error: message })
+          return { ok: false, error: message }
+        } finally {
+          endAskRequest(signal)
+        }
+      },
+      (result) => Boolean((result as { turnId?: string } | null)?.turnId)
+    )
+  )
+
+  /** 公司调研：抓官网 → 交给模型总结 */
+  ipcMain.handle(
+    'ai:researchCompany',
+    async (_event, payload: { companyName?: string; url?: string }) => {
+      /**
+       * 一个输入框，两种走法：
+       *   以 http(s) 开头 → 当作官网地址，抓那一页（老行为，不花钱、不需要搜索 Key）
+       *   其它           → 当作公司名，联网检索
+       *
+       * 自动识别而不是让用户选，是因为用户分不清这两者的区别——
+       * 他要的是「生成一份公司调研」，不是「选择抓取方式」。
+       */
+      const raw = String(payload?.companyName ?? payload?.url ?? '').trim()
+      if (!raw) throw new Error('请填写公司名称或官网地址')
+
+      const isUrl = /^https?:\/\//i.test(raw)
+      let material: string
+      let title: string
+
+      if (isUrl) {
+        const page = await fetchUrl(raw)
+        material = `公司官网内容：\n\n${page.text.slice(0, 12_000)}`
+        title = page.title
+      } else {
+        const provider = settings.get('searchProvider')
+        /**
+         * Key 的取法：先找专门给搜索配的，没有再复用当前模型服务商的。
+         * 默认模型就是 DeepSeek，所以绝大多数用户什么都不用配就能用。
+         */
+        const apiKey =
+          secrets.read(`search-api-key-${provider}`) ||
+          (provider === 'deepseek' ? secrets.read('api-key-deepseek') : '')
+        const hits = await searchWeb(`${raw} 公司 业务 产品 融资 新闻`, {
+          provider,
+          apiKey,
+          count: 6
+        })
+        if (hits.length === 0) {
+          throw new Error(
+            `没有搜到「${raw}」的公开资料。可以换一个更完整的公司全名，或者直接填官网地址。`
+          )
+        }
+        writeDiagLog(`[research] search provider=${provider} company=${raw} hits=${hits.length}`)
+        material = formatSearchMaterial(raw, hits)
+        title = raw
+      }
+
+      const summary = await callAIModel(
+        currentAPIConfig(),
+        buildCompanyResearchSystemPrompt(isUrl),
+        material,
+        1200
+      )
+
+      /**
+       * 空壳摘要不要写进输入框。
+       *
+       * 2026-10-20 真实会话里，调研框被填成了「资料未提及具体公司信息，无法完成摘要。」
+       * 这一句随后又被拼进「面试背景」进系统提示词——等于告诉模型「这家公司没资料」，
+       * 比留空更糟。检索到东西但总结不出公司信息，说明搜到的是同名的别家，
+       * 这种情况应当明确报错并给出下一步，而不是交一份看起来成功的空结果。
+       */
+      const useless = summary.trim().length < 40 || isNoInfoResearchSummary(summary)
+      if (useless) {
+        throw new Error(
+          `没能从${isUrl ? '这个页面' : `「${raw}」的搜索结果`}里读出这家公司的信息。` +
+            '可以换一个更完整的公司全名，或者直接填公司官网地址再试一次。'
+        )
+      }
+      return { title, summary }
+    }
+  )
+}
+
+/* ------------------------------ 知识库 ------------------------------ */
+
+/**
+ * 知识库处理器。
+ *
+ * 与会话处理器同理：改数据就要广播 `data:changed`，否则其他窗口（提示板）
+ * 与主窗口的知识库列表会停在旧状态。批量导入只在结束后广播一次，避免逐条刷屏。
+ */
+function registerKnowledgeHandlers(): void {
+  ipcMain.handle('kb:list', () => database.listKnowledgeBases())
+
+  ipcMain.handle('kb:create', (_event, name: string, desc: string) => {
+    /**
+     * 入参来自渲染进程，必须校验类型。
+     * 实测：把对象当成 name 传进来时，知识库的 name 会变成一个对象，
+     * 「面试准备」页渲染 `kb.name` 会触发 React error #31（Objects are not valid
+     * as a React child），整个主窗口直接变成空白页。
+     * 这里提前抛出可读错误，让调用方拿到异常而不是把数据写坏。
+     */
+    if (typeof name !== 'string' || !name.trim()) {
+      throw new Error('创建知识库失败：名称必须是非空字符串')
+    }
+    const kb = database.createKnowledgeBase(name.trim(), typeof desc === 'string' ? desc : '')
+    broadcastToAll('data:changed')
+    return kb
+  })
+
+  ipcMain.handle('kb:update', (_event, id: string, patch: { name?: string; desc?: string }) => {
+    const kb = database.updateKnowledgeBase(id, patch)
+    broadcastToAll('data:changed')
+    return kb
+  })
+
+  ipcMain.handle('kb:delete', (_event, id: string) => {
+    const result = database.deleteKnowledgeBase(id)
+    broadcastToAll('data:changed')
+    return result
+  })
+
+  ipcMain.handle(
+    'kb:addEntry',
+    (_event, kbId: string, input: { title: string; content: string; source?: string }) => {
+      const entry = database.addEntry(kbId, input)
+      broadcastToAll('data:changed')
+      return entry
+    }
+  )
+
+  ipcMain.handle(
+    'kb:updateEntry',
+    (
+      _event,
+      kbId: string,
+      entryId: string,
+      patch: { title?: string; content?: string; aliases?: string[]; isEnabled?: boolean }
+    ) => {
+      const entry = database.updateEntry(kbId, entryId, patch)
+      broadcastToAll('data:changed')
+      return entry
+    }
+  )
+
+  ipcMain.handle('kb:deleteEntry', (_event, kbId: string, entryId: string) => {
+    const result = database.deleteEntry(kbId, entryId)
+    broadcastToAll('data:changed')
+    return result
+  })
+
+  /** 选择并导入本地文件 */
+  ipcMain.handle('kb:importFiles', async (_event, kbId: string) => {
+    const window = getMainWindow()
+    const result = await dialog.showOpenDialog(window ?? undefined!, {
+      title: '导入知识库文件',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '文档', extensions: SUPPORTED_EXTENSIONS.map((ext) => ext.replace('.', '')) },
+        { name: '全部文件', extensions: ['*'] }
+      ]
+    })
+    if (result.canceled) return { imported: 0, failed: [] as string[] }
+
+    let imported = 0
+    const failed: string[] = []
+    for (const filePath of result.filePaths) {
+      try {
+        const document = await extractDocument(filePath)
+        if (!document.text.trim()) {
+          failed.push(`${path.basename(filePath)}：未提取到文本`)
+          continue
+        }
+        database.addEntry(kbId, {
+          title: document.title,
+          content: document.text,
+          source: 'file'
+        })
+        imported += 1
+      } catch (error) {
+        failed.push(
+          `${path.basename(filePath)}：${error instanceof Error ? error.message : '解析失败'}`
+        )
+      }
+    }
+    if (imported > 0) broadcastToAll('data:changed')
+    return { imported, failed }
+  })
+
+  /** 通过拖拽路径导入 */
+  ipcMain.handle('kb:importPaths', async (_event, kbId: string, filePaths: string[]) => {
+    let imported = 0
+    const failed: string[] = []
+    for (const filePath of filePaths) {
+      try {
+        const document = await extractDocument(filePath)
+        if (!document.text.trim()) {
+          failed.push(`${path.basename(filePath)}：未提取到文本`)
+          continue
+        }
+        database.addEntry(kbId, { title: document.title, content: document.text, source: 'file' })
+        imported += 1
+      } catch (error) {
+        failed.push(
+          `${path.basename(filePath)}：${error instanceof Error ? error.message : '解析失败'}`
+        )
+      }
+    }
+    if (imported > 0) broadcastToAll('data:changed')
+    return { imported, failed }
+  })
+
+  /** 导入公开网页 */
+  ipcMain.handle('kb:importUrl', async (_event, kbId: string, url: string) => {
+    const page = await fetchUrl(url)
+    const entry = database.addEntry(kbId, {
+      title: page.title,
+      content: page.text,
+      source: 'url'
+    })
+    broadcastToAll('data:changed')
+    return entry
+  })
+}
+
+/* ------------------------------ 会话 ------------------------------ */
+
+/**
+ * 会话处理器。
+ *
+ * ⚠️ 每个改动会话的处理器都必须广播 `data:changed`。
+ *
+ * 悬浮提示板只在**挂载时**和**收到 `data:changed` 时**刷新会话状态，而它在应用启动
+ * （`app.whenReady` 里的 `showOverlay()`）时就已创建，之后只做 hide/show，
+ * React 组件**不会重新挂载**。所以一旦这里漏掉广播，就会出现：
+ *   - 主窗口点了「开始面试」，提示板却仍然显示「还没有进行中的面试」；
+ *   - 截图按钮因为 `sessionIdRef` 一直是 null 而**永久失效**（它不像语音那样会先重查）。
+ */
+function registerSessionHandlers(): void {
+  ipcMain.handle('session:list', () => database.listSessions())
+
+  ipcMain.handle(
+    'session:create',
+    (
+      _event,
+      input: { title: string; role?: string; context?: string; activeKBIds?: string[]; kind?: 'formal' | 'mock' }
+    ) => {
+      const session = database.createSession(input)
+      broadcastToAll('data:changed')
+      return session
+    }
+  )
+
+  ipcMain.handle('session:update', (_event, id: string, patch: Record<string, unknown>) => {
+    const session = database.updateSession(id, patch)
+    /**
+     * 防御：只要有任何路径把 `endedAt` 写进去，就必须同时停识别。
+     * 正式结束请走 `session:end`；这里兜住「未来有人用 update 结束会话」的情况，
+     * 否则会重现 BUG-18（结束后麦克风还开着、内容继续往已结束会话里写）。
+     */
+    if (patch && patch.endedAt) {
+      asr.stop()
+      activeAskController?.abort()
+      broadcastToAll('session:ended', { sessionId: id })
+    }
+    broadcastToAll('data:changed')
+    return session
+  })
+
+  /**
+   * 结束一场面试 —— **由主进程统一收口**，而不是让渲染进程自己拼流程。
+   *
+   * 为什么必须放在主进程：语音识别（豆包 WebSocket）与音频管线的状态都在主进程，
+   * 而音频采集活在提示板页面里。之前 `stopInterview` 只做了「记结束时间 + 隐藏提示板」，
+   * `overlay.hide()` 只是把窗口藏起来、页面照常运行，于是**识别与麦克风占用都不会停**，
+   * 而提示板记住的会话引用也没清，结束后识别出的内容还会继续写进这个已结束的会话。
+   * 全项目只有提示板自己的「静音 / ✕」两个按钮会停识别，主窗口的「结束面试」压根没接这条线。
+   *
+   * 这里按「先停、后藏」的顺序收尾：
+   *   1. 标记会话结束；
+   *   2. 直接在主进程停掉 ASR（不依赖渲染进程是否还记得要停）；
+   *   3. 中止在途的 AI 生成（避免结束后还在烧 token、还往历史里写）；
+   *   4. 广播 `session:ended`，让提示板停掉本地音频采集、清空会话引用，并**自己收起自己**
+   *      —— 由提示板负责隐藏，才能保证「音频已停」严格发生在「窗口隐藏」之前。
+   */
+  ipcMain.handle(
+    'session:end',
+    mutating(DATA_CHANGED, (_event, id: string) => {
+      const session = database.updateSession(id, { endedAt: Date.now() })
+
+      asr.stop()
+      activeAskController?.abort()
+
+      broadcastToAll('session:ended', { sessionId: id })
+      return session
+    })
+  )
+
+  /**
+   * 按需读取截图。
+   * JSON 里只存相对路径，历史页要看图时才把那一张读成 data: URL（带内存缓存）；
+   * 兼容旧数据：base64 内联的直接原样返回，无需迁移。
+   */
+  ipcMain.handle('session:getScreenshot', (_event, turnId: string) => {
+    for (const session of database.listSessions()) {
+      const turn = session.turns.find((item) => item.id === turnId)
+      if (!turn) continue
+      const value = turn.screenshotData
+      if (!value) return null
+
+      if (value.startsWith('data:')) {
+        /**
+         * 旧数据懒迁移：读到内联 base64 时顺手落盘并改写为相对路径。
+         * 这样老用户的历史截图会在第一次查看时被逐步搬出去，数据文件跟着变小；
+         * 迁移失败（磁盘满等）就原样返回，不影响本次显示。
+         * 这是一次「读操作里的幂等副作用」：可见结果不变，因此不广播 data:changed。
+         */
+        const rel = shots.save(turn.id, value)
+        if (rel) {
+          database.setTurnScreenshot(session.id, turn.id, rel)
+          return shots.read(rel) ?? value
+        }
+        return value
+      }
+
+      return shots.read(value)
+    }
+    return null
+  })
+
+  /**
+   * 导出面试记录。
+   *
+   * 渲染进程只传「哪一场 + 什么格式」，写入位置一律由主进程弹保存对话框让用户选——
+   * 不让渲染进程指定任意路径，否则等于给它开了个写盘后门。
+   * e2e 里通过覆盖 `dialog.showSaveDialog` 来跳过人工选择（见 `_qa/e2e/export-main.js`）。
+   */
+  ipcMain.handle(
+    'session:export',
+    async (
+      _event,
+      payload: { sessionId: string; format: ExportFormat }
+    ): Promise<ExportSessionResult> => {
+      const session = database.listSessions().find((item) => item.id === payload?.sessionId)
+      if (!session) return { ok: false, error: '找不到这场面试记录' }
+
+      const meta = EXPORT_FORMATS.find((item) => item.id === payload?.format)
+      if (!meta) return { ok: false, error: '不支持的导出格式' }
+
+      const picked = await dialog.showSaveDialog(getMainWindow() ?? undefined!, {
+        title: '导出面试记录',
+        defaultPath: path.join(app.getPath('downloads'), buildExportFileName(session, meta.id)),
+        filters: [
+          { name: meta.label, extensions: [meta.ext.replace('.', '')] },
+          { name: '所有文件', extensions: ['*'] }
+        ]
+      })
+      if (picked.canceled || !picked.filePath) return { ok: false, canceled: true }
+
+      try {
+        const written = writeSessionExport(session, meta.id, picked.filePath, {
+          dataDir: settings.get('dataDir')
+        })
+        return { ok: true, path: written.path, shots: written.shots }
+      } catch (error) {
+        return {
+          ok: false,
+          error: `导出失败：${error instanceof Error ? error.message : String(error)}`
+        }
+      }
+    }
+  )
+
+  ipcMain.handle('session:delete', (_event, id: string) => {
+    // 截图已外置为独立文件，删会话时要把它们一并清掉
+    const shotsToRemove =
+      database
+        .listSessions()
+        .find((item) => item.id === id)
+        ?.turns.map((turn) => turn.screenshotData)
+        .filter((value): value is string => !!value && value.startsWith('shots/')) ?? []
+    const result = database.deleteSession(id)
+    if (result) shots.removeAll(shotsToRemove)
+    broadcastToAll('data:changed')
+    return result
+  })
+
+  ipcMain.handle(
+    'session:addTurn',
+    mutating(
+      DATA_CHANGED,
+      (
+        _event,
+        sessionId: string,
+        input: { question: string; answer: string; speakerLabel?: 'unknown' | 'candidate' | 'interviewer' }
+      ) => database.addTurn(sessionId, input)
+    )
+  )
+
+  ipcMain.handle(
+    'session:updateTurn',
+    mutating(
+      DATA_CHANGED,
+      (_event, sessionId: string, turnId: string, patch: Record<string, unknown>) =>
+        database.updateTurn(sessionId, turnId, patch)
+    )
+  )
+
+  ipcMain.handle(
+    'session:deleteTurn',
+    mutating(DATA_CHANGED, (_event, sessionId: string, turnId: string) => {
+      const session = database.listSessions().find((item) => item.id === sessionId)
+      const rel = session?.turns.find((item) => item.id === turnId)?.screenshotData
+      const result = database.deleteTurn(sessionId, turnId)
+      if (result && rel && rel.startsWith('shots/')) shots.remove(rel)
+      return result
+    })
+  )
+}
+
+/* ------------------------------ 模拟面试 ------------------------------ */
+
+/**
+ * 模拟面试的会话模型。
+ *
+ * 一场模拟面试 = 一条 `kind='mock'` 的会话，每道题是一轮 turn：
+ * `question` 出题时就写好，`answer` 初始为空，评分写在 `score / feedback /
+ * suggestedAnswer / dimensions` 上。整场总评写在会话的 `overallScore /
+ * summaryFeedback / strengthsText / improvementsText`。
+ *
+ * 为什么不把题目放在渲染进程的内存里：
+ * 那样切一次页面、重启一次应用，已经出的题和答过的内容就全丢了，
+ * 而模拟面试恰恰是「答到一半被打断」概率最高的场景。落库之后，
+ * 「答到第几题」变成 `turns` 上的一个纯函数（`shared/mock.ts` 的
+ * `nextUnansweredIndex`），主窗口、历史页、重启恢复看的是同一份数据。
+ */
+function mockOutputLanguage(): string {
+  return settings.get('asrLanguage') || 'zh-CN'
+}
+
+/** 出题素材：岗位、JD、公司调研、知识库。顺序即优先级 */
+function buildMockMaterial(input: {
+  role: string
+  context: string
+  activeKBIds: string[]
+}): string {
+  const parts: string[] = []
+  if (input.role) parts.push(`目标岗位：${input.role}`)
+  if (input.context) parts.push(input.context)
+
+  const stats = knowledgeBaseTextWithStats(
+    database.listKnowledgeBases(),
+    input.activeKBIds,
+    DEFAULT_KB_LIMITS
+  )
+  if (stats.text) {
+    parts.push(`候选人准备过的知识库内容（至少有一题要问到这里面）：\n${stats.text}`)
+  }
+  // 出题只调用一次，裁剪不影响正确性，但要留痕——否则「为什么没考我准备的内容」无从排查
+  if (stats.usedEntries < stats.totalEntries || stats.cutChars > 0) {
+    writeDiagLog(
+      `[mock_kb_truncated] entries=${stats.usedEntries}/${stats.totalEntries} cut=${stats.cutChars}`
+    )
+  }
+  return parts.join('\n\n')
+}
+
+/** 同一时间只允许一场进行中的模拟面试，开新的就把旧的了结 */
+function endActiveMockSessions(): void {
+  for (const session of database.listSessions()) {
+    if (session.kind !== 'mock' || session.endedAt) continue
+    database.updateSession(session.id, { endedAt: Date.now() })
+  }
+}
+
+interface MockStartInput {
+  role?: string
+  context?: string
+  activeKBIds?: string[]
+  count?: number
+  difficulty?: MockDifficulty
+}
+
+interface MockEvaluateInput {
+  sessionId?: string
+  turnId?: string
+  answer?: string
+}
+
+function registerMockHandlers(): void {
+  /**
+   * 开始一场模拟面试：出题 → 建会话 → 把题目落成待作答的轮次。
+   *
+   * 顺序不能反过来。先建会话再出题的话，一次失败就会留下一条
+   * 「0 道题的模拟面试」：它既没法继续（没题可答），又会占住
+   * 「进行中」的位置，用户只能去历史里删掉它。
+   */
+  ipcMain.handle(
+    'mock:start',
+    mutatingAsync(DATA_CHANGED, async (_event, payload: MockStartInput) => {
+      const input = payload ?? {}
+      const role = String(input.role ?? '').trim()
+      if (!role) throw new Error('请先填写目标岗位——出题需要知道面的是什么岗')
+
+      const requested = Number(input.count)
+      const count = (MOCK_QUESTION_COUNTS as readonly number[]).includes(requested)
+        ? requested
+        : DEFAULT_MOCK_COUNT
+      const difficulty: MockDifficulty =
+        input.difficulty === 'easy' || input.difficulty === 'hard'
+          ? input.difficulty
+          : DEFAULT_MOCK_DIFFICULTY
+
+      const context = String(input.context ?? '').trim()
+      const activeKBIds = Array.isArray(input.activeKBIds)
+        ? input.activeKBIds.filter((id): id is string => typeof id === 'string')
+        : []
+
+      const startedAt = Date.now()
+      const raw = await callAIModel(
+        currentAPIConfig(),
+        buildMockQuestionSystemPrompt(mockOutputLanguage(), count, difficulty),
+        buildMockMaterial({ role, context, activeKBIds }),
+        2000
+      )
+      const questions = normalizeQuestions(parseJsonLoose(raw), count)
+
+      if (questions.length === 0) {
+        writeDiagLog(`[mock_questions_failed] chars=${raw.length}`)
+        throw new Error(
+          '没能生成题目（模型返回的内容不是题目列表）。请再试一次；' +
+            '如果反复失败，把目标岗位和岗位描述写得更具体一些。'
+        )
+      }
+
+      endActiveMockSessions()
+
+      const session = database.createSession({
+        title: `模拟面试 · ${role} · ${new Date(startedAt).toLocaleString('zh-CN', {
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit'
+        })}`,
+        role,
+        context,
+        activeKBIds,
+        kind: 'mock'
+      })
+
+      for (const item of questions) {
+        database.addTurn(session.id, {
+          question: item.question,
+          answer: '',
+          speakerLabel: 'interviewer',
+          category: item.category
+        })
+      }
+
+      writeDiagLog(
+        `[mock_start] difficulty=${difficulty} asked=${questions.length} requested=${count}` +
+          ` chars=${raw.length}`
+      )
+      return session
+    })
+  )
+
+  /**
+   * 给一道题打分。
+   *
+   * 关键顺序：**先把用户的答案写进库，再去调用模型评分**。
+   * 评分要走一次网络请求，可能超时、限流、格式不对；如果反过来，
+   * 一次失败就会把用户刚敲的几百字一起丢掉——那比「没有评分」糟得多。
+   */
+  ipcMain.handle(
+    'mock:evaluate',
+    mutatingAsync(DATA_CHANGED, async (_event, payload: MockEvaluateInput) => {
+      const sessionId = String(payload?.sessionId ?? '')
+      const turnId = String(payload?.turnId ?? '')
+      const answer = String(payload?.answer ?? '').trim()
+
+      const session = database.listSessions().find((item) => item.id === sessionId)
+      const turn = session?.turns.find((item) => item.id === turnId)
+      if (!session || !turn) throw new Error('找不到这道题，这场模拟面试可能已被删除')
+      if (!answer) throw new Error('先写点内容再提交，空答案没法评分')
+
+      // 重新作答时清掉上一次的评分，避免界面短暂显示「新答案 + 旧分数」
+      database.updateTurn(sessionId, turnId, {
+        answer,
+        score: 0,
+        feedback: '',
+        suggestedAnswer: '',
+        dimensions: null
+      })
+
+      const material = [
+        session.role && `目标岗位：${session.role}`,
+        session.context,
+        `问题：${turn.question}`,
+        `候选人的回答：\n${answer}`
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+
+      const startedAt = Date.now()
+      let evaluation: ReturnType<typeof normalizeEvaluation> = null
+      let failure = ''
+
+      try {
+        const raw = await callAIModel(
+          currentAPIConfig(),
+          buildMockFeedbackSystemPrompt(mockOutputLanguage()),
+          material,
+          1800
+        )
+        evaluation = normalizeEvaluation(parseJsonLoose(raw))
+        if (!evaluation) {
+          writeDiagLog(`[mock_evaluate_failed] unparsable chars=${raw.length}`)
+          failure = '模型没有按格式返回评分。答案已经保存，可以点「重新评分」再试一次。'
+        }
+      } catch (error) {
+        failure = error instanceof Error ? error.message : '评分失败'
+        writeDiagLog(`[mock_evaluate_failed] ${failure}`)
+      }
+
+      if (!evaluation) {
+        return { ok: false, error: failure, savedAnswer: true }
+      }
+
+      const updated = database.updateTurn(sessionId, turnId, {
+        score: evaluation.score,
+        feedback: evaluation.feedback,
+        suggestedAnswer: evaluation.suggestedAnswer,
+        dimensions: evaluation.dimensions
+      })
+
+      writeDiagLog(
+        `[mock_evaluate] score=${evaluation.score} chars=${countAnswerChars(answer)}` +
+          ` dims=${evaluation.dimensions ? 'yes' : 'no'} ms=${Date.now() - startedAt}`
+      )
+      return { ok: true, evaluation, turn: updated }
+    })
+  )
+
+  /**
+   * 整场总评，并结束这场模拟面试。
+   *
+   * 即使模型挂了也要把会话结束掉并写入逐题平均分——否则用户会永远卡在
+   * 「题都答完了，但没有报告」的状态里，页面上没有任何出口。
+   */
+  ipcMain.handle(
+    'mock:summary',
+    mutatingAsync(DATA_CHANGED, async (_event, sessionId: string) => {
+      const session = database.listSessions().find((item) => item.id === String(sessionId ?? ''))
+      if (!session) throw new Error('找不到这场模拟面试')
+
+      const turns = [...session.turns].sort((a, b) => a.createdAt - b.createdAt)
+      const answered = turns.filter((turn) => turn.answer.trim().length > 0)
+      if (answered.length === 0) throw new Error('还没有任何作答，先答一题再生成总评')
+
+      const fallbackScore = averageAnsweredScore(turns)
+      const transcript = turns
+        .map((turn, index) => {
+          const lines = [`第 ${index + 1} 题（${turn.category || '面试题'}）：${turn.question}`]
+          lines.push(turn.answer.trim() ? `回答：${turn.answer.trim()}` : '（未作答）')
+          if (turn.score > 0) lines.push(`得分：${turn.score}`)
+          if (turn.feedback.trim()) lines.push(`点评：${turn.feedback.trim()}`)
+          return lines.join('\n')
+        })
+        .join('\n\n')
+
+      const material = [
+        session.role && `目标岗位：${session.role}`,
+        session.context,
+        `面试记录：\n${transcript}`
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+
+      let summary: MockSummary | null = null
+      try {
+        const raw = await callAIModel(
+          currentAPIConfig(),
+          buildMockSummarySystemPrompt(mockOutputLanguage()),
+          material,
+          1600
+        )
+        summary = normalizeSummary(parseJsonLoose(raw), fallbackScore)
+        if (!summary) writeDiagLog(`[mock_summary_failed] unparsable chars=${raw.length}`)
+      } catch (error) {
+        writeDiagLog(
+          `[mock_summary_failed] ${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+
+      const final: MockSummary = summary ?? {
+        overallScore: fallbackScore,
+        summary: '',
+        strengths: [],
+        improvements: []
+      }
+
+      const updated = database.updateSession(session.id, {
+        overallScore: final.overallScore,
+        summaryFeedback: final.summary,
+        strengthsText: final.strengths.join('\n'),
+        improvementsText: final.improvements.join('\n'),
+        endedAt: session.endedAt ?? Date.now()
+      })
+
+      writeDiagLog(
+        `[mock_summary] score=${final.overallScore} degraded=${summary ? 'no' : 'yes'}` +
+          ` answered=${answered.length}/${turns.length}`
+      )
+      return { ok: true, summary: final, session: updated, degraded: !summary }
+    })
+  )
+}
+
+/* ------------------------------ 语音识别 ------------------------------ */
+
+function registerAsrHandlers(): void {
+  ipcMain.handle(
+    'asr:start',
+    async (_event, payload: { provider: ASRProvider; audioSource: AudioSource }) => {
+      asr.setWhisperConfig(whisperConfig())
+      return asr.start({
+        provider: payload.provider,
+        audioSource: payload.audioSource,
+        volcano: volcanoConfig(),
+        silenceDurationSeconds: settings.get('silenceDurationSeconds')
+      })
+    }
+  )
+
+  ipcMain.handle('asr:stop', () => {
+    asr.stop()
+    return true
+  })
+
+  ipcMain.handle('asr:forceTrigger', () => {
+    asr.forceTrigger()
+    return true
+  })
+
+  ipcMain.handle('asr:testConnection', (_event, provider: ASRProvider) =>
+    testAsrConnection(provider, volcanoConfig(), whisperConfig())
+  )
+
+  // 渲染进程持续推送 16k/单声道/PCM16 音频
+  ipcMain.on('asr:pushAudio', (_event, data: ArrayBuffer | Uint8Array) => {
+    const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer)
+    asr.pushAudio(buffer)
+  })
+}
+
+/* ------------------------------ 截图 ------------------------------ */
+
+function registerCaptureHandlers(): void {
+  ipcMain.handle('capture:full', async () => {
+    const captured = await captureFullScreen()
+    return downscaleForModel(captured)
+  })
+
+  /** 打开框选窗口，等用户拖拽出区域后返回截图 */
+  ipcMain.handle('capture:region', async () => {
+    hideOverlay()
+    const region = await createRegionWindow()
+    showOverlay()
+    if (!region) return null
+    const captured = await captureRegion(region)
+    // 记住这次框选的区域，方便「预设区域」模式复用
+    settings.patch({ screenshotRegion: region })
+    return downscaleForModel(captured)
+  })
+
+  ipcMain.on('capture:submitRegion', (_event, region: { x: number; y: number; width: number; height: number } | null) => {
+    submitRegionSelection(region)
+  })
+
+  /** 按预设区域截图；没有预设则退回全屏 */
+  ipcMain.handle('capture:preset', async () => {
+    const region = settings.get('screenshotRegion')
+    const captured = region ? await captureRegion(region) : await captureFullScreen()
+    return downscaleForModel(captured)
+  })
+}
+
+/* ------------------------------ 窗口 ------------------------------ */
+
+function registerWindowHandlers(): void {
+  ipcMain.handle('overlay:show', () => {
+    showOverlay()
+    return true
+  })
+
+  ipcMain.handle('overlay:hide', () => {
+    stopRecognitionAndNotify()
+    hideOverlay()
+    return false
+  })
+
+  ipcMain.handle('overlay:toggle', () => {
+    const wasVisible = getOverlayWindow()?.isVisible() ?? false
+    const visible = toggleOverlay()
+    // 侧边栏隐藏提示板也要停识别，与 ✕ 按钮行为一致
+    if (wasVisible && !visible) stopRecognitionAndNotify()
+    return visible
+  })
+
+  ipcMain.handle('overlay:isVisible', () => isOverlayVisible())
+
+  ipcMain.handle('overlay:resize', (_event, width: number, height: number) => {
+    resizeOverlay(width, height)
+    return true
+  })
+
+  // 用户拖动手柄缩放：保持位置，并把尺寸写回设置以便下次启动恢复。
+  // 尺寸落库走防抖 —— 拖动过程中每秒会来上百次，直接写盘会卡（见 scheduleOverlaySizePersist）
+  ipcMain.handle('overlay:resizeTo', (_event, width: number, height: number) => {
+    resizeOverlayTo(width, height)
+    scheduleOverlaySizePersist(width, height)
+    return true
+  })
+
+  ipcMain.handle('overlay:setContentProtection', (_event, enabled: boolean) => {
+    setOverlayContentProtection(enabled)
+    settings.patch({ hiddenFromScreenCapture: enabled })
+    return enabled
+  })
+
+  ipcMain.handle('overlay:setAlwaysOnTop', (_event, enabled: boolean) => {
+    setOverlayAlwaysOnTop(enabled)
+    // 持久化：否则「取消置顶」在重启后又变回置顶（用户会觉得这个开关没保存）
+    settings.patch({ overlayPinned: enabled === true })
+    return enabled
+  })
+
+  ipcMain.handle('overlay:move', (_event, x: number, y: number) => {
+    const window = getOverlayWindow()
+    window?.setPosition(Math.round(x), Math.round(y))
+    return true
+  })
+
+  ipcMain.handle('window:minimize', () => getMainWindow()?.minimize())
+  ipcMain.handle('window:maximize', () => {
+    const window = getMainWindow()
+    if (!window) return false
+    if (window.isMaximized()) window.unmaximize()
+    else window.maximize()
+    return window.isMaximized()
+  })
+  ipcMain.handle('window:close', () => getMainWindow()?.close())
+  ipcMain.handle('window:isMaximized', () => getMainWindow()?.isMaximized() ?? false)
+}
+
+/* ------------------------------ 应用 ------------------------------ */
+
+function registerAppHandlers(): void {
+  ipcMain.handle('app:version', () => app.getVersion())
+
+  ipcMain.handle('app:openDataDir', async () => {
+    const dir = settings.get('dataDir')
+    fs.mkdirSync(dir, { recursive: true })
+    await shell.openPath(dir)
+    return dir
+  })
+
+  /**
+   * 用系统浏览器打开外链。
+   *
+   * 只放行 http / https：模型输出里的 `file:` 或自定义协议会被系统按注册处理器
+   * 执行，属于不安全跳转，直接拒绝并返回 false 让界面提示用户。
+   */
+  ipcMain.handle('app:openExternal', async (_event, url: string) => {
+    if (!isAllowedExternalUrl(url)) {
+      console.warn(`[app] 已拒绝打开非 http(s) 链接: ${String(url).slice(0, 200)}`)
+      return false
+    }
+    await shell.openExternal(url)
+    return true
+  })
+
+  ipcMain.handle('app:showMainWindow', () => {
+    createMainWindow()
+    return true
+  })
+
+  /**
+   * 完全退出当前进程并重新启动。
+   *
+   * 「开始/结束面试」只是同一个进程里的会话操作，不会换进程 —— 用户装了新版本后
+   * 如果一直不退出旧进程，界面就永远是旧代码。这个按钮给出一条明确的
+   * 「主动开新进程」的路：先落库，再 relaunch + exit。
+   *
+   * 注意 `app.exit()` 会跳过 window 的 closed 事件和 before-quit，
+   * 所以数据库必须在退出前手动 flush。
+   */
+  ipcMain.handle('app:restart', () => {
+    flushDatabase()
+    /**
+     * 带 `--ia-restarted` 标记重新拉起。
+     *
+     * 新实例会先等 1.2 秒再抢单实例锁（见 index.ts），避免与「正在退出的旧进程」
+     * 撞车 —— 撞车的结果是新实例弹一句「程序已经在运行了」然后退出，
+     * 用户侧表现就是**点完重启之后再也没打开**。
+     */
+    app.relaunch({ args: process.argv.slice(1).concat(['--ia-restarted']) })
+    app.exit(0)
+    return true
+  })
+
+  /** 设置页修改快捷键后，让主进程重新注册全局热键 */
+  ipcMain.handle('overlay:isContentProtected', () => isOverlayContentProtected())
+
+  /** 收起 / 展开提示板（界面按钮与 Ctrl+Enter 热键共用同一条路径） */
+  ipcMain.handle('overlay:setCollapsed', (_event, collapsed: boolean) => {
+    const value = setOverlayCollapsed(collapsed === true)
+    broadcastToAll('overlay:collapsed-changed', value)
+    return value
+  })
+
+  ipcMain.handle('overlay:toggleCollapsed', () => toggleOverlayCollapsedFromAnywhere())
+
+  ipcMain.handle('overlay:isCollapsed', () => isOverlayCollapsed())
+
+  /** 置顶状态（窗口重建后渲染端要按它还原开关显示） */
+  ipcMain.handle('overlay:isAlwaysOnTop', () => isOverlayPinned())
+
+  /** 托盘是否已就绪（托盘创建失败时应用会保留任务栏按钮，关窗＝退出） */
+  ipcMain.handle('app:isTrayReady', () => isTrayReady())
+
+  /** 应用语音源全局热键，返回未生效的条目 */
+  ipcMain.handle('app:applyAsrShortcuts', () => applyAsrShortcuts(settings.get('asrShortcuts')))
+
+  /** 触发一次语音源切换（与全局热键同一条路径，供诊断与自动化使用） */
+  ipcMain.handle('overlay:triggerAsrSource', (_event, source: AudioSource) => {
+    triggerAsrSource(source)
+    return true
+  })
+
+  /** 切换透明/不透明后重建提示板窗口（窗口透明度只在创建时生效） */
+  ipcMain.handle('overlay:applyRenderMode', () => {
+    setOverlayOpaque(settings.get('overlayOpaque'))
+    // 重建会连带杀掉页面里的音频采集，rebuildOverlayWindow 内部会先停识别并通知新页面
+    rebuildOverlayWindow()
+    return true
+  })
+
+  ipcMain.handle('app:setScreenshotShortcut', (_event, accelerator: string) => {
+    if (!shortcutUpdater) return false
+    return shortcutUpdater(accelerator)
+  })
+
+  /**
+   * 诊断日志（提示板输入问题排查用）。
+   *
+   * 提示板是透明+无边框+不抢焦点的窗口，它的「点击没反应」这类问题
+   * 在开发机上极难复现。把点击与处理器入口落到文件里，
+   * 用户复现一次我们就能看到：鼠标事件有没有到页面、
+   * 点到的是不是 drag 区域、IPC 有没有返回。
+   */
+  ipcMain.on('diag:log', (_event, msg: string) => {
+    writeDiagLog(msg)
+  })
+}
+
+/**
+ * 全局热键的注册函数由主进程入口注入。
+ * 用回调注入而不是 import，是为了避免 ipc.ts 与 index.ts 之间的循环依赖。
+ */
+let shortcutUpdater: ((accelerator: string) => boolean) | null = null
+
+export function setShortcutUpdater(fn: (accelerator: string) => boolean): void {
+  shortcutUpdater = fn
+}
+
+export { AIError }

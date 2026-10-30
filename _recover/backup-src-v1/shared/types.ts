@@ -1,0 +1,249 @@
+/**
+ * 共享类型定义 —— 对应原 Swift 项目 `Shared/Models.swift`
+ * 主进程与渲染进程共用。字段命名保持与 SwiftData 模型一致，便于从 Mac 版迁移数据。
+ */
+
+import type { MockDimensions } from './mock'
+
+/* ============================ 面试会话 ============================ */
+
+export type InterviewSessionKind = 'formal' | 'mock'
+export type MockInterviewLanguage = 'followApp' | 'chinese' | 'english'
+export type SpeakerLabel = 'unknown' | 'candidate' | 'interviewer'
+
+/**
+ * 联网搜索服务商。目前只接 DeepSeek——它复用模型那把 Key，
+ * 用户不用再注册一家、再充一次钱，单价也比博查/Tavily 便宜一个量级。
+ */
+export type SearchProvider = 'deepseek' | 'off'
+
+export interface KnowledgeBase {
+  id: string
+  name: string
+  desc: string
+  createdAt: number
+  updatedAt: number
+  entries: KnowledgeEntry[]
+}
+
+export interface KnowledgeEntry {
+  id: string
+  title: string
+  content: string
+  /**
+   * 「其他叫法」——同一个答案的其它问法。
+   *
+   * 标题只有一个，但面试官问同一道题的说法有十几种：
+   * 标题写「const 关键字的作用」，实际问的可能是「const 是干嘛的」
+   * 「const 有什么用」「说一下 const」。标题对不上就整条命中不了，
+   * 于是资料库里存了答案等于没存。
+   *
+   * 匹配时这些别名和标题**同等对待**（都参与正向/反向两个方向），
+   * 所以不需要写得像标题，写成口语原话效果最好。
+   *
+   * 老数据没有这个字段，读的时候一律 `entry.aliases ?? []`。
+   */
+  aliases?: string[]
+  /** manual | file | url | pdf */
+  source: string
+  createdAt: number
+  updatedAt: number
+  isEnabled: boolean
+}
+
+export interface ConversationTurn {
+  id: string
+  question: string
+  answer: string
+  category: string
+  feedback: string
+  suggestedAnswer: string
+  score: number
+  speakerLabel: SpeakerLabel
+  /** 截图以 base64 data URL 形式随历史保存 */
+  screenshotData?: string | null
+  createdAt: number
+}
+
+export interface InterviewSession {
+  id: string
+  title: string
+  role: string
+  context: string
+  activeKBIds: string[]
+  kind: InterviewSessionKind
+  overallScore: number
+  summaryFeedback: string
+  strengthsText: string
+  improvementsText: string
+  startedAt: number
+  endedAt?: number | null
+  updatedAt: number
+  turns: ConversationTurn[]
+}
+
+/* ============================ AI 服务商 ============================ */
+
+export type AIProvider = 'ollama' | 'volcano' | 'claude' | 'openai' | 'deepseek' | 'gemini'
+
+export const AI_PROVIDER_ORDER: AIProvider[] = [
+  'ollama',
+  'deepseek',
+  'openai',
+  'claude',
+  'gemini',
+  'volcano'
+]
+
+export interface ProviderMeta {
+  id: AIProvider
+  label: string
+  shortLabel: string
+  defaultURL: string
+  defaultModel: string
+  models: string[]
+  help: string
+  /** 是否必须填写 API Key */
+  requiresKey: boolean
+  /** 是否支持图片输入（截图问答依赖此项） */
+  supportsVision: boolean
+}
+
+export interface APIConfig {
+  provider: AIProvider
+  apiURL: string
+  apiKey: string
+  model: string
+}
+
+/* ============================ 语音识别 ============================ */
+
+export type ASRProvider = 'volcano' | 'whisper'
+export type AudioSource = 'microphone' | 'system' | 'mute'
+
+export interface VolcanoASRConfig {
+  appId: string
+  accessToken: string
+  /**
+   * 新版控制台的 API Key（对应请求头 `X-Api-Key`）。
+   *
+   * 与 appId/accessToken 是**两套并行的鉴权方式**，二选一即可：
+   *  - 新版控制台「快捷 API 接入 → 获取 API Key」签发，只需这一个值；
+   *  - 旧版控制台「应用管理」里的 App ID + Access Token。
+   *
+   * ⚠️ 实测踩过的坑：从新控制台开通的服务，授权只认 API Key。
+   * 用旧版 App ID + Access Token 去打，即使控制台显示「已开通」，
+   * 服务端仍返回 `load grant: requested grant not found in SaaS storage`。
+   * 所以 apiKey 非空时优先生效。
+   */
+  apiKey: string
+  resourceId: string
+  language: string
+  /** ASR 热词，已在主进程按 token 预算截断过 */
+  hotwords: string[]
+  /**
+   * 误听纠正（服务端 correct_words，精确替换），已与热词共享预算截断过。
+   * 纠正词修的是「发音跑偏」——热词提示救不了的那类错误。
+   */
+  corrections: Array<{ from: string; to: string }>
+}
+
+export interface WhisperASRConfig {
+  apiURL: string
+  apiKey: string
+  model: string
+  language: string
+  /** ASR 热词，会拼进 initial_prompt */
+  hotwords: string[]
+}
+
+/* ============================ 设置 ============================ */
+
+export interface AppSettings {
+  language: 'zh' | 'en'
+  theme: 'light' | 'dark' | 'system'
+  dataDir: string
+  /** 全局模型配置：当前生效的服务商 */
+  apiProvider: AIProvider
+  /** 各服务商独立保存的地址 / 模型 */
+  apiURLs: Record<string, string>
+  apiModels: Record<string, string>
+  /** 语音识别 */
+  asrProvider: ASRProvider
+  asrLanguage: string
+  volcanoResourceId: string
+  /** 截图 */
+  screenshotShortcut: string
+  screenshotMode: 'preset' | 'manual'
+  screenshotRegion: { x: number; y: number; width: number; height: number } | null
+  /** 语音源全局快捷键（提示板不抢焦点收不到键盘，只能是全局热键） */
+  asrShortcuts: { microphone: string; system: string; mute: string }
+  /** 悬浮板 */
+  hiddenFromScreenCapture: boolean
+  /**
+   * 提示板兼容模式：关闭透明窗口，改用普通不透明窗口。
+   *
+   * 透明窗口在 Windows 上走的是分层窗口 + 透明像素命中测试这条特殊路径，
+   * 在部分显卡/驱动状态（尤其是 DWM 出过问题之后）下会**整个窗口收不到鼠标事件**
+   * —— 表现就是提示板看得见、tooltip 也出得来，但点任何按钮都没反应。
+   * 不透明窗口走普通窗口路径，不受影响。出现「按键点击无响应」时打开它并重启应用。
+   */
+  overlayOpaque: boolean
+  /**
+   * 提示板是否始终置顶。
+   *
+   * 必须持久化：窗口模块里的默认值是 true，用户取消置顶后如果不落库，
+   * 重启又会变回置顶，看起来就像「这个开关没保存」。
+   */
+  overlayPinned: boolean
+  overlayFontSize: number
+  overlayOpacity: number
+  /** 提示板展开态的宽高，用户拖动手柄缩放后记住，下次启动恢复 */
+  overlayWidth: number
+  overlayHeight: number
+  /** 静音判定时长（秒），对应原版 silenceDurationSeconds */
+  silenceDurationSeconds: number
+  /**
+   * ASR 热词（术语表），一行一条。
+   * 支持 `中文=English` 或 `中文 | English` 对照写法，两边会各自成为热词。
+   */
+  hotwords: string
+  /**
+   * 误听纠正表，一行一条 `误听词=正确词`。
+   * 与热词共享 100 token 预算且优先级更高：热词是发音层面的「提示」，
+   * 纠正词是识别结果上的「替换」，能修发音完全跑偏的词（如英文专名被听成中文）。
+   */
+  asrCorrections: string
+  /**
+   * 公司调研用的搜索服务商。
+   *
+   * `off` 表示不联网——此时「公司调研」只能抓用户手填的官网 URL。
+   * 搜索**不进答题链路**，只在这里用：真实数据（254 个去重问题）里
+   * 真正需要联网的只有 1–3 个，而加一次搜索会让首字延迟从 697ms 翻到 1.1–2s。
+   */
+  searchProvider: SearchProvider
+}
+
+/* ============================ 运行时状态 ============================ */
+
+export interface AsrStatusEvent {
+  state: 'idle' | 'connecting' | 'listening' | 'error'
+  message: string
+  partialText?: string
+}
+
+export interface AsrResultEvent {
+  text: string
+  isFinal: boolean
+}
+
+export interface StreamChunkEvent {
+  requestId: string
+  token: string
+}
+
+export interface StreamDoneEvent {
+  requestId: string
+  text: string
+  error?: string
+}

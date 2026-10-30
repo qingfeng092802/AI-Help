@@ -1,0 +1,28 @@
+import { isNoInfoResearchSummary } from '@shared/research'
+import type { SetupDraft } from './store'
+
+/**
+ * 把「面试准备」页填的资料拼成会话 context（对应原版传给模型的候选人背景）。
+ *
+ * 抽出来是因为**正式面试和模拟面试用的是同一份背景**：模拟面试出题时
+ * 也必须知道目标岗位、JD、公司调研，否则只能出通用八股题，
+ * 而那正是这个功能最想避免的东西。两处各写一份必然走偏。
+ *
+ * 空壳调研摘要在**这里**再拦一次：`ai:researchCompany` 已经拦过新产生的，
+ * 但草稿里的旧值（或用户手动粘贴的）会绕过那道。带着
+ * 「资料未提及具体公司信息，无法完成摘要。」进提示词，等于明确告诉模型
+ * 「这家公司没资料」——比留空更糟，模型会开始编。
+ */
+export function buildInterviewContext(draft: SetupDraft): string {
+  const parts: string[] = []
+  if (draft.role.trim()) parts.push(`目标岗位：${draft.role.trim()}`)
+  if (draft.jd.trim()) parts.push(`岗位描述（JD）：\n${draft.jd.trim()}`)
+  if (draft.companyName.trim()) parts.push(`公司名称：${draft.companyName.trim()}`)
+  if (draft.companyUrl.trim()) parts.push(`公司官网：${draft.companyUrl.trim()}`)
+  if (draft.companyNotes.trim()) parts.push(`公司备注：\n${draft.companyNotes.trim()}`)
+  const research = draft.research.trim()
+  if (research && !isNoInfoResearchSummary(research)) {
+    parts.push(`公司调研摘要：\n${research}`)
+  }
+  return parts.join('\n\n')
+}

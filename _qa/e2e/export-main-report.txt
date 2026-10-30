@@ -1,0 +1,30 @@
+  PASS  Markdown 导出返回成功  -> {"ok":true,"path":"C:\\Users\\15539\\AppData\\Local\\Temp\\ia-export-1793331472149\\out\\记录.md","shots":1}
+  PASS  Markdown 文件真的落盘了
+  PASS  回报导出了 1 张截图  -> shots=1
+  PASS  保存对话框默认文件名带标题与扩展名  -> C:\Users\15539\Downloads\仿真与 AI 助理工程师 一面-20261030-1137.md
+  PASS  保存对话框过滤器按格式给  -> {"name":"Markdown","extensions":["md"]}
+  PASS  Markdown 含标题
+  PASS  Markdown 含三题
+  PASS  Markdown 含答案正文
+  PASS  Markdown 含用时  -> 用时 0 秒） 
+  PASS  截图复制到同名 .assets 目录  -> C:\Users\15539\AppData\Local\Temp\ia-export-1793331472149\out\记录.assets\turn-02.png
+  PASS  正文里的截图相对路径能对上实际文件
+  PASS  复制出来的 PNG 内容一致
+  PASS  纯文本导出成功  -> {"ok":true,"path":"C:\\Users\\15539\\AppData\\Local\\Temp\\ia-export-1793331472149\\out\\记录.txt","shots":1}
+  PASS  纯文本不含 Markdown 加粗
+  PASS  纯文本含截图标注
+  PASS  纯文本过滤器是 txt  -> {"name":"纯文本","extensions":["txt"]}
+  PASS  JSON 导出成功且可解析  -> {"ok":true,"path":"C:\\Users\\15539\\AppData\\Local\\Temp\\ia-export-1793331472149\\out\\记录.json","shots":1}
+  PASS  JSON 里是 3 题  -> 3
+  PASS  JSON 截图字段是相对路径  -> 记录.assets/turn-02.png
+  PASS  JSON 里没有 base64 截图
+  PASS  JSON 有结束时间与时长
+  PASS  取消保存 → canceled 且不报错  -> {"ok":false,"canceled":true}
+  PASS  会话不存在 → 中文错误且不写文件  -> {"ok":false,"error":"找不到这场面试记录"}
+  PASS  非法格式 → 明确拒绝  -> {"ok":false,"error":"不支持的导出格式"}
+  PASS  截图文件丢失时仍能导出（文字优先）  -> {"ok":true,"path":"C:\\Users\\15539\\AppData\\Local\\Temp\\ia-export-1793331472149\\out\\孤儿.md","shots":0}
+  PASS  没复制到图就不留空 assets 目录
+  PASS  正文不再引用不存在的图片
+
+==================== 汇总 ====================
+共 27 项，通过 27，失败 0

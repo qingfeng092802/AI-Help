@@ -1,0 +1,240 @@
+/**
+ * 转写片段合并与内容判定。
+ *
+ * 两个问题分开处理：
+ *  1. **合并**：火山服务端的 VAD 会在检测到停顿时就把当前这段定稿（end_window_size=900ms），
+ *     面试官说话中间一个换气/卡顿，一句话会被切成两三条。`isCompleteUtterance` 负责
+ *     判断"这句看起来说完了没有"，由渲染层配合静默窗口决定什么时候真正提问。
+ *  2. **过滤**：ASR 会把「嗯」「对」「OK」这类应答词也定稿成一句。如果照单全收，
+ *     一个「嗯」就会触发一整段自我介绍（2026-10-18 的真实场次里发生了 24 次）。
+ *     `classifyUtterance` 负责判断"这句话值不值得问 AI"。
+ */
+
+/**
+ * 判定一句是不是「说完了」。
+ *
+ * 注意：这条规则**不能**单独用来决定是否提问。火山给每条定稿都会自动加标点，
+ * 所以被切断的碎片同样以「。」结尾 —— 真实场次里 96 条转写有 68 条因此被当成
+ * 完整句立即提问。真正的提问时机由渲染层的静默窗口决定。
+ */
+const SENTENCE_END = /[。．.？！?!]\s*[”"’'』」）)】\]]?\s*$/
+
+export function isCompleteUtterance(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed) return false
+  return SENTENCE_END.test(trimmed)
+}
+
+/* ==========================================================================
+ * 内容判定：这句话值不值得问 AI
+ * ========================================================================== */
+
+const PUNCT = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g
+
+/** 整句只有这些词 → 纯应答，不构成问题 */
+const FILLER =
+  /^(嗯+|哦+|噢+|啊+|呀+|哈+|对+|行+|好+|是+|ok|okay|明白|收到|可以|没问题|喂|在|在的|是的|对的|挺好|不错|谢谢|辛苦了)$/i
+
+/** 疑问 / 请求信号：短句必须命中其一才允许提问 */
+const ASK_MARK =
+  /(吗|呢|吧|什么|啥|怎么|怎样|为什么|为啥|哪些|哪个|哪块|哪一|多少|如何|是不是|能不能|可不可以|会不会|有没有|对不对|讲讲|说说|介绍|解释|聊聊|谈谈|展开|描述|举例|区别|原理|思路|看法|意见|评价|用过|做过|学过|继续|接着|往下|然后呢|说一下|讲一下)/
+
+/** 薪资信号：允许「11K左右」这种 6 字短答通过（配合 ASR 纠错 11克→11K） */
+const SALARY = /(薪|工资|待遇|期望|\d+\s*[Kk]|[0-9一二三四五六七八九十]+\s*万)/
+
+const CLOSING = /(先聊到这|今天就到这|先到这里|面试结束|结束了|等通知|再见|拜拜|谢谢|辛苦了)/
+const GREETING = /^(喂|您好|你好|能听到|听得到|听得到吗|能听见)/
+
+/** 有效字数下限（去标点、去语气词后） */
+const MIN_ASK_CORE = 2
+
+/**
+ * 短句豁免线：≤ 该长度且没有疑问信号 → 视为无提问意图。
+ *
+ * 取 9 是拿真实数据标定的：本场被这条规则拦下的是「材料学」「传热学」「联调」
+ * 「11克左右」「没有实习哈」这类点题/附和，下一句面试官都会完整复述；
+ * 而「物理呢？」「数学怎么样？」「专业课都有啥？」这些真问题靠疑问词全部保留。
+ */
+const SHORT_CORE = 9
+
+/**
+ * 以问号结尾且有效字数达到这个值，才可以立即提问（不等待静默窗口）。
+ * 低于它的问句（「物理呢？」）继续等一会儿，避免和后半句被拆成两次提问。
+ *
+ * 2026-10-23 从 10 降到 6：真实日志里「你都做过什么项目？」（8 字 + 问号）
+ * 明明是一句完整的话，却因为差 2 个字白等 1200ms。
+ */
+export const IMMEDIATE_QUESTION_MIN = 6
+
+/**
+ * 「像一句话」的标记词：请、介绍、说说、什么、怎么……
+ *
+ * 句号结尾的转写默认是**可能还要接**的（ASR 常把一句话拆成两段），
+ * 只有句子里本来就有请求或疑问的骨架时，才敢直接提问。
+ * 用白名单而不是「长度够了就算」——「我觉得这个方案可以。」这种陈述句
+ * 后面往往还跟着半句，提前提问会把话截断。
+ */
+const ASK_SHAPE =
+  /(吗|呢|什么|怎么|怎样|为什么|为何|如何|哪|多少|几个|是否|是不是|有没有|能不能|可不可以|请|介绍|说说|讲讲|聊聊|谈谈|解释|举(个|一个)?例子|对比|区别|评价|看(法|一看)|了解)/
+
+/**
+ * 渲染层静默窗口：最后一段转写之后等这么久没有新内容，才真正提问。
+ *
+ * 必须**大于**服务端 VAD 的 `end_window_size`（900ms），否则两条独立定稿分句
+ * 天然相隔 ≥900ms，定时器总是先到期，等于没合并。留 300ms 余量应对网络抖动。
+ */
+export const FRAGMENT_MERGE_MS = 1200
+
+/** 单条问题最多攒这么久，防止面试官连续说话时一直不提问 */
+export const MAX_PENDING_MS = 2600
+
+export type UtteranceVerdict =
+  | { action: 'ask'; kind: 'question' | 'social'; reason: string }
+  | { action: 'drop'; reason: '太短' | '语气词' | '无提问意图' }
+
+/**
+ * 只剥首尾的语气词。
+ *
+ * 绝不能剥「吧 / 呢 / 吗」—— 它们是疑问语气，剥掉会把「物理呢？」「也不着急吧」
+ * 误判成无意图短句。这一点在真实数据上踩过。
+ */
+function stripFillers(core: string): string {
+  let s = core
+  for (let i = 0; i < 4; i += 1) {
+    const next = s
+      .replace(/^(嗯|哦|噢|啊|哎|唉|那|好|行|对|是|ok)+/i, '')
+      .replace(/(嗯|哦|噢|啊|呀|哈)+$/g, '')
+    if (next === s) break
+    s = next
+  }
+  return s
+}
+
+/**
+ * 问候后面还剩下多少「有内容的字」，就不再算纯寒暄。
+ *
+ * 2026-10-20 真实回放里，「你好，请做一下自我介绍。」被判成 social，
+ * 系统提示词加上「一句不超过 20 字回应」，答案变成
+ * 「你好，我这边准备好了，可以开始。」——开场第一题直接废掉。
+ * `GREETING` 只锚定开头，而真实面试里寒暄和正题几乎总是同一句。
+ */
+const GREETING_TAIL_MIN = 6
+
+/** 剥掉开头的问候语和紧随其后的标点，剩下的是「正题」 */
+function stripGreeting(text: string): string {
+  return text.replace(GREETING, '').replace(/^[\s，,、。.！!~～：:]+/, '')
+}
+
+/**
+ * 判断一条定稿转写该不该送去提问。
+ *
+ * 顺序很重要：问候/收尾必须在长度判断之前（否则 1 个字的「喂」会被丢掉，
+ * 候选人就显得没礼貌）；问号豁免必须在短句规则之前（否则「Python？」会被误杀）。
+ */
+export function classifyUtterance(raw: string): UtteranceVerdict {
+  const text = String(raw ?? '').trim()
+  if (!text) return { action: 'drop', reason: '太短' }
+
+  /**
+   * 只有「纯寒暄」才算 social。带正题的（「你好，请做一下自我介绍」）
+   * 要继续往下走，按普通问题处理——否则 20 字的寒暄预算会把整道题压成一句客套。
+   */
+  if (GREETING.test(text) && stripGreeting(text).replace(PUNCT, '').length < GREETING_TAIL_MIN) {
+    return { action: 'ask', kind: 'social', reason: '问候' }
+  }
+  if (CLOSING.test(text)) return { action: 'ask', kind: 'social', reason: '收尾' }
+
+  const core = text.replace(PUNCT, '')
+  if (core.length < MIN_ASK_CORE) return { action: 'drop', reason: '太短' }
+
+  const body = stripFillers(core)
+  if (!body || FILLER.test(body)) return { action: 'drop', reason: '语气词' }
+
+  const endsWithQuestion = /[？?]\s*$/.test(text)
+  if (
+    body.length <= SHORT_CORE &&
+    !ASK_MARK.test(body) &&
+    !endsWithQuestion &&
+    !SALARY.test(body)
+  ) {
+    return { action: 'drop', reason: '无提问意图' }
+  }
+
+  return { action: 'ask', kind: 'question', reason: 'ok' }
+}
+
+/** 合并后的这句话是否已经长到可以直接提问（问号 + 足够长） */
+export function isImmediateQuestion(text: string): boolean {
+  const trimmed = String(text ?? '').trim()
+  if (!trimmed) return false
+  const core = trimmed.replace(PUNCT, '')
+  if (core.length < IMMEDIATE_QUESTION_MIN) return false
+
+  // 问号结尾：几乎肯定是完整问句，直接提问
+  if (/[？?]\s*$/.test(trimmed)) return true
+
+  /**
+   * 句号结尾：默认还要等静默窗口，但**带请求/疑问骨架**的句子例外。
+   *
+   * 2026-10-23 真实日志：面试官说「请介绍一下你自己。」，ASR 定稿后
+   * 系统白等 1200ms 才提问——用户感知就是「两秒多才出答案」。
+   * 这类句子结构已经完整，再等只是在等一句不会来的续话。
+   *
+   * 只认 `。` 不认 `，`：逗号结尾明显是半句。
+   */
+  if (/[。.]\s*$/.test(trimmed)) return ASK_SHAPE.test(core)
+
+  return false
+}
+
+/* ==========================================================================
+ * 重复提问检测
+ * ========================================================================== */
+
+function normalizeForCompare(text: string): string {
+  return text
+    .replace(PUNCT, '')
+    .replace(/^(嗯|哦|噢|啊|哎|唉|那|好|行|对|是)+/, '')
+    .toLowerCase()
+}
+
+function bigrams(value: string): Set<string> {
+  const set = new Set<string>()
+  for (let i = 0; i < value.length - 1; i += 1) set.add(value.slice(i, i + 2))
+  if (value.length === 1) set.add(value)
+  return set
+}
+
+/**
+ * 两句提问的相似度（Dice 系数，0..1）。
+ *
+ * 用字符二元组而不是编辑距离：中文短句里换个语序、少个主语很常见，
+ * 「你先简单自我介绍一下」和「简单介绍一下你自己」二元组重合度依然很高。
+ *
+ * 只用来识别**近乎逐字重复**（本场 Q5 与 Q8 的答案逐字相同），
+ * 语义级改写交给提示词里的「只答增量」规则。
+ */
+export function questionSimilarity(a: string, b: string): number {
+  const x = bigrams(normalizeForCompare(a))
+  const y = bigrams(normalizeForCompare(b))
+  if (!x.size || !y.size) return 0
+  let intersection = 0
+  for (const gram of x) if (y.has(gram)) intersection += 1
+  return (2 * intersection) / (x.size + y.size)
+}
+
+/** 判定为「同一问题」的阈值 */
+export const DUPLICATE_THRESHOLD = 0.75
+
+/**
+ * 连续追问时，判定「这段答案和上一段几乎重复」的阈值。
+ *
+ * 2026-10-25 真实会话：连着两次「还有吗？」，两段答案的 Dice 相似度是 **0.572**
+ * ——讲的是同一个批处理脚本，只换了叙述顺序。同一个话题换个角度再讲一遍，
+ * 相似度大约 0.3–0.4（同一场里「自我介绍」和「项目介绍」都提到两个项目，
+ * 实测 0.388），所以 0.45 能把「重复」和「相关」分开。
+ *
+ * 比 `DUPLICATE_THRESHOLD` 松：问题可以一字不差，答案不可能——
+ * 换个开头、调个顺序，字面相似度就掉下去了，但听感上还是同一段。
+ */
+export const ANSWER_REPEAT_THRESHOLD = 0.45

@@ -1,0 +1,326 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useAppStore } from '../lib/store'
+import Markdown from '../components/Markdown'
+import { EXPORT_FORMATS, type ExportFormat } from '@shared/export'
+
+/**
+ * 截图懒加载（BUG-02）。
+ * 截图已外置为独立文件、JSON 里只存相对路径，历史页要看图时才经 IPC 把那一张
+ * 读成 data: URL —— 面试现场完全不碰 base64，数据文件也不再膨胀。
+ * 旧数据里是内联 base64，主进程会原样返回，行为一致。
+ */
+function ShotImage({
+  turnId,
+  onPreview
+}: {
+  turnId: string
+  onPreview: (src: string) => void
+}): JSX.Element {
+  const [src, setSrc] = useState<string | null>(null)
+  const [missing, setMissing] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    void window.api.session.getScreenshot(turnId).then((dataUrl) => {
+      if (!alive) return
+      if (dataUrl) setSrc(dataUrl)
+      // 拿不到数据 = 文件被删/被外部清理；降级提示，别让骨架屏一直闪
+      else setMissing(true)
+    })
+    return () => {
+      alive = false
+    }
+  }, [turnId])
+
+  if (missing) {
+    return (
+      <div className="mb-3 flex h-[64px] items-center justify-center rounded-2xl border border-dashed border-app-border/20 text-[11px] text-app-muted">
+        图片已丢失（文件不在了）
+      </div>
+    )
+  }
+
+  if (!src) {
+    return <div className="mb-3 h-[120px] animate-pulse rounded-2xl border border-app-border/10 bg-app-border/10" />
+  }
+
+  return (
+    <div className="mb-3">
+      <img
+        src={src}
+        alt="截图"
+        className="max-h-[220px] cursor-pointer rounded-2xl border border-app-border/10"
+        onClick={() => onPreview(src)}
+      />
+    </div>
+  )
+}
+
+export default function HistoryPage(): JSX.Element {
+  const sessions = useAppStore((state) => state.sessions)
+  const reloadSessions = useAppStore((state) => state.reloadSessions)
+  const showToast = useAppStore((state) => state.showToast)
+
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [previewImage, setPreviewImage] = useState<string | null>(null)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
+
+  const filtered = useMemo(() => {
+    const keyword = search.trim().toLowerCase()
+    const sorted = [...sessions].sort((a, b) => b.startedAt - a.startedAt)
+    if (!keyword) return sorted
+    return sorted.filter(
+      (session) =>
+        session.title.toLowerCase().includes(keyword) ||
+        session.role.toLowerCase().includes(keyword) ||
+        session.turns.some(
+          (turn) =>
+            turn.question.toLowerCase().includes(keyword) ||
+            turn.answer.toLowerCase().includes(keyword)
+        )
+    )
+  }, [sessions, search])
+
+  const selected = useMemo(
+    () => sessions.find((session) => session.id === selectedId) ?? filtered[0] ?? null,
+    [sessions, selectedId, filtered]
+  )
+
+  const removeSession = async (id: string): Promise<void> => {
+    if (!window.confirm('确定删除这条面试记录？')) return
+    await window.api.session.remove(id)
+    setSelectedId(null)
+    await reloadSessions()
+    showToast('记录已删除', 'success')
+  }
+
+  /**
+   * 导出。路径由主进程弹保存对话框选，这里只管格式。
+   * 截图会跟着复制到同名 `.assets/` 目录，所以提示里把张数也报出来——
+   * 否则用户会以为图片丢了。
+   */
+  const exportSession = async (format: ExportFormat): Promise<void> => {
+    if (!selected || exporting) return
+    setExportOpen(false)
+    setExporting(true)
+    try {
+      const result = await window.api.session.exportRecord(selected.id, format)
+      if (result.canceled) return
+      if (!result.ok) {
+        showToast(result.error || '导出失败', 'error')
+        return
+      }
+      const name = result.path ? result.path.split(/[\\/]/).pop() : '文件'
+      showToast(
+        result.shots ? `已导出「${name}」，含 ${result.shots} 张截图` : `已导出「${name}」`,
+        'success'
+      )
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  if (sessions.length === 0) {
+    return (
+      <div className="flex h-full items-center justify-center text-sm text-app-muted">
+        还没有面试记录
+      </div>
+    )
+  }
+
+  return (
+    <div className="grid h-full grid-cols-[320px_minmax(0,1fr)]">
+      {/* 会话列表 */}
+      <div className="flex min-h-0 flex-col border-r border-app-border/[0.06] p-4">
+        <div className="mb-3 px-1">
+          <input
+            className="input h-9 min-h-0 py-1.5 text-xs"
+            placeholder="搜索记录…"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
+          {filtered.map((session) => (
+            <button
+              key={session.id}
+              type="button"
+              onClick={() => setSelectedId(session.id)}
+              className={`rounded-2xl border px-3.5 py-3 text-left transition-colors ${
+                session.id === selected?.id
+                  ? 'border-accent/45 bg-accent/10'
+                  : 'border-transparent bg-app-border/[0.03] hover:bg-app-surface-2'
+              }`}
+            >
+              <span className="flex items-start gap-2">
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                  {session.title}
+                </span>
+                <span className={session.kind === 'mock' ? 'pill-info' : 'pill-success'}>
+                  {session.kind === 'mock' ? '模拟' : '正式'}
+                </span>
+              </span>
+              <span className="mt-1 block truncate text-xs text-app-muted">
+                {session.role || '未填写岗位'} · {session.turns.length} 个问题
+              </span>
+              <span className="mt-0.5 block text-[11px] text-app-muted/70">
+                {new Date(session.startedAt).toLocaleString('zh-CN')}
+              </span>
+            </button>
+          ))}
+          {filtered.length === 0 && (
+            <div className="px-2 py-6 text-center text-xs text-app-muted">没有匹配的记录</div>
+          )}
+        </div>
+      </div>
+
+      {/* 对话详情 */}
+      <div className="flex min-h-0 flex-col">
+        {selected ? (
+          <>
+            <div className="flex items-center gap-3 border-b border-app-border/[0.06] px-6 py-4">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-base font-semibold">{selected.title}</span>
+                  {selected.kind === 'mock' && selected.overallScore > 0 && (
+                    <span className={selected.overallScore > 0 ? 'pill-info' : 'pill-muted'}>
+                      {selected.overallScore} 分
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 text-xs text-app-muted">
+                  {selected.role || '未填写岗位'} · {new Date(selected.startedAt).toLocaleString('zh-CN')}
+                  {selected.endedAt ? ` — ${new Date(selected.endedAt).toLocaleTimeString('zh-CN')}` : ''}
+                </div>
+              </div>
+              <div className="relative">
+                <button
+                  type="button"
+                  className="btn-secondary h-9 px-3.5 text-xs"
+                  disabled={exporting}
+                  onClick={() => setExportOpen((open) => !open)}
+                  title="导出这一场面试的完整问答"
+                >
+                  {exporting ? '导出中…' : '导出'}
+                  <svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    className={`transition-transform ${exportOpen ? 'rotate-180' : ''}`}
+                  >
+                    <path d="m2.5 4.5 3.5 3.5 3.5-3.5" />
+                  </svg>
+                </button>
+
+                {exportOpen && (
+                  <>
+                    {/* 点空白处收起。用一层透明遮罩比给 document 挂监听更省事，也不会漏解绑 */}
+                    <div className="fixed inset-0 z-10" onClick={() => setExportOpen(false)} />
+                    <div className="absolute right-0 z-20 mt-1.5 w-52 overflow-hidden rounded-2xl border border-app-border/15 bg-app-surface shadow-xl">
+                      {EXPORT_FORMATS.map((format) => (
+                        <button
+                          key={format.id}
+                          type="button"
+                          className="flex w-full flex-col items-start gap-0.5 px-3.5 py-2.5 text-left transition-colors hover:bg-app-surface-2"
+                          onClick={() => void exportSession(format.id)}
+                        >
+                          <span className="flex w-full items-center gap-2 text-xs font-medium text-app-text">
+                            {format.label}
+                            <span className="ml-auto text-[10px] text-app-muted/70">
+                              {format.ext}
+                            </span>
+                          </span>
+                          <span className="text-[10px] leading-relaxed text-app-muted">
+                            {format.hint}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="btn-danger h-9 px-3.5 text-xs"
+                onClick={() => void removeSession(selected.id)}
+              >
+                删除
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
+              {selected.turns.length === 0 && (
+                <div className="py-10 text-center text-xs text-app-muted">还没有对话内容</div>
+              )}
+
+              {[...selected.turns]
+                .sort((a, b) => a.createdAt - b.createdAt)
+                .map((turn, index) => (
+                  <div key={turn.id} className="card p-4">
+                    <div className="mb-3 flex items-center gap-2">
+                      <span className="pill-muted">第 {index + 1} 题</span>
+                      {turn.speakerLabel === 'interviewer' && <span className="pill-info">面试官</span>}
+                      {turn.speakerLabel === 'candidate' && (
+                        <span className="pill-success">候选人</span>
+                      )}
+                      <span className="ml-auto text-[11px] text-app-muted">
+                        {new Date(turn.createdAt).toLocaleTimeString('zh-CN')}
+                      </span>
+                    </div>
+
+                    <div className="mb-3 rounded-2xl border border-app-border/10 bg-app-border/[0.03] px-4 py-3">
+                      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-app-muted">
+                        问题
+                      </div>
+                      <div className="whitespace-pre-wrap text-sm leading-relaxed">
+                        {turn.question}
+                      </div>
+                    </div>
+
+                    {turn.screenshotData && <ShotImage turnId={turn.id} onPreview={setPreviewImage} />}
+
+                    <div>
+                      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-app-muted">
+                        回答
+                      </div>
+                      <Markdown
+                        onLinkBlocked={(url) => showToast(`已拦截非 http(s) 链接：${url}`, 'error')}
+                      >
+                        {turn.answer}
+                      </Markdown>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </>
+        ) : (
+          <div className="flex h-full items-center justify-center text-xs text-app-muted">
+            从左侧选择一条记录
+          </div>
+        )}
+      </div>
+
+      {/* 截图大图预览 */}
+      {previewImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-10"
+          onClick={() => setPreviewImage(null)}
+        >
+          <img
+            src={previewImage}
+            alt="截图预览"
+            className="max-h-full max-w-full rounded-2xl"
+          />
+        </div>
+      )}
+    </div>
+  )
+}

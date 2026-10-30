@@ -1,0 +1,13 @@
+==================== 环境 ====================
+隔离根目录: C:\Users\15539\AppData\Local\Temp\ia-probe-1793331338039
+electron: 33.4.11 / chrome 130.0.6723.191
+平台: win32 x64
+
+悬浮窗: file:///D:/workbuddy%20outside/2026-10-16-18-34-55/AI-interview-Assistant-Windows/out/renderer/overlay.html
+悬浮窗自身 typeof window.api = object
+
+==================== 触发 window.open ====================
+window.open 返回: returned-null
+新增 webContents 数量: 0
+
+结论: 🟢 新窗口未创建 —— 说明默认行为被拦住（或本次调用被拒绝）

@@ -1,0 +1,257 @@
+import { test, expect } from '@playwright/test'
+import fs from 'node:fs'
+import path from 'node:path'
+import { startStubAI, type StubServer } from './helpers/stub-ai-server'
+import { launchApp, type LaunchedApp } from './helpers/harness'
+
+/**
+ * 第一层场景三：悬浮窗的尺寸、持久化与跨窗口状态同步。
+ *
+ * 这里测的全是「只有真窗口才有」的东西：
+ *  - 原生 BrowserWindow 的 bounds 到底变没变（不是 React state 变没变）；
+ *  - 拖完的尺寸有没有写回 settings.json；
+ *  - 主窗口点开关，悬浮窗那边收不收到广播；反过来点 ✕，主窗口状态跟不跟。
+ */
+
+let stub: StubServer
+
+test.beforeAll(async () => {
+  stub = await startStubAI()
+})
+
+test.afterAll(async () => {
+  await stub.close()
+})
+
+function readSettings(userDataDir: string): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(path.join(userDataDir, 'settings.json'), 'utf-8'))
+}
+
+/** 主进程视角的「悬浮窗现在可见吗」——不看 DOM，看窗口 */
+function overlayVisible(app: LaunchedApp): Promise<boolean> {
+  return app.app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find((item) =>
+      item.webContents.getURL().includes('overlay.html')
+    )
+    return window?.isVisible() ?? false
+  })
+}
+
+test('拖动手柄改尺寸：原生窗口变大，尺寸写回设置', async () => {
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.showOverlay()
+
+    const before = await app.boundsOf('overlay')
+    expect(before).not.toBeNull()
+    /**
+     * 不写死 620：Windows 会给无边框窗口加一个最小跟踪尺寸，
+     * 实测设置里写 620、`getBounds()` 报 624。所以基准一律现场量。
+     */
+    const innerBefore = await app.overlay.evaluate(() => window.innerWidth)
+
+    /**
+     * 用**合成 PointerEvent** 而不是 `page.mouse`。
+     *
+     * 手柄的算法读的是 `event.screenX / screenY` 的差值，而 CDP 派发的鼠标事件里
+     * screenX 由 Chromium 按窗口位置换算，跨环境不稳。直接给定 screenX 就等于
+     * 把「拖了多远」这个输入固定下来，测的是处理逻辑本身。
+     */
+    await app.overlay.evaluate(() => {
+      const grip = document.querySelector('[data-testid="overlay-resize"]')
+      if (!grip) throw new Error('找不到缩放手柄')
+      const fire = (target: EventTarget, type: string, x: number, y: number): void => {
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            screenX: x,
+            screenY: y,
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1
+          })
+        )
+      }
+      fire(grip, 'pointerdown', 100, 100)
+      fire(window, 'pointermove', 220, 140)
+      fire(window, 'pointerup', 220, 140)
+    })
+
+    await expect
+      .poll(async () => (await app.boundsOf('overlay'))?.width ?? 0, { timeout: 10_000 })
+      .toBe(innerBefore + 120)
+    const after = await app.boundsOf('overlay')
+    expect(after!.height).toBe(before!.height + 40)
+
+    // 尺寸要落盘，否则重启就白拖了（写入是防抖的，所以用 poll）
+    await expect
+      .poll(() => readSettings(app.userDataDir).overlayWidth as number, { timeout: 10_000 })
+      .toBe(innerBefore + 120)
+    expect(readSettings(app.userDataDir).overlayHeight).toBe(before!.height + 40)
+  } finally {
+    await app.close()
+  }
+})
+
+test('收起成圆环再展开：尺寸回到收起前，不重置成默认值', async () => {
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.showOverlay()
+    const expandedBefore = await app.boundsOf('overlay')
+
+    await app.overlay.locator('[data-testid="overlay-collapse"]').click()
+
+    await expect
+      .poll(async () => (await app.boundsOf('overlay'))?.width ?? 0, { timeout: 10_000 })
+      .toBe(44)
+
+    // 收起态只剩一个透明圆环
+    await expect(app.overlay.locator('[data-testid="overlay-expand-ring"]')).toBeVisible()
+    await expect(app.overlay.locator('[data-testid="overlay-shell"]')).toHaveCount(0)
+
+    await app.overlay.locator('[data-testid="overlay-expand-ring"]').click()
+
+    await expect
+      .poll(async () => (await app.boundsOf('overlay'))?.width ?? 0, { timeout: 10_000 })
+      .toBe(expandedBefore!.width)
+    const expanded = await app.boundsOf('overlay')
+    expect(expanded!.height).toBe(expandedBefore!.height)
+    await expect(app.overlay.locator('[data-testid="overlay-shell"]')).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
+test('字号改了要落盘，重启应用后仍然生效（渲染出来也是新字号）', async () => {
+  /**
+   * `keepOnClose` 必须开：本用例要**重启**，第一次 `close()` 如果把临时目录删了，
+   * 第二步就没有 `settings.json` 可读，「重启后还在」这条断言会退化成 ENOENT。
+   */
+  const first = await launchApp({ apiUrl: stub.url, keepOnClose: true })
+  const userDataDir = first.userDataDir
+  let second: LaunchedApp | null = null
+  try {
+    await first.main.locator('[data-testid="nav-settings"]').click()
+
+    /**
+     * range 输入框不能 `fill`，只能改 value 再派发 input。
+     * 必须走**原生 setter**：React 会在 input 元素上挂一个 value 描述符，
+     * 直接 `input.value = '18'` 会被它吞掉，React 收不到变更。
+     */
+    await first.main.locator('[data-testid="settings-font-size"]').evaluate((element) => {
+      const input = element as HTMLInputElement
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(input, '18')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+    await expect(first.main.locator('[data-testid="settings-font-size-value"]')).toHaveText('18 px')
+    await expect
+      .poll(() => readSettings(userDataDir).overlayFontSize as number, { timeout: 10_000 })
+      .toBe(18)
+
+    await first.close()
+
+    // 复用同一个 userData 重新拉起 = 真的重启一次应用
+    second = await launchApp({ apiUrl: stub.url, reuseUserDataDir: userDataDir })
+    const persisted = await second.overlay.evaluate(async () => {
+      const settings = await window.api.settings.get()
+      return settings.overlayFontSize as number
+    })
+    expect(persisted).toBe(18)
+
+    // 光「设置里读得到」不够，要看到它真的作用在回答区上
+    await second.main.locator('[data-testid="setup-role"]').fill('仿真与 AI 应用助理工程师')
+    await second.main.locator('[data-testid="setup-start"]').click()
+    await expect(second.main.locator('[data-testid="setup-end"]')).toBeVisible()
+
+    await second.overlay.evaluate(async () => {
+      const sessions = await window.api.session.list()
+      await window.api.ai.ask({
+        requestId: 'e2e-font',
+        sessionId: sessions[0].id,
+        question: '死锁怎么避免'
+      })
+    })
+
+    await expect(second.overlay.locator('[data-testid="overlay-turn"]')).toHaveCount(1)
+    const fontSize = await second.overlay
+      .locator('[data-testid="overlay-turn"] div[style*="font-size"]')
+      .first()
+      .evaluate((element) => getComputedStyle(element).fontSize)
+    expect(fontSize).toBe('18px')
+  } finally {
+    await first.close()
+    await second?.close()
+    // 复用模式不删目录，这里手工收尾
+    fs.rmSync(path.dirname(userDataDir), { recursive: true, force: true })
+  }
+})
+
+test('跨窗口广播：主窗口开提示板 → 悬浮窗可见；悬浮窗点 ✕ → 主窗口状态跟着变', async () => {
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    const toggle = app.main.locator('[data-testid="sidebar-overlay-toggle"]')
+    await expect(toggle).toHaveAttribute('data-visible', 'false')
+    expect(await overlayVisible(app)).toBe(false)
+
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('data-visible', 'true')
+    await expect.poll(() => overlayVisible(app), { timeout: 10_000 }).toBe(true)
+
+    /**
+     * 从悬浮窗点 ✕ 关掉自己，主窗口的开关必须同步回落。
+     * 用 dispatchEvent 而不是 click：窗口刚被显示，Playwright 的可操作性检查
+     * 在 `focusable:false` 的窗口上偶尔会判失败，这里要测的是广播不是命中率。
+     */
+    await app.overlay.locator('[data-testid="overlay-close"]').dispatchEvent('click')
+
+    await expect(toggle).toHaveAttribute('data-visible', 'false', { timeout: 10_000 })
+    await expect.poll(() => overlayVisible(app), { timeout: 10_000 }).toBe(false)
+  } finally {
+    await app.close()
+  }
+})
+
+test('音频采集走 Mock：点麦克风会调到 getUserMedia，不会碰真设备', async () => {
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.main.locator('[data-testid="setup-role"]').fill('仿真与 AI 应用助理工程师')
+    await app.main.locator('[data-testid="setup-start"]').click()
+    await expect(app.main.locator('[data-testid="setup-end"]')).toBeVisible()
+
+    expect(await app.mediaCalls()).toEqual({ getUserMedia: 0, getDisplayMedia: 0 })
+
+    await app.overlay.locator('[data-testid="overlay-source-microphone"]').click()
+
+    // Mock 被调用 = 采集链路真的走到了 navigator.mediaDevices
+    await expect
+      .poll(async () => (await app.mediaCalls()).getUserMedia, { timeout: 10_000 })
+      .toBe(1)
+
+    // 采集起来了才会把麦克风按钮标成当前源
+    await expect(app.overlay.locator('[data-testid="overlay-source-microphone"]')).toHaveAttribute(
+      'data-active',
+      'true'
+    )
+
+    // 系统音频那条分支走 getDisplayMedia，且必须有音频轨
+    await app.overlay.locator('[data-testid="overlay-source-system"]').click()
+    await expect
+      .poll(async () => (await app.mediaCalls()).getDisplayMedia, { timeout: 10_000 })
+      .toBe(1)
+    await expect(app.overlay.locator('[data-testid="overlay-source-system"]')).toHaveAttribute(
+      'data-active',
+      'true'
+    )
+
+    // 切回静音，把采集停掉，别把假流留到用例结束
+    await app.overlay.locator('[data-testid="overlay-source-mute"]').click()
+    await expect(app.overlay.locator('[data-testid="overlay-source-mute"]')).toHaveAttribute(
+      'data-active',
+      'true'
+    )
+  } finally {
+    await app.close()
+  }
+})

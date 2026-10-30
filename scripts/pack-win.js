@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+/**
+ * 打包入口（`npm run dist`）。
+ *
+ * 做四件事：
+ *   1. 清掉 dist/win-unpacked（应用开着的话 asar 被占用，必须提前报错而不是打一半）
+ *   2. 调 electron-builder 出 nsis + portable 两个包
+ *   3. 把 docs/使用说明.txt 渲染版本号后写进 dist/
+ *   4. 核对产物齐不齐（少一个就明确报出来）
+ *
+ * ── 关于 `-c.win.signAndEditExecutable=false` ──
+ * 默认配置里 electron-builder 会解压 winCodeSign 去调 rcedit 写图标和版本信息。
+ * 那个包里带 macOS 的 .dylib 符号链接，在没开开发者模式 / 非提权的 Windows 上
+ * 解压会报 `Cannot create symbolic link`，整个打包中断。
+ *
+ * 所以这里改成「先试带图标，失败再降级」：
+ *   · 带图标 = 任务栏、exe 属性里显示的是自己的图标（正式分发要这个）
+ *   · 降级   = Electron 默认图标，功能不受影响
+ * 降级会打印醒目警告，不会静默。
+ *
+ * 想彻底修好：用管理员权限跑一次
+ *   npm run build:win
+ * 让 winCodeSign 正常解压进 %LOCALAPPDATA%\electron-builder\Cache\winCodeSign-2.6.0，
+ * 之后这里就一直走带图标那条路了。
+ */
+const { spawnSync } = require('child_process')
+const fs = require('fs')
+const path = require('path')
+
+const root = path.resolve(__dirname, '..')
+const pkg = require(path.join(root, 'package.json'))
+const distDir = path.join(root, 'dist')
+
+/** electron-builder 的 CLI 入口。不走 npx：这台机器上只有 unix 风格的 npx 脚本，
+ *  `npx.cmd` 不存在，spawn 会 ENOENT 并静默返回 status=null（表现为「1 秒就失败」，
+ *  而且一行 builder 输出都没有）。直接用当前 node 跑 CLI，跨平台且不受 PATH 影响。 */
+const builderCli = require.resolve('electron-builder/cli.js')
+
+/** @param {string[]} args @returns {number} 退出码 */
+function runBuilder(args) {
+  const res = spawnSync(
+    process.execPath,
+    [builderCli, '--win', '--config', 'electron-builder.yml', ...args],
+    { cwd: root, stdio: 'inherit' }
+  )
+  if (res.error) {
+    console.error('[pack] 起不来 electron-builder：', res.error.message)
+    return 1
+  }
+  return res.status ?? 1
+}
+
+/* ────────────────────────── 1. 预清理 ────────────────────────── */
+
+const unpacked = path.join(distDir, 'win-unpacked')
+if (fs.existsSync(unpacked)) {
+  try {
+    fs.rmSync(unpacked, { recursive: true, force: true })
+  } catch (error) {
+    console.error('[pack] 删不掉 dist/win-unpacked，应用是不是还开着？', error.message)
+    process.exit(1)
+  }
+}
+
+/* ────────────────────────── 2. 出包 ────────────────────────── */
+
+let rceditApplied = true
+let code = runBuilder([])
+if (code !== 0) {
+  console.warn('\n[pack] 带图标打包失败（多半是 winCodeSign 解压不了），降级重试…\n')
+  rceditApplied = false
+  code = runBuilder(['-c.win.signAndEditExecutable=false'])
+  if (code !== 0) {
+    console.error(`\n[pack] 打包失败，退出码 ${code}`)
+    process.exit(code)
+  }
+}
+
+/* ────────────────────── 3. 渲染使用说明 ────────────────────── */
+
+const docSrc = path.join(root, 'docs', '使用说明.txt')
+if (fs.existsSync(docSrc)) {
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  const rendered = fs
+    .readFileSync(docSrc, 'utf8')
+    .replace(/\{\{VERSION\}\}/g, pkg.version)
+    .replace(/\{\{BUILD_DATE\}\}/g, stamp)
+  // 带 BOM：记事本双击打开不乱码
+  fs.writeFileSync(path.join(distDir, '使用说明.txt'), '\uFEFF' + rendered, 'utf8')
+  console.log(`[pack] 使用说明已渲染：v${pkg.version} / ${stamp}`)
+} else {
+  console.warn('[pack] 找不到 docs/使用说明.txt，跳过')
+}
+
+/* ────────────────────── 4. 产物核对 ────────────────────── */
+
+const exes = fs
+  .readdirSync(distDir)
+  .filter((name) => name.startsWith('InterviewAssistant-') && name.endsWith('.exe'))
+  .map((name) => {
+    const size = fs.statSync(path.join(distDir, name)).size
+    return { name, mb: (size / 1024 / 1024).toFixed(1) }
+  })
+
+console.log(`\n[pack] ${pkg.name}@${pkg.version} 产物：`)
+for (const item of exes) console.log(`  dist/${item.name}  (${item.mb} MB)`)
+
+// 配置里声明了 nsis + portable 两个 target，缺一个就是承诺了没兑现
+const hasInstaller = exes.some((e) => e.name.includes('-win-x64.exe'))
+const hasPortable = exes.some((e) => e.name.includes('-portable.exe'))
+if (!hasInstaller) console.warn('\n[pack] ⚠️ 缺少安装版（*-win-x64.exe）')
+if (!hasPortable) console.warn('\n[pack] ⚠️ 缺少免安装版（*-portable.exe）')
+
+if (!rceditApplied) {
+  console.warn(
+    '\n[pack] ⚠️ 本次是降级产物：exe 图标与版本信息仍是 Electron 默认值。' +
+      '\n       正式对外分发前，用管理员权限跑 npm run build:win 重新出包。'
+  )
+}
+
+console.log('\n[pack] 冒烟：python _qa/smoke-packaged.py')

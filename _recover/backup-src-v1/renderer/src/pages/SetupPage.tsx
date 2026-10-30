@@ -1,0 +1,331 @@
+import { useMemo, useState } from 'react'
+import { useAppStore } from '../lib/store'
+import { selectActiveSession } from '@shared/sessions'
+import { buildInterviewContext } from '../lib/context'
+import Markdown from '../components/Markdown'
+
+export default function SetupPage(): JSX.Element {
+  const draft = useAppStore((state) => state.draft)
+  const patchDraft = useAppStore((state) => state.patchDraft)
+  const knowledgeBases = useAppStore((state) => state.knowledgeBases)
+  const sessions = useAppStore((state) => state.sessions)
+  const setOverlayVisible = useAppStore((state) => state.setOverlayVisible)
+  const setPage = useAppStore((state) => state.setPage)
+  const showToast = useAppStore((state) => state.showToast)
+  const reloadSessions = useAppStore((state) => state.reloadSessions)
+
+  /**
+   * 进行中的会话直接从 sessions 派生（与提示板共用 `selectActiveSession`）。
+   * 不再维护第二份内存状态，否则重启后主窗口会「忘记」自己在面试中（见 BUG-07）。
+   */
+  const activeSession = useMemo(() => selectActiveSession(sessions), [sessions])
+
+  const [researching, setResearching] = useState(false)
+  const [starting, setStarting] = useState(false)
+
+  const toggleKB = (id: string): void => {
+    const next = draft.activeKBIds.includes(id)
+      ? draft.activeKBIds.filter((item) => item !== id)
+      : [...draft.activeKBIds, id]
+    patchDraft({ activeKBIds: next })
+  }
+
+  const generateResearch = async (): Promise<void> => {
+    const companyName = draft.companyName.trim()
+    const url = draft.companyUrl.trim()
+    if (!companyName && !url) {
+      showToast('请先填写公司名称或官网地址', 'error')
+      return
+    }
+    setResearching(true)
+    try {
+      /**
+       * 有公司名就走联网检索（覆盖新闻/产品/融资，比首页全面），
+       * 只有官网地址时退回抓那一页。两条路都不需要用户自己选。
+       */
+      const result = (await window.api.ai.researchCompany(
+        companyName ? { companyName } : { url }
+      )) as {
+        title: string
+        summary: string
+      }
+      patchDraft({ research: result.summary })
+      showToast(
+        companyName ? '已联网检索并生成，请人工核对' : '已按官网内容生成，请人工核对',
+        'success'
+      )
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '公司调研失败', 'error')
+    } finally {
+      setResearching(false)
+    }
+  }
+
+  const startInterview = async (): Promise<void> => {
+    if (!draft.role.trim()) {
+      showToast('请先填写目标岗位', 'error')
+      return
+    }
+    setStarting(true)
+    try {
+      await window.api.session.create({
+        title: `${draft.role.trim()} · ${new Date().toLocaleString('zh-CN', {
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit'
+        })}`,
+        role: draft.role.trim(),
+        context: buildInterviewContext(draft),
+        activeKBIds: draft.activeKBIds,
+        kind: 'formal'
+      })
+
+      // 不写入任何内存态：重取 sessions 后，activeSession 会自动派生出这条新会话
+      await reloadSessions()
+      await window.api.overlay.show()
+      setOverlayVisible(true)
+      showToast('面试已开始，提示板已显示在屏幕顶部', 'success')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '无法开始面试', 'error')
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  const stopInterview = async (): Promise<void> => {
+    if (!activeSession) return
+    /**
+     * 结束面试必须走 `session:end`（而不是 update({ endedAt })）：
+     * 识别与音频链路的状态都在主进程 / 提示板页面里，只有这条通道会一并停掉它们。
+     *
+     * 这里**不自己调用 overlay.hide()** —— 提示板收到 `session:ended` 后会先停掉
+     * 本地音频采集、清空会话引用，再把自己的窗口收起来。由提示板负责隐藏，
+     * 才能保证「音频已停」严格早于「窗口隐藏」（隐藏窗口并不会停止页面里的采集）。
+     */
+    await window.api.session.end(activeSession.id)
+    await reloadSessions()
+    showToast('面试已结束，记录已保存到「历史记录」', 'success')
+  }
+
+  return (
+    <div className="mx-auto max-w-[880px] px-8 py-9">
+      <header className="mb-8">
+        <h1 className="text-[34px] font-bold leading-tight tracking-tight">Interview AI</h1>
+        <p className="mt-1.5 text-sm text-app-muted">
+          更聪明地准备，拿下下一场面试。语音识别 · 实时回答 · 个人知识库 · 截图问答
+        </p>
+      </header>
+
+      {/* 目标岗位与 JD */}
+      <section className="card mb-4">
+        <h2 className="mb-4 text-base font-semibold">目标岗位与 JD</h2>
+        <div className="mb-4">
+          <label className="label">目标岗位</label>
+          <input
+            className="input"
+            data-testid="setup-role"
+            placeholder="例如：高级前端工程师 / 产品经理"
+            value={draft.role}
+            onChange={(event) => patchDraft({ role: event.target.value })}
+          />
+        </div>
+        <div>
+          <label className="label">岗位描述 (JD)</label>
+          <textarea
+            className="input min-h-[132px]"
+            data-testid="setup-jd"
+            placeholder="把岗位职责与要求粘贴到这里，AI 会据此调整回答侧重点"
+            value={draft.jd}
+            onChange={(event) => patchDraft({ jd: event.target.value })}
+          />
+        </div>
+      </section>
+
+      {/* 公司信息 */}
+      <section className="card mb-4">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold">公司信息</h2>
+          <button
+            type="button"
+            className="btn-secondary h-9 px-3.5 text-xs"
+            disabled={researching}
+            onClick={generateResearch}
+          >
+            {researching ? '正在调研…' : '生成公司调研'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="label">公司名称</label>
+            <input
+              className="input"
+              data-testid="setup-company-name"
+              placeholder="例如：字节跳动"
+              value={draft.companyName}
+              onChange={(event) => patchDraft({ companyName: event.target.value })}
+            />
+          </div>
+          <div>
+            <label className="label">公司官网</label>
+            <input
+              className="input"
+              data-testid="setup-company-url"
+              placeholder="https://example.com（可选）"
+              value={draft.companyUrl}
+              onChange={(event) => patchDraft({ companyUrl: event.target.value })}
+            />
+          </div>
+        </div>
+
+        {/**
+         * 这一行必须写清「调研是从哪来的」，否则用户会以为 AI 凭空知道这家公司，
+         * 拿错误的信息去面试。公司名走联网检索，只填官网走抓页面。
+         */}
+        <p className="mt-2 text-xs text-app-muted">
+          {draft.companyName.trim()
+            ? '「生成公司调研」会联网检索这家公司的公开资料（业务、产品、近期动态），约 3–5 秒。'
+            : draft.companyUrl.trim()
+              ? '「生成公司调研」会抓取你填的官网页面来总结。填了公司名称会改为联网检索，信息更全。'
+              : '填公司名称可联网检索公开资料；只填官网地址则抓取该页面。'}
+        </p>
+
+        <div className="mt-4">
+          <label className="label">公司备注</label>
+          <textarea
+            className="input min-h-[80px]"
+            placeholder="你了解到的公司业务、团队、技术栈等信息"
+            value={draft.companyNotes}
+            onChange={(event) => patchDraft({ companyNotes: event.target.value })}
+          />
+        </div>
+
+        {draft.research && (
+          <div className="mt-4 rounded-2xl border border-app-border/10 bg-app-border/[0.03] p-4">
+            <div className="mb-2 text-xs font-medium uppercase tracking-wide text-app-muted">
+              调研摘要
+            </div>
+            <Markdown
+              onLinkBlocked={(url) => showToast(`已拦截非 http(s) 链接：${url}`, 'error')}
+            >
+              {draft.research}
+            </Markdown>
+          </div>
+        )}
+      </section>
+
+      {/* 知识库选择 */}
+      <section className="card mb-4">
+        <h2 className="mb-1 text-base font-semibold">为本场面试选择知识库</h2>
+        <p className="mb-4 text-xs text-app-muted">
+          只有勾选的知识库内容会作为上下文发送给模型
+        </p>
+
+        {knowledgeBases.length === 0 ? (
+          <button
+            type="button"
+            className="btn-secondary w-full"
+            onClick={() => setPage('knowledge')}
+          >
+            还没有知识库，去创建
+          </button>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {knowledgeBases.map((kb) => {
+              const active = draft.activeKBIds.includes(kb.id)
+              return (
+                <button
+                  key={kb.id}
+                  type="button"
+                  data-testid={`setup-kb-${kb.id}`}
+                  data-active={active}
+                  onClick={() => toggleKB(kb.id)}
+                  className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors ${
+                    active
+                      ? 'border-accent/45 bg-accent/10'
+                      : 'border-app-border/10 bg-app-border/[0.03] hover:bg-app-surface-2'
+                  }`}
+                >
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] font-bold ${
+                      active
+                        ? 'border-accent bg-accent text-white'
+                        : 'border-app-border/25 text-transparent'
+                    }`}
+                  >
+                    ✓
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{kb.name}</span>
+                    <span className="block truncate text-xs text-app-muted">
+                      {kb.desc || '无描述'} · {kb.entries.length} 条
+                    </span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 主操作 */}
+      <div className="mb-8 flex gap-3">
+        {activeSession ? (
+          <button
+            type="button"
+            data-testid="setup-end"
+            className="btn-danger flex-1"
+            onClick={stopInterview}
+          >
+            结束面试
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-testid="setup-start"
+            className="btn-primary flex-1"
+            disabled={starting}
+            onClick={startInterview}
+          >
+            {starting ? '正在启动…' : '开始面试'}
+          </button>
+        )}
+        <button type="button" className="btn-secondary" onClick={() => setPage('knowledge')}>
+          知识库
+        </button>
+      </div>
+
+      {/* 最近记录 */}
+      {sessions.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-sm font-semibold text-app-muted">最近记录</h2>
+          <div className="flex flex-col gap-2">
+            {[...sessions]
+              .sort((a, b) => b.startedAt - a.startedAt)
+              .slice(0, 3)
+              .map((session) => (
+                <button
+                  key={session.id}
+                  type="button"
+                  className="card card-hover flex items-center justify-between gap-4 py-3.5 text-left"
+                  onClick={() => setPage('history')}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">{session.title}</span>
+                    <span className="block text-xs text-app-muted">
+                      {new Date(session.startedAt).toLocaleString('zh-CN')} ·{' '}
+                      {session.turns.length} 个问题
+                    </span>
+                  </span>
+                  <span className={session.kind === 'mock' ? 'pill-info' : 'pill-success'}>
+                    {session.kind === 'mock' ? '模拟' : '正式'}
+                  </span>
+                </button>
+              ))}
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}

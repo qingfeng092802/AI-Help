@@ -1,0 +1,481 @@
+import { buildWhisperPrompt } from '../../shared/hotwords'
+import type {
+  ASRProvider,
+  AsrStatusEvent,
+  AudioSource,
+  VolcanoASRConfig,
+  WhisperASRConfig
+} from '../../shared/types'
+import { VolcanoASREngine, testVolcanoConnection } from './volcano'
+
+/**
+ * 语音识别管理器。
+ *
+ * 音频由渲染进程采集并重采样为 16kHz / 单声道 / PCM16 后，经 IPC 送到这里。
+ * 主进程负责 VAD 状态机、服务商分发与结果回传。
+ */
+
+export interface AsrManagerEvents {
+  onStatus: (event: AsrStatusEvent) => void
+  /** 一句已定稿的文本 */
+  onUtterance: (text: string) => void
+  /** 音频电平 0..1，用于提示板波形 */
+  onLevel: (level: number) => void
+}
+
+const SAMPLE_RATE = 16_000
+const CHUNK_SECONDS = 0.2
+const CHUNK_BYTES = SAMPLE_RATE * CHUNK_SECONDS * 2 // Int16
+
+/** 计算 PCM16 数据的 RMS —— 对应原版 `rmsInt16` */
+function rmsInt16(data: Buffer): number {
+  const sampleCount = Math.floor(data.length / 2)
+  if (sampleCount === 0) return 0
+  let sum = 0
+  for (let i = 0; i < sampleCount; i += 1) {
+    const sample = data.readInt16LE(i * 2)
+    sum += sample * sample
+  }
+  return Math.sqrt(sum / sampleCount)
+}
+
+/** 把 16k 单声道 PCM16 包装成 WAV（Whisper 上传需要） */
+function pcmToWav(pcm: Buffer): Buffer {
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0)
+  header.writeUInt32LE(36 + pcm.length, 4)
+  header.write('WAVE', 8)
+  header.write('fmt ', 12)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20) // PCM
+  header.writeUInt16LE(1, 22) // mono
+  header.writeUInt32LE(SAMPLE_RATE, 24)
+  header.writeUInt32LE(SAMPLE_RATE * 2, 28) // byte rate
+  header.writeUInt16LE(2, 32) // block align
+  header.writeUInt16LE(16, 34) // bits per sample
+  header.write('data', 36)
+  header.writeUInt32LE(pcm.length, 40)
+  return Buffer.concat([header, pcm])
+}
+
+/**
+ * 把火山的原始错误翻成人话。
+ *
+ * 典型例子：45000081 = 服务器在时限内没等到下一个音频包，主动结束了会话。
+ * 常见诱因是「连上了识别服务但音频还没开始送」，多数情况**再点一次**就能恢复。
+ */
+function friendlyAsrError(message: string): string {
+  if (
+    message.includes('45000081') ||
+    message.includes('Timed out waiting for the next audio packet')
+  ) {
+    return (
+      '语音服务器在时限内没等到音频，本次识别已自动结束。' +
+      '重新点一下「麦克风」或「系统音频」即可继续；若反复出现，' +
+      '请确认系统里确实有声音，以及系统设置里允许本应用使用麦克风。'
+    )
+  }
+  return message
+}
+
+export class AsrManager {
+  private events: AsrManagerEvents
+  private provider: ASRProvider = 'volcano'
+  private audioSource: AudioSource = 'microphone'
+  private volcano: VolcanoASREngine | null = null
+
+  /** 累积的音频，攒满一个 chunk 再处理 */
+  private pending = Buffer.alloc(0)
+  /** Whisper 模式下累积待识别的一整段 */
+  private whisperSegment: Buffer[] = []
+  private whisperSilenceMs = 0
+  private whisperHasVoice = false
+
+  private running = false
+  /**
+   * 生命周期序号。每 start / stop 各 +1。
+   *
+   * 用来识别「await connect() 期间用户已经按了静音」这种竞态：
+   * 那时 `running` 还是 false，`stop()` 会直接早退，于是连接成功后
+   * 会留下一个连着却永远收不到音频的引擎（服务端超时后才报错）。
+   */
+  private lifecycle = 0
+  private silenceDurationSeconds = 8
+  private silenceMs = 0
+  private noiseFloor = 0
+  private level = 0
+  private speaking = false
+
+  constructor(events: AsrManagerEvents) {
+    this.events = events
+  }
+
+  get isRunning(): boolean {
+    return this.running
+  }
+
+  /**
+   * 上一次广播过的状态（`state|message|partialText`）。
+   *
+   * 未说话时 `updateVolcanoStatus()` 每个音频块（200ms）都会走一遍「正在识别…」分支，
+   * 文案完全一样却每 200ms 广播一次 —— 提示板随之每秒重渲染约 5 次，
+   * 开一场长会就是白烧 CPU 和电池。这里做**连续去重**：与上一次完全相同就不发。
+   *
+   * 只去重「连续相同」，所以中间出现过别的状态后，同样的文案仍会照常发出，
+   * 不会把「重新回到监听态」这类真实状态变化吃掉。
+   */
+  private lastStatusKey: string | null = null
+
+  /** 广播识别状态，过滤掉与上一次完全相同的重复状态 */
+  private emitStatus(event: AsrStatusEvent): void {
+    const key = `${event.state}|${event.message}|${event.partialText ?? ''}`
+    if (key === this.lastStatusKey) return
+    this.lastStatusKey = key
+    this.events.onStatus(event)
+  }
+
+  /* ------------------------------ 生命周期 ------------------------------ */
+
+  async start(params: {
+    provider: ASRProvider
+    audioSource: AudioSource
+    volcano: VolcanoASRConfig
+    silenceDurationSeconds: number
+  }): Promise<boolean> {
+    if (this.running) {
+      /**
+       * 已经在跑 —— 但要先做一次**健康检查**。
+       *
+       * 服务端超时（45000081）、网络抖动、提示板窗口重建，都会让火山连接断掉，
+       * 而 `running` 只有在 `stop()` 里才会置 false。如果这里无脑 `return true`，
+       * 用户「再点一次麦克风」就变成了空操作：界面显示正在录音，却永远不出字。
+       *
+       * 因此：引擎已掉线时，先把这一轮收尾（等价于 stop），再往下走重连流程。
+       */
+      const alive = this.provider === 'volcano' ? this.volcano?.isConnected === true : true
+      if (alive) return true
+      this.teardownRunningState()
+    }
+
+    const token = ++this.lifecycle
+    this.provider = params.provider
+    this.audioSource = params.audioSource
+    this.silenceDurationSeconds = params.silenceDurationSeconds
+    this.pending = Buffer.alloc(0)
+    this.whisperSegment = []
+    this.whisperSilenceMs = 0
+    this.whisperHasVoice = false
+    this.silenceMs = 0
+    this.noiseFloor = 0
+    // 新一轮识别的首个状态必须发出去，不能被上一轮的缓存吃掉
+    this.lastStatusKey = null
+
+    if (params.provider === 'volcano') {
+      const engine = new VolcanoASREngine(params.volcano, {
+        onStatus: (state, message, partialText) => {
+          this.emitStatus({
+            state,
+            // 火山的原始报错是一段英文 JSON，面试现场根本没法读；
+            // 这里翻成人话并给出下一步动作
+            message: state === 'error' ? friendlyAsrError(message) : message,
+            partialText
+          })
+        },
+        onUtterance: (text) => this.events.onUtterance(text),
+        /**
+         * 引擎掉线：复位「正在识别」，让下一次点击语音源能真正重连。
+         *
+         * 必须校验 `this.volcano === engine` —— 旧引擎的 close 事件有可能在
+         * 新会话已经建立之后才到达（比如重连很快），那时它没有资格关掉新会话。
+         */
+        onDisconnected: () => {
+          if (this.volcano !== engine) return
+          // 只复位状态，**不要**再发一条 idle —— 否则刚报的「已断开」会被立刻
+          // 覆盖成空状态，用户看不到原因。错误状态留在界面上，直到他重新开启。
+          this.teardownRunningState()
+        }
+      })
+      engine.audioSource = params.audioSource
+      const ok = await engine.connect()
+      if (!ok) {
+        engine.cleanup()
+        return false
+      }
+      // connect 期间用户已经按了静音（或又发起了新的 start）：这次连接作废
+      if (token !== this.lifecycle) {
+        engine.cleanup()
+        return false
+      }
+      engine.markListening()
+      this.volcano = engine
+    } else {
+      this.emitStatus({ state: 'listening', message: '🎙 正在用 Whisper 识别…' })
+    }
+
+    this.running = true
+    return true
+  }
+
+  stop(): void {
+    /**
+     * 生命周期序号无条件 +1。
+     *
+     * 即使此刻 `running` 还是 false（典型场景：用户刚点开麦克风、`connect()` 还在
+     * await 中，马上又按了静音），也要让那次在途连接作废 —— 否则它稍后连上，
+     * 就会留下一个「连着但永远收不到音频」的引擎，服务端超时后才报错。
+     */
+    this.lifecycle += 1
+
+    if (!this.running) {
+      // 在途连接由 start() 里的 token 校验负责收尾，这里只清理已经存在的引擎
+      this.volcano?.cleanup()
+      this.volcano = null
+      return
+    }
+    if (this.provider === 'volcano') {
+      this.volcano?.stop()
+    } else {
+      void this.flushWhisperSegment()
+    }
+    this.teardownRunningState()
+    this.emitStatus({ state: 'idle', message: '' })
+  }
+
+  /**
+   * 把「正在识别」相关的运行时状态归零。
+   *
+   * 不动生命周期序号、不广播状态 —— 断线回调与 stop() 各自负责自己那部分，
+   * 避免两处重复广播把去重机制搞乱。
+   */
+  private teardownRunningState(): void {
+    this.volcano = null
+    this.running = false
+    this.speaking = false
+    this.level = 0
+    this.events.onLevel(0)
+    // 「已回到空闲」是必须送达的状态变化，清掉缓存保证一定广播
+    this.lastStatusKey = null
+  }
+
+  forceTrigger(): void {
+    if (!this.running) return
+    if (this.provider === 'volcano') {
+      this.volcano?.forceTrigger()
+    } else {
+      void this.flushWhisperSegment()
+    }
+  }
+
+  /* ------------------------------ 音频输入 ------------------------------ */
+
+  /**
+   * 接收一块 16kHz / 单声道 / PCM16 音频。
+   * 内部按 200ms 切块，保持与原版 `chunkSeconds` 一致。
+   */
+  pushAudio(pcm: Buffer): void {
+    if (!this.running) return
+    this.pending = Buffer.concat([this.pending, pcm])
+
+    while (this.pending.length >= CHUNK_BYTES) {
+      const chunk = this.pending.subarray(0, CHUNK_BYTES)
+      this.pending = this.pending.subarray(CHUNK_BYTES)
+      this.handleChunk(Buffer.from(chunk))
+    }
+  }
+
+  private handleChunk(chunk: Buffer): void {
+    const rms = rmsInt16(chunk)
+    const threshold = Math.max(55, this.noiseFloor * 1.6)
+    const voiceDetected = rms > threshold
+
+    // 音频电平（带平滑），对应原版 audioLevel 的计算方式
+    if (voiceDetected) {
+      const normalized = Math.min(1, Math.max(0.12, rms / Math.max(threshold * 8, 1)))
+      this.level = this.level * 0.35 + normalized * 0.65
+    } else {
+      this.level = 0
+    }
+    this.events.onLevel(this.level)
+
+    if (this.provider === 'volcano') {
+      // 原版行为：音频**始终**送往服务端，客户端 VAD 只用于状态提示，
+      // 真正的断句由服务端 VAD（end_window_size）完成。
+      this.volcano?.sendAudio(chunk)
+      this.updateVolcanoStatus(voiceDetected, rms)
+    } else {
+      this.handleWhisperChunk(chunk, voiceDetected, rms)
+    }
+  }
+
+  private updateVolcanoStatus(voiceDetected: boolean, rms: number): void {
+    if (voiceDetected) {
+      if (!this.speaking) {
+        this.speaking = true
+        this.emitStatus({
+          state: 'listening',
+          message: this.audioSource === 'system' ? '🔴 正在识别系统音频…' : '🔴 正在录音…'
+        })
+      }
+      this.silenceMs = 0
+      return
+    }
+
+    this.learnNoiseFloor(rms)
+
+    if (this.speaking) {
+      this.silenceMs += CHUNK_SECONDS * 1000
+      if (this.silenceMs >= this.silenceDurationSeconds * 1000) {
+        // 注意：这里刻意不发负序列号包。那会结束整个识别请求，
+        // 之后系统音频虽然还能画波形，但再也出不来文字了。
+        this.speaking = false
+        this.silenceMs = 0
+        this.emitStatus({ state: 'listening', message: '🔍 转写中…' })
+      }
+      return
+    }
+
+    this.emitStatus({
+      state: 'listening',
+      message:
+        this.audioSource === 'system' ? '🔊 正在识别系统音频…' : '🎙 正在用豆包语音识别…'
+    })
+  }
+
+  private learnNoiseFloor(rms: number): void {
+    if (!Number.isFinite(rms) || rms <= 0) return
+    if (this.noiseFloor === 0) {
+      this.noiseFloor = Math.min(rms, 55)
+    } else {
+      this.noiseFloor = this.noiseFloor * 0.96 + Math.min(rms, this.noiseFloor * 1.5) * 0.04
+    }
+  }
+
+  /* ------------------------------ Whisper 分段 ------------------------------ */
+
+  private handleWhisperChunk(chunk: Buffer, voiceDetected: boolean, rms: number): void {
+    if (voiceDetected) {
+      if (!this.speaking) {
+        this.speaking = true
+        this.whisperSegment = []
+        this.emitStatus({ state: 'listening', message: '🔴 正在录音…' })
+      }
+      this.whisperSilenceMs = 0
+      this.whisperHasVoice = true
+      this.whisperSegment.push(chunk)
+      return
+    }
+
+    this.learnNoiseFloor(rms)
+
+    if (!this.speaking) {
+      this.emitStatus({ state: 'listening', message: '🎙 正在用 Whisper 识别…' })
+      return
+    }
+
+    this.whisperSegment.push(chunk)
+    this.whisperSilenceMs += CHUNK_SECONDS * 1000
+
+    // 静音超过 1.2 秒且已收到有效语音，就把这段送去识别
+    if (this.whisperSilenceMs >= 1200 && this.whisperHasVoice) {
+      this.speaking = false
+      this.whisperSilenceMs = 0
+      void this.flushWhisperSegment()
+    } else if (this.whisperSilenceMs >= this.silenceDurationSeconds * 1000) {
+      // 长时间静音则丢弃，避免把纯静音送上去
+      this.speaking = false
+      this.whisperSilenceMs = 0
+      this.whisperSegment = []
+      this.whisperHasVoice = false
+    }
+  }
+
+  private whisperConfig: WhisperASRConfig | null = null
+
+  setWhisperConfig(config: WhisperASRConfig): void {
+    this.whisperConfig = config
+  }
+
+  private async flushWhisperSegment(): Promise<void> {
+    const segments = this.whisperSegment
+    this.whisperSegment = []
+    this.whisperHasVoice = false
+    if (segments.length === 0 || !this.whisperConfig) return
+
+    const pcm = Buffer.concat(segments)
+    // 少于 0.4 秒的片段基本是噪声
+    if (pcm.length < SAMPLE_RATE * 0.4 * 2) return
+
+    this.emitStatus({ state: 'listening', message: '🔍 转写中…' })
+    try {
+      const text = await transcribeWithWhisper(pcmToWav(pcm), this.whisperConfig)
+      /**
+       * 请求期间用户可能已经静音 / 结束了面试。
+       *
+       * 不加这个判断会有两个后果：把「正在用 Whisper 识别…」重新写回状态栏，
+       * 以及抛出一句属于上一轮的转写 —— 会话已结束时提示板会因此弹
+       * 「还没有进行中的面试」。丢掉这半句是可接受的（用户已经明确要求停）。
+       */
+      if (!this.running) return
+      if (text) this.emitUtterance(text)
+      this.emitStatus({ state: 'listening', message: '🎙 正在用 Whisper 识别…' })
+    } catch (error) {
+      if (!this.running) return
+      this.emitStatus({
+        state: 'error',
+        message: error instanceof Error ? `Whisper 识别失败：${error.message}` : 'Whisper 识别失败'
+      })
+    }
+  }
+}
+
+/* ------------------------------ Whisper API ------------------------------ */
+
+/**
+ * OpenAI Whisper 兼容端点识别。
+ * 任何实现了 `POST /v1/audio/transcriptions` 的服务都可用（OpenAI、Groq、本地 faster-whisper 等）。
+ */
+export async function transcribeWithWhisper(wav: Buffer, config: WhisperASRConfig): Promise<string> {
+  const base = config.apiURL.trim().replace(/\/+$/, '')
+  if (!base) throw new Error('Whisper API 地址为空')
+
+  const form = new FormData()
+  form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav')
+  form.append('model', config.model || 'whisper-1')
+  if (config.language) form.append('language', config.language.split('-')[0])
+
+  // 热词偏置：Whisper 没有结构化热词字段，只能靠 initial_prompt 引导解码器。
+  // 效果不如豆包的 boosting 机制强，但对专有名词仍有明显帮助。
+  const prompt = buildWhisperPrompt(config.hotwords ?? [])
+  if (prompt) form.append('prompt', prompt)
+
+  const response = await fetch(`${base}/audio/transcriptions`, {
+    method: 'POST',
+    headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {},
+    body: form
+  })
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => '')
+    throw new Error(`HTTP ${response.status}${body ? `: ${body.slice(0, 200)}` : ''}`)
+  }
+
+  const json = (await response.json()) as { text?: string }
+  return (json.text ?? '').trim()
+}
+
+/** 连接测试入口，供设置页调用 */
+export async function testAsrConnection(
+  provider: ASRProvider,
+  volcano: VolcanoASRConfig,
+  whisper: WhisperASRConfig
+): Promise<string> {
+  if (provider === 'volcano') return testVolcanoConnection(volcano)
+  try {
+    // 用 0.5 秒静音做一次最小请求，验证地址与密钥可用
+    const silence = Buffer.alloc(SAMPLE_RATE * 0.5 * 2)
+    const text = await transcribeWithWhisper(pcmToWav(silence), whisper)
+    return text !== undefined ? '✅ Whisper 连接成功。' : '✅ Whisper 连接成功（返回空文本，属正常）。'
+  } catch (error) {
+    return error instanceof Error ? `Whisper 连接失败：${error.message}` : 'Whisper 连接失败'
+  }
+}

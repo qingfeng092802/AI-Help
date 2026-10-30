@@ -1,0 +1,1062 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { selectActiveSession } from '@shared/sessions'
+import type { ConversationTurn, InterviewSession } from '@shared/types'
+import Markdown from '../components/Markdown'
+import { FRAGMENT_MERGE_MS, isImmediateQuestion, MAX_PENDING_MS } from '@shared/utterances'
+import { useAudioCapture } from './useAudioCapture'
+
+type AudioSource = 'microphone' | 'system' | 'mute'
+
+interface AsrStatus {
+  state: 'idle' | 'connecting' | 'listening' | 'error'
+  message: string
+  partialText?: string
+}
+
+/**
+ * 收起/展开的尺寸由**主进程**决定（展开要回到用户拖出来的尺寸），
+ * 渲染端不再自己算，只负责"现在是不是收起态"的显示。
+ */
+/** 与主进程 OVERLAY_MIN 保持一致，用于本地钳位，避免每动一像素就发一次越界请求 */
+const MIN_SIZE = { width: 360, height: 160 }
+
+/**
+ * 半句暂存的静默窗口由 `@shared/utterances` 统一提供（FRAGMENT_MERGE_MS / MAX_PENDING_MS）。
+ *
+ * 关键教训：不能再靠「有没有句末标点」决定是否立即提问。火山给**每条**定稿都会
+ * 自动加标点，被切断的碎片同样以「。」结尾 —— 2026-10-18 的真实场次里 96 条转写
+ * 有 68 条因此被当成完整句立即提问，合并窗口一次都没轮到。
+ * 现在只有「以问号结尾且有效字数 ≥10」才立即提问，其余都等静默窗口。
+ */
+
+function newRequestId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
+  return `req-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+export default function OverlayApp(): JSX.Element {
+  /* ------------------------------ 状态 ------------------------------ */
+
+  const [collapsed, setCollapsed] = useState(false)
+
+  /**
+   * 挂载时向主进程问一次真实状态。
+   * 收起成圆环时，兼容模式下窗口会被**重建**为透明窗口（transparent 只能在创建时指定），
+   * 重建后 React 是全新实例、本地 state 是 false —— 不同步的话会渲染出展开态塞进 44px 窗口。
+   */
+  useEffect(() => {
+    void window.api.overlay.isCollapsed().then((value) => setCollapsed(value === true))
+    // 置顶状态也要同步：窗口重建后本地 useState(true) 是初值，用户取消过置顶就会显示错
+    void window.api.overlay.isAlwaysOnTop().then((value) => setPinned(value === true))
+  }, [])
+
+  /** 收起态给 body 打标记，让整页透明（否则圆环外是深色方块） */
+  useEffect(() => {
+    document.body.classList.toggle('ring-mode', collapsed)
+  }, [collapsed])
+  const [pinned, setPinned] = useState(true)
+  const [status, setStatus] = useState<AsrStatus>({ state: 'idle', message: '' })
+  const [question, setQuestion] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [streaming, setStreaming] = useState(false)
+  /** 本次面试已落库的全部问答（提示板按时间顺序滚动显示） */
+  const [turns, setTurns] = useState<ConversationTurn[]>([])
+  const [level, setLevel] = useState(0)
+  const [fontSize, setFontSize] = useState(14)
+  const [opacity, setOpacity] = useState(0.94)
+  const [hasSession, setHasSession] = useState(false)
+  const [sessionTitle, setSessionTitle] = useState('')
+  /** 用户在没有会话时点了语音/截图按钮 —— 横幅会从「提示」变成「警告」 */
+  const [blockedHint, setBlockedHint] = useState(false)
+  const [toastText, setToastText] = useState('')
+
+  const sessionIdRef = useRef<string | null>(null)
+  const requestIdRef = useRef<string | null>(null)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+
+  const showToast = useCallback((message: string): void => {
+    setToastText(message)
+    window.setTimeout(() => {
+      setToastText((current) => (current === message ? '' : current))
+    }, 4000)
+  }, [])
+
+  const capture = useAudioCapture(showToast)
+
+  /**
+   * `capture` 每次渲染都是新对象（hook 返回的是字面量），直接放进事件监听的依赖数组
+   * 会让监听反复重注册（preload 的 on() 会先 removeAllListeners，重注册期间可能丢事件）。
+   * 用 ref 取最新值，监听只注册一次。
+   */
+  const captureRef = useRef(capture)
+  captureRef.current = capture
+
+  /**
+   * 诊断日志：落到 userData/diag.log。
+   *
+   * 提示板的「点击没反应」在开发机上极难复现（需要真实桌面 + 隐藏/重开 + 真实音频设备）。
+   * 把「鼠标事件有没有到页面、点到的是不是 drag 区域、处理器有没有进入、IPC 有没有返回」
+   * 记下来，用户复现一次我们就能定位。
+   */
+  const diag = useCallback((msg: string): void => {
+    try {
+      window.api.diag.log(`[${new Date().toLocaleTimeString('zh-CN', { hour12: false })}] ${msg}`)
+    } catch {
+      /* 诊断日志失败不影响功能 */
+    }
+  }, [])
+
+  /* 记录页面级的鼠标事件与命中元素，重点看 -webkit-app-region */
+  useEffect(() => {
+    diag('overlay 挂载，开始记录输入事件')
+
+    const describe = (target: EventTarget | null): string => {
+      if (!(target instanceof Element)) return String(target)
+      const tag = target.tagName.toLowerCase()
+      const cls = typeof target.className === 'string' ? target.className.slice(0, 70) : ''
+      const text = (target.textContent || '').trim().slice(0, 24)
+      let region = ''
+      try {
+        const cs = window.getComputedStyle(target)
+        region =
+          cs.getPropertyValue('-webkit-app-region') ||
+          (cs as unknown as { webkitAppRegion?: string }).webkitAppRegion ||
+          ''
+      } catch {
+        /* ignore */
+      }
+      return `<${tag} class="${cls}" text="${text}" app-region="${region}">`
+    }
+
+    const onDown = (event: MouseEvent): void => diag(`mousedown ${describe(event.target)}`)
+    const onClick = (event: MouseEvent): void => diag(`click     ${describe(event.target)}`)
+
+    document.addEventListener('mousedown', onDown, true)
+    document.addEventListener('click', onClick, true)
+    return () => {
+      document.removeEventListener('mousedown', onDown, true)
+      document.removeEventListener('click', onClick, true)
+    }
+  }, [diag])
+
+  /* ------------------------------ 会话 ------------------------------ */
+
+  const refreshSession = useCallback(async (): Promise<void> => {
+    // 与主窗口共用同一条判定规则（@shared/sessions），避免两边状态分叉。
+    // 只认正式面试：模拟面试是「自己答」，提示板一旦挂上去就会替用户答题。
+    const sessions = (await window.api.session.list()) as InterviewSession[]
+    const active = selectActiveSession(sessions, 'formal')
+    sessionIdRef.current = active?.id ?? null
+    setHasSession(!!active)
+    setSessionTitle(active?.title ?? '')
+    // 提示板要能回看本次面试的全部问答，而不只是当前这一条
+    setTurns(active?.turns ?? [])
+  }, [])
+
+  /**
+   * 取当前会话 id；没有就重新查一次，仍然没有则给出明确提示并返回 null。
+   *
+   * 为什么不能只信挂载时的状态：提示板窗口在应用启动（`showOverlay()`）时就创建好了，
+   * 之后只做 hide/show，React 组件**不会重新挂载**。所以「开始面试」之后如果不重查，
+   * 这里拿到的会是过期状态 —— 表现就是按钮点了毫无反应。
+   *
+   * 主进程现在会在会话变化时广播 `data:changed`，这里再兜一层，避免事件丢失。
+   */
+  const requireSession = useCallback(async (): Promise<string | null> => {
+    await refreshSession()
+    if (sessionIdRef.current) {
+      setBlockedHint(false)
+      return sessionIdRef.current
+    }
+    setBlockedHint(true)
+    showToast('还没有进行中的面试，请先在主窗口点击「开始面试」')
+    return null
+  }, [refreshSession, showToast])
+
+  /* ------------------------------ 核心流程 ------------------------------ */
+
+  const handleQuestion = useCallback(
+    async (text: string): Promise<void> => {
+      // 有会话就不多查一次 —— 这条路径每识别出一句话都会走
+      const sessionId = sessionIdRef.current ?? (await requireSession())
+      if (!sessionId) return
+
+      const requestId = newRequestId()
+      requestIdRef.current = requestId
+      setQuestion(text)
+      setAnswer('')
+      setStreaming(true)
+
+      const result = (await window.api.ai.ask({
+        requestId,
+        sessionId,
+        question: text
+      })) as { ok: boolean; error?: string; skipped?: boolean }
+
+      // 已被更晚的提问取代（主进程会中止上一次生成）：
+      // 这一次的返回值已经不是用户关心的内容，不要再改界面或弹提示
+      if (requestIdRef.current !== requestId) return
+
+      // 被内容门槛拦下（语气词等）：不生成、不落库、不弹提示，只把界面复位
+      if (result.skipped) {
+        setStreaming(false)
+        setQuestion('')
+        return
+      }
+
+      if (!result.ok && result.error) {
+        setStreaming(false)
+        showToast(result.error)
+      }
+    },
+    [requireSession, showToast, diag]
+  )
+
+  /* ============================ 转写碎片合并 ============================ */
+
+  /**
+   * 面试官一句话常被服务端 VAD 切成两三段。
+   *
+   * 聚合规则（按优先级）：
+   *   1. 以问号结尾且有效字数 ≥10 → 立即提问（「你今年是应届是吧？」这类不会被拖慢）；
+   *   2. 攒到 140 字 → 立即提问（再攒下去可能把两句话粘在一起）；
+   *   3. 从本句开始攒已经超过 MAX_PENDING_MS → 立即提问（防止一直等不到静默）；
+   *   4. 其余 → 暂存，等 FRAGMENT_MERGE_MS 静默期；期间来新片段就拼接并重新计时。
+   *
+   * 为什么不再用「有没有句末标点」判断：火山给每条定稿都自动加标点，碎片同样以
+   * 「。」结尾，真实场次里 68/96 条因此被立即提问，合并窗口一次都没生效。
+   */
+  const pendingRef = useRef('')
+  const pendingStartRef = useRef(0)
+  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearPendingFragments = useCallback((): void => {
+    if (pendingTimerRef.current) {
+      clearTimeout(pendingTimerRef.current)
+      pendingTimerRef.current = null
+    }
+    pendingRef.current = ''
+    pendingStartRef.current = 0
+  }, [])
+
+  const flushPendingFragments = useCallback(
+    (reason: string): void => {
+      if (pendingTimerRef.current) {
+        clearTimeout(pendingTimerRef.current)
+        pendingTimerRef.current = null
+      }
+      const text = pendingRef.current.trim()
+      pendingRef.current = ''
+      pendingStartRef.current = 0
+      if (!text) return
+      diag(`碎片聚合(${reason}) → 提问：「${text.slice(0, 40)}」共 ${text.length} 字`)
+      void handleQuestion(text)
+    },
+    [diag, handleQuestion]
+  )
+
+  const feedUtterance = useCallback(
+    (raw: string): void => {
+      const text = String(raw ?? '').trim()
+      if (!text) return
+
+      const now = Date.now()
+      if (!pendingRef.current) pendingStartRef.current = now
+      const merged = `${pendingRef.current}${text}`
+
+      if (pendingTimerRef.current) {
+        clearTimeout(pendingTimerRef.current)
+        pendingTimerRef.current = null
+      }
+
+      const heldTooLong = now - pendingStartRef.current >= MAX_PENDING_MS
+      if (isImmediateQuestion(merged) || merged.length >= 140 || heldTooLong) {
+        pendingRef.current = ''
+        pendingStartRef.current = 0
+        diag(`完整句 → 立即提问：「${merged.slice(0, 40)}」共 ${merged.length} 字`)
+        void handleQuestion(merged)
+        return
+      }
+
+      pendingRef.current = merged
+      diag(
+        `半句暂存：「${merged.slice(0, 40)}」共 ${merged.length} 字，等 ${FRAGMENT_MERGE_MS}ms`
+      )
+      pendingTimerRef.current = setTimeout(
+        () => flushPendingFragments('静默到期'),
+        FRAGMENT_MERGE_MS
+      )
+    },
+    [diag, flushPendingFragments, handleQuestion]
+  )
+
+  // 事件监听只注册一次，用 ref 拿最新实现，避免闭包过期
+  const feedUtteranceRef = useRef(feedUtterance)
+  feedUtteranceRef.current = feedUtterance
+
+
+  const takeScreenshot = useCallback(async (): Promise<void> => {
+    // 旧版这里直接读 sessionIdRef 却不重查，叠加主进程不广播会话变化，
+    // 结果是「开始面试」之后截图按钮依然永久失效。现在统一走 requireSession。
+    diag('takeScreenshot 进入处理器')
+    const sessionId = await requireSession()
+    if (!sessionId) return
+    try {
+      const settings = await window.api.settings.get()
+      const shot =
+        settings.screenshotMode === 'preset'
+          ? ((await window.api.capture.preset()) as { dataUrl: string } | null)
+          : ((await window.api.capture.region()) as { dataUrl: string } | null)
+
+      if (!shot?.dataUrl) return
+
+      const requestId = newRequestId()
+      requestIdRef.current = requestId
+      setQuestion('［截图问答］')
+      setAnswer('')
+      setStreaming(true)
+
+      const result = (await window.api.ai.askScreenshot({
+        requestId,
+        sessionId,
+        imageDataUrl: shot.dataUrl
+      })) as { ok: boolean; error?: string }
+
+      if (requestIdRef.current !== requestId) return
+
+      if (!result.ok && result.error) {
+        setStreaming(false)
+        showToast(result.error)
+      }
+    } catch (error) {
+      setStreaming(false)
+      showToast(error instanceof Error ? error.message : '截图失败')
+    }
+  }, [requireSession, showToast])
+
+  /* ------------------------------ 控制 ------------------------------ */
+
+  const switchSource = useCallback(
+    async (next: AudioSource): Promise<void> => {
+      diag(`switchSource(${next}) 进入处理器`)
+      if (next === 'mute') {
+        capture.stop()
+        await window.api.asr.stop()
+        setStatus({ state: 'idle', message: '已静音' })
+        diag('switchSource(mute) 完成')
+        return
+      }
+
+      const sessionId = await requireSession()
+      diag(`switchSource(${next}) sessionId=${sessionId ?? 'null'}`)
+      if (!sessionId) return
+
+      // 顺序很关键：**先把音频采集跑起来，再连识别服务**。
+      // 火山连上后要求很快收到音频包；如果反过来（先连后采集），
+      // 采集慢一点服务器就会以「没等到音频」掐掉会话（错误 45000081）。
+      // 先采集还有个好处：系统音频的授权/选屏这一步若失败，根本不会浪费一次会话。
+      const ok = await capture.start(next)
+      diag(`switchSource(${next}) capture.start=${ok}`)
+      if (!ok) {
+        /**
+         * 采集没起来（系统音频授权被拒、没有播放设备、麦克风被占用）。
+         *
+         * 必须把识别也停掉：上一次的会话可能还连着，但一个字节的音频都收不到，
+         * 只会等到服务端超时。停掉之后用户再点一次才会走完整的重连流程。
+         */
+        void window.api.asr.stop()
+        setStatus({ state: 'idle', message: '音频采集未启动' })
+        return
+      }
+
+      const settings = await window.api.settings.get()
+      const t0 = Date.now()
+      const started = (await window.api.asr.start({
+        provider: settings.asrProvider,
+        audioSource: next
+      })) as boolean
+      diag(`switchSource(${next}) asr.start=${started}（耗时 ${Date.now() - t0}ms, provider=${settings.asrProvider}）`)
+
+      if (!started) {
+        showToast('语音识别启动失败，请检查设置中的语音识别配置')
+        // 识别没起来，把采集也停掉，别让麦克风一直开着
+        capture.stop()
+        return
+      }
+    },
+    [capture, requireSession, showToast, diag]
+  )
+
+  /**
+   * 收起 / 展开。
+   * 状态由主进程持有（Ctrl+Enter 热键也从那边改），这里只发请求，
+   * 真正的 setState 由 `overlay:collapsed-changed` 广播回来 —— 避免两边各存一份。
+   */
+  const toggleCollapsed = useCallback(async (): Promise<void> => {
+    diag('toggleCollapsed 进入处理器')
+    await window.api.overlay.toggleCollapsed()
+  }, [diag])
+
+  const togglePin = useCallback(async (): Promise<void> => {
+    diag('togglePin 进入处理器')
+    const next = !pinned
+    setPinned(next)
+    await window.api.overlay.setAlwaysOnTop(next)
+    showToast(next ? '提示板已置顶' : '提示板已取消置顶')
+  }, [pinned, showToast, diag])
+
+  const closeOverlay = useCallback(async (): Promise<void> => {
+    diag('closeOverlay 进入处理器')
+    capture.stop()
+    await window.api.asr.stop()
+    await window.api.overlay.hide()
+  }, [capture, diag])
+
+  /* --------------------- 拖动手柄缩放提示板 --------------------- */
+
+  /**
+   * 提示板是无边框 + transparent 窗口，系统不会给任何可见的缩放边缘，
+   * 所以自己在右下角画一个手柄：按住拖动即改窗口尺寸。
+   *
+   * 三个要点：
+   *  1. 手柄必须标 `no-drag`，否则会被顶栏的 `-webkit-app-region: drag` 当成移动窗口；
+   *  2. 用 window 级 pointermove/pointerup 监听，指针移出手柄区域也能继续拖；
+   *  3. 尺寸钳制在本地先做一遍，越界的值不发 IPC（主进程还会再夹一次）。
+   */
+  const onResizePointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    const startX = event.screenX
+    const startY = event.screenY
+    const startW = window.innerWidth
+    const startH = window.innerHeight
+
+    const onMove = (move: PointerEvent): void => {
+      const width = Math.max(MIN_SIZE.width, startW + (move.screenX - startX))
+      const height = Math.max(MIN_SIZE.height, startH + (move.screenY - startY))
+      void window.api.overlay.resizeTo(width, height)
+    }
+    const onUp = (): void => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      document.body.classList.remove('resizing')
+    }
+    document.body.classList.add('resizing')
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }, [])
+
+  /* ------------------------------ 副作用 ------------------------------ */
+
+  useEffect(() => {
+    void refreshSession()
+    void window.api.settings.get().then((settings) => {
+      setFontSize(settings.overlayFontSize)
+      setOpacity(settings.overlayOpacity)
+    })
+  }, [refreshSession])
+
+  /* 设置页改了字号/透明度后同步过来 */
+  useEffect(() => {
+    window.api.on('settings:changed', () => {
+      void window.api.settings.get().then((settings) => {
+        setFontSize(settings.overlayFontSize)
+        setOpacity(settings.overlayOpacity)
+      })
+    })
+    return () => window.api.off('settings:changed')
+  }, [])
+
+  useEffect(() => {
+    window.api.on('asr:status', (payload) => {
+      const event = payload as AsrStatus
+      setStatus(event)
+      if (event.state === 'error') showToast(event.message)
+    })
+
+    window.api.on('asr:level', (payload) => setLevel(payload as number))
+
+    // 转写不再直接提问：先交给聚合器判断是不是被切断的半句
+    window.api.on('asr:utterance', (payload) => {
+      const { text } = payload as { text: string }
+      // 「识别出字了但没提问」是现场最难受的故障，留一条收到即打点，
+      // 能直接分清是没收到转写，还是收到了但被聚合器/会话判断挡住
+      diag(`收到转写：「${String(text ?? '').slice(0, 40)}」`)
+      feedUtteranceRef.current(text)
+    })
+
+    // 主进程按内容门槛拦下的转写（语气词/无意图短句）：只记诊断，不上屏、不提问
+    window.api.on('asr:dropped', (payload) => {
+      const { text, reason } = payload as { text: string; reason: string }
+      diag(`丢弃(${reason})：「${text}」`)
+    })
+
+    window.api.on('ai:token', (payload) => {
+      const { requestId, token } = payload as { requestId: string; token: string }
+      if (requestId !== requestIdRef.current) return
+      setAnswer((previous) => previous + token)
+    })
+
+    // 命中「反问/装没听清」后主进程会重生成一次，这里整体替换已经流出来的文本
+    window.api.on('ai:replace', (payload) => {
+      const { requestId, text } = payload as { requestId: string; text: string }
+      if (requestId !== requestIdRef.current) return
+      setAnswer(text)
+    })
+
+    window.api.on('ai:done', (payload) => {
+      const { requestId, error, turnId, aborted } = payload as {
+        requestId: string
+        error?: string
+        turnId?: string
+        aborted?: boolean
+      }
+      if (requestId !== requestIdRef.current) return
+      setStreaming(false)
+      /**
+       * 被下一次提问中止：静默收摊，不弹错。
+       * 新问题已经在路上（`requestIdRef` 很快会换），留着这半截反而闪一下。
+       */
+      if (aborted) {
+        setQuestion('')
+        setAnswer('')
+        return
+      }
+      if (error) {
+        showToast(error)
+        return
+      }
+      // 已经落库：等列表刷出这一轮之后再撤掉临时块，避免出现一帧空白。
+      // 没有 turnId（会话已结束 / 未保存）就保留在界面上，用户仍能读。
+      if (!turnId) return
+      void refreshSession().then(() => {
+        if (requestIdRef.current !== requestId) return
+        setQuestion('')
+        setAnswer('')
+      })
+    })
+
+    /**
+     * 知识库被裁剪时如实告知。
+     * 三类原因分开说——尤其是「单条字数超限」：条数没少、总长度也没超预算，
+     * 但每条只进了前 1500 字，用户最容易误以为模型读过全部资料。
+     */
+    window.api.on('ai:kbTruncated', (payload) => {
+      const info = payload as {
+        usedEntries: number
+        totalEntries: number
+        cutChars?: number
+        contentLimit?: number
+        shrunkByBudget?: boolean
+      }
+      const parts: string[] = []
+      if (info.usedEntries < info.totalEntries) {
+        parts.push(`只注入了 ${info.usedEntries}/${info.totalEntries} 条`)
+      }
+      if ((info.cutChars ?? 0) > 0) {
+        parts.push(`每条最多 ${info.contentLimit ?? '?'} 字，共裁掉 ${info.cutChars} 字`)
+      }
+      if (info.shrunkByBudget) {
+        parts.push('总预算不足已进一步压缩')
+      }
+      showToast(
+        parts.length
+          ? `知识库已截断（${parts.join('；')}），回答可能未覆盖全部资料`
+          : '知识库上下文过长，已按预算自动截断'
+      )
+    })
+
+    /**
+     * 主窗口点了「结束面试」。
+     *
+     * 音频采集活在**本页面**里，`hide()` 只是把窗口藏起来、页面照常运行，
+     * 所以必须在这里真正停掉采集（否则麦克风/系统音频一直占着），
+     * 清掉会话引用（否则结束后识别出的内容还会往已结束的会话里写），
+     * 最后才把提示板自己收起来 —— 由本页面负责隐藏，保证「先停音频、后藏窗口」。
+     * 主进程侧已经同步停掉了 ASR 与在途生成，这里再调一次 asr.stop() 是幂等的。
+     */
+    window.api.on('session:ended', () => {
+      captureRef.current.stop()
+      void window.api.asr.stop()
+      // 丢掉还没拼完的半句：会话已结束，不能再凭空问一句
+      clearPendingFragments()
+
+      sessionIdRef.current = null
+      requestIdRef.current = null
+      setHasSession(false)
+      setSessionTitle('')
+      setStreaming(false)
+      setStatus({ state: 'idle', message: '' })
+      setQuestion('')
+      setAnswer('')
+
+      void window.api.overlay.hide()
+    })
+
+    window.api.on('shortcut:screenshot', () => {
+      void takeScreenshot()
+    })
+
+    window.api.on('data:changed', () => {
+      void refreshSession()
+    })
+
+    // 提示板每次被显示时都重查一次会话，作为 data:changed 之外的兜底
+    /**
+     * 全局热键切语音源。
+     * 提示板是 focusable:false 的窗口收不到键盘，所以必须由主进程注册全局热键
+     * 再把动作转过来。同一个源再按一次 = 静音（单键开关最顺手）。
+     */
+    window.api.on('overlay:setSource', (payload) => {
+      const source = (payload as { source: 'microphone' | 'system' | 'mute' }).source
+      diag(`收到语音源热键: ${source}（当前 ${captureRef.current.source}）`)
+      void switchSource(captureRef.current.source === source ? 'mute' : source)
+    })
+
+    // 主进程隐藏提示板时（✕ / 侧边栏 / 结束面试）停掉本地音频采集。
+    // 隐藏窗口并不会停止页面里的采集，不处理的话麦克风会一直占着。
+    window.api.on('overlay:hidden', () => {
+      captureRef.current.stop()
+      // 收起/隐藏后不再把半句发出去（采集也停了，不会再有下文）
+      clearPendingFragments()
+    })
+
+    // 主进程改的收起状态（Ctrl+Enter 热键 / 界面按钮）同步回界面
+    window.api.on('overlay:collapsed-changed', (value) => {
+      setCollapsed(value === true)
+    })
+
+    /**
+     * 提示板窗口被重建过（切兼容模式 / 兼容模式下收起成圆环）。
+     *
+     * 旧页面里的音频采集随窗口销毁，主进程也已在重建前停掉识别。不提示的话，
+     * 用户会以为还在识别，实际上一个字节都收不到 —— 必须明确告诉他重新开启。
+     */
+    window.api.on('overlay:rebuilt', () => {
+      clearPendingFragments()
+      setStatus({ state: 'idle', message: '' })
+      setStreaming(false)
+      showToast('提示板已重建，语音识别已停止，请重新点击「麦克风」或「系统音频」')
+    })
+
+    window.api.on('overlay:visibility', () => {
+      void refreshSession()
+    })
+
+    return () => {
+      clearPendingFragments()
+      for (const channel of [
+        'asr:status',
+        'asr:level',
+        'asr:utterance',
+        'asr:dropped',
+        'ai:token',
+        'ai:replace',
+        'ai:done',
+        'ai:kbTruncated',
+        'session:ended',
+        'shortcut:screenshot',
+        'data:changed',
+        'overlay:visibility',
+        'overlay:setSource',
+        'overlay:hidden',
+        'overlay:collapsed-changed',
+        'overlay:rebuilt'
+      ]) {
+        window.api.off(channel)
+      }
+    }
+  }, [handleQuestion, takeScreenshot, refreshSession, showToast, clearPendingFragments])
+
+  /**
+   * 滚动策略：**不自动改窗口高度**，内容超出就靠滚轮翻。
+   *
+   *   · 新问题到来 → 把这一题顶到视口顶部，答案从第一行开始往下长；
+   *     历史问答留在上方，滚轮往上一推就能回看。
+   *   · 不再像以前那样每来一个 token 就滚到底部 —— 那会把刚开头的内容顶出屏幕，
+   *     候选人根本没法跟着读。
+   *   · 只有在「打开提示板时已经有历史」的情况下，才一次性滚到最新一条。
+   *
+   * ── 2026-10-20 补：答案长过一屏时必须跟着尾巴滚 ─────────────────────
+   *
+   * 上面那条「每来一个 token 都滚到底」被去掉之后，漏了一种情况：答案本身
+   * 比面板还高。题头顶在视口顶部、答案往下长，长过一屏之后新出来的字全在
+   * 视口外面——用户看到的永远是前几句，最新内容要靠自己滚（截图里第 4 题
+   * 就只剩一个「还有吗？」的标题，正文全在下面看不见）。
+   *
+   * 规则改成两段：
+   *   · 整块还装得下一屏 → 不动，从头读；
+   *   · 装不下了 → 把块的底部对齐视口底部，跟着新字走。
+   * 用户手动往上翻（滚轮向上）时关掉跟随，免得把人拽回去；换新题再打开。
+   */
+  const liveRef = useRef<HTMLDivElement | null>(null)
+  const didInitialScrollRef = useRef(false)
+  /** 这一题内是否还跟着尾巴走（用户往上翻过就关掉） */
+  const followTailRef = useRef(true)
+
+  useEffect(() => {
+    const box = scrollRef.current
+    const live = liveRef.current
+    followTailRef.current = true
+    if (!box || !live) return
+    didInitialScrollRef.current = true
+    const offset = live.getBoundingClientRect().top - box.getBoundingClientRect().top
+    box.scrollTop += offset - 6
+  }, [question])
+
+  useEffect(() => {
+    const box = scrollRef.current
+    const live = liveRef.current
+    if (!box || !live || !answer) return
+    if (!followTailRef.current) return
+    // 还装得下一屏：不动，让用户从第一句开始读
+    if (live.offsetHeight < box.clientHeight) return
+    const overflow = live.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom
+    if (overflow > 0) box.scrollTop += overflow + 4
+  }, [answer])
+
+  useEffect(() => {
+    const box = scrollRef.current
+    if (!box || question) return
+    if (didInitialScrollRef.current || turns.length === 0) return
+    box.scrollTop = box.scrollHeight
+    didInitialScrollRef.current = true
+  }, [turns, question])
+
+  // 换了新会话（历史被清空）时，允许下一次重新滚到最新一条
+  useEffect(() => {
+    if (turns.length === 0) didInitialScrollRef.current = false
+  }, [turns.length])
+
+  /* ------------------------------ 渲染 ------------------------------ */
+
+  const statusLabel = useMemo(() => {
+    if (status.state === 'error') return status.message
+    // 静音态要把「怎么恢复」直接说出来。之前只写「已静音 · 仅截图问答」，
+    // 用户看到后不知道顶栏哪三个图标是音频源开关，只能来问。
+    if (capture.source === 'mute') {
+      return hasSession
+        ? '已静音 · 点「麦克风」或「系统音频」开始识别'
+        : '已静音 · 仅截图问答'
+    }
+    if (streaming) return '正在生成回答…'
+    if (status.message) return status.message
+    if (capture.running) return '正在聆听…'
+    return '等待语音…'
+  }, [status, capture.source, capture.running, streaming, hasSession])
+
+  const statusTone =
+    status.state === 'error'
+      ? 'bg-red-400'
+      : capture.running
+        ? 'bg-emerald-400 animate-pulse-dot'
+        : 'bg-app-muted/50'
+
+  const sourceButtons: Array<{ key: AudioSource; label: string; icon: JSX.Element }> = [
+    {
+      key: 'microphone',
+      // 悬停提示要把「这个按钮是干什么的」说清，光写「麦克风」用户不知道
+      // 该选它还是选旁边那个喇叭
+      label: '麦克风 · 识别我说话',
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+        </svg>
+      )
+    },
+    {
+      key: 'system',
+      label: '系统音频 · 识别电脑播放的声音（面试官）',
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+          <path d="M4 9v6h4l5 4V5L8 9H4Z" />
+          <path d="M17 9.5a4 4 0 0 1 0 5M19.5 7a7.5 7.5 0 0 1 0 10" />
+        </svg>
+      )
+    },
+    {
+      key: 'mute',
+      label: '静音',
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+          <path d="M4 9v6h4l5 4V5L8 9H4Z" />
+          <path d="m17 9.5 5 5m0-5-5 5" />
+        </svg>
+      )
+    }
+  ]
+
+  const iconButtonClass =
+    'flex h-7 w-7 items-center justify-center rounded-lg text-app-muted transition-colors hover:bg-app-border/10'
+
+  /*
+   * 收起态：整个窗口只剩一个**透明的小圆环**。
+   * 窗口本身是 transparent 的，圆环以外是透明像素 —— Windows 上透明像素点击穿透，
+   * 所以收起来之后不会挡住底下的会议窗口。
+   */
+  if (collapsed) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center">
+        <button
+          type="button"
+          data-testid="overlay-expand-ring"
+          onClick={() => void toggleCollapsed()}
+          aria-label="展开提示板（Ctrl+Enter）"
+          className={`flex h-8 w-8 items-center justify-center rounded-full border-2 bg-transparent transition-all hover:border-accent/90 hover:bg-accent/10 ${
+            status.state === 'error'
+              ? 'border-red-400/80'
+              : capture.running
+                ? 'animate-pulse border-emerald-400/80'
+                : 'border-app-muted/45'
+          }`}
+        >
+          <span className={`h-1 w-1 rounded-full ${statusTone}`} />
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="h-screen w-screen p-1.5">
+      <div
+        className="overlay-shell flex h-full flex-col overflow-hidden rounded-[18px]"
+        style={{ opacity }}
+        data-testid="overlay-shell"
+      >
+        {/* 顶栏（可拖拽移动窗口） */}
+        <div className="drag-region flex h-[42px] shrink-0 items-center gap-2 px-3">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${statusTone}`} />
+
+          <span
+            className="no-drag min-w-0 flex-1 truncate text-xs text-app-muted"
+            data-testid="overlay-status"
+          >
+            {statusLabel}
+          </span>
+
+          {/* 音频电平 */}
+          <span className="flex h-3.5 w-8 shrink-0 items-end gap-[2px]">
+            {[0, 1, 2, 3].map((index) => (
+              <span
+                key={index}
+                className="level-bar w-[3px] rounded-full bg-accent"
+                style={{
+                  height: `${Math.max(2, Math.min(14, level * 14 * (1 - index * 0.18)))}px`
+                }}
+              />
+            ))}
+          </span>
+
+          <span className="no-drag flex shrink-0 items-center gap-0.5">
+            {sourceButtons.map((button) => (
+              <button
+                key={button.key}
+                type="button"
+                data-testid={`overlay-source-${button.key}`}
+                data-active={capture.source === button.key}
+                aria-label={button.label}
+                title={button.label}
+                onClick={() => void switchSource(button.key)}
+                className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                  capture.source === button.key
+                    ? 'bg-accent/20 text-accent'
+                    : 'text-app-muted hover:bg-app-border/10'
+                } ${hasSession ? '' : 'opacity-40'}`}
+              >
+                {button.icon}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              data-testid="overlay-screenshot"
+              aria-label="截图问答"
+              onClick={() => void takeScreenshot()}
+              className={`${iconButtonClass} ${hasSession ? '' : 'opacity-40'}`}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              data-testid="overlay-pin"
+              data-active={pinned}
+              aria-label={pinned ? '取消置顶' : '置顶提示板'}
+              onClick={() => void togglePin()}
+              className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                pinned ? 'bg-accent/20 text-accent' : 'text-app-muted hover:bg-app-border/10'
+              }`}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                <path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Z" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              data-testid="overlay-collapse"
+              aria-label={collapsed ? '展开提示板' : '收起提示板'}
+              onClick={() => void toggleCollapsed()}
+              className={iconButtonClass}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                {collapsed ? <path d="m6 15 6-6 6 6" /> : <path d="m6 9 6 6 6-6" />}
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              data-testid="overlay-close"
+              aria-label="关闭提示板"
+              onClick={() => void closeOverlay()}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-app-muted transition-colors hover:bg-red-500/15 hover:text-red-400"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </span>
+        </div>
+
+        {/* 内容区 */}
+        {!collapsed && (
+          <div
+            ref={scrollRef}
+            data-testid="overlay-turns"
+            className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-1"
+            /**
+             * 往上翻 = 我要回看，别再跟着新字滚；往下翻 = 回到最新，恢复跟随。
+             * 只在流式输出时才有意义，但监听本身无副作用。
+             */
+            onWheel={(event) => {
+              followTailRef.current = event.deltaY > 0
+            }}
+          >
+            {toastText && (
+              <div className="mb-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                {toastText}
+              </div>
+            )}
+
+            {!hasSession && (
+              <div
+                data-testid="overlay-no-session"
+                className={`mb-2 rounded-xl border px-3 py-2.5 text-xs ${
+                  blockedHint
+                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                    : 'border-app-border/12 bg-app-border/[0.04] text-app-muted'
+                }`}
+              >
+                <div className="mb-2 leading-relaxed">
+                  还没有进行中的面试，语音识别与截图暂不可用。
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void window.api.app.showMainWindow()}
+                  className="rounded-md border border-app-border/30 px-2 py-1 text-[11px] text-app-text transition-colors hover:bg-app-border/15"
+                >
+                  去主窗口开始面试 ↗
+                </button>
+              </div>
+            )}
+
+            {/* 本次面试的全部问答：按时间顺序排列，靠滚轮翻看 */}
+            {turns.map((turn, index) => (
+              <div
+                key={turn.id}
+                data-testid="overlay-turn"
+                data-index={index}
+                className="mb-4 border-l-2 border-app-border/20 pl-2.5"
+              >
+                <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-app-muted">
+                  第 {index + 1} 题
+                </div>
+                <div className="mb-1.5 text-[12px] leading-relaxed text-app-muted">
+                  {turn.question}
+                </div>
+                <div style={{ fontSize: `${fontSize}px` }}>
+                  <Markdown
+                    onLinkBlocked={(url) => showToast(`已拦截非 http(s) 链接：${url}`)}
+                  >
+                    {turn.answer}
+                  </Markdown>
+                </div>
+              </div>
+            ))}
+
+            {question && (
+              <div
+                ref={liveRef}
+                data-testid="overlay-live"
+                data-streaming={streaming}
+                className="mb-4 border-l-2 border-accent/50 pl-2.5"
+              >
+                <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-accent/80">
+                  第 {turns.length + 1} 题{streaming ? ' · 回答中' : ''}
+                </div>
+                <div className="mb-1.5 text-[12px] leading-relaxed text-app-muted">{question}</div>
+                {answer ? (
+                  <div
+                    className={streaming ? 'caret' : undefined}
+                    style={{ fontSize: `${fontSize}px` }}
+                  >
+                    <Markdown
+                      onLinkBlocked={(url) => showToast(`已拦截非 http(s) 链接：${url}`)}
+                    >
+                      {answer}
+                    </Markdown>
+                  </div>
+                ) : (
+                  streaming && <div className="text-[12px] text-app-muted/70">正在生成回答…</div>
+                )}
+              </div>
+            )}
+
+            {status.partialText && !question && (
+              <div className="mb-2 text-[13px] italic text-app-muted/70">{status.partialText}</div>
+            )}
+
+            {!question && turns.length === 0 && !streaming && (
+              <div
+                data-testid="overlay-empty"
+                data-has-session={hasSession}
+                className="flex h-full flex-col items-center justify-center gap-2 py-8 text-center"
+              >
+                <div className="text-xs text-app-muted" data-testid="overlay-empty-title">
+                  {sessionTitle ? `当前面试：${sessionTitle}` : '等待开始'}
+                </div>
+                <div className="text-[11px] text-app-muted/60">
+                  {hasSession
+                    ? '点击上方「麦克风」或「系统音频」开始实时识别'
+                    : '先在主窗口点击「开始面试」，再回来点「麦克风」或「系统音频」'}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 缩放手柄（仅展开态显示：收起时只有 46px 高的胶囊，没有缩放余地）。
+            常驻显示但很低调，鼠标移上去才变亮——否则用户根本不知道这里能拖。 */}
+        {!collapsed && (
+          <button
+            type="button"
+            data-testid="overlay-resize"
+            aria-label="拖动调整提示板大小"
+            onPointerDown={onResizePointerDown}
+            className="no-drag overlay-resize-grip"
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+              <path d="M11 1 1 11M11 5.5 5.5 11M11 10 10 11" />
+            </svg>
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
