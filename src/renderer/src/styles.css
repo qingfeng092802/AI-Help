@@ -2,102 +2,366 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 应用主窗口是普通桌面窗口，overlay / region 两个入口在各自 html 里覆盖成透明 */
-@layer base {
-  html,
-  body,
-  #root {
-    height: 100%;
-  }
+/* ==========================================================================
+   主题变量 —— 对齐原项目 DESIGN_SYSTEM.md
+   暗色为默认（dark-mode-first），浅色通过 .theme-light 覆盖
+   ========================================================================== */
 
-  body {
-    @apply bg-app-bg text-app-text;
-    font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-
-  /* 应用内不需要文本被误选中，输入框和答案区例外（见下方 .selectable） */
-  body {
-    user-select: none;
-  }
-
-  input,
-  textarea,
-  .selectable {
-    user-select: text;
-  }
-
-  ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-
-  ::-webkit-scrollbar-thumb {
-    @apply rounded-full bg-app-border;
-  }
-
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
+:root,
+.theme-dark {
+  --app-bg: 11 16 32; /* #0B1020 */
+  --app-surface: 17 24 39; /* #111827 */
+  --app-surface-2: 30 41 59; /* #1E293B */
+  --app-border: 255 255 255;
+  --app-text: 248 250 252; /* #F8FAFC */
+  --app-muted: 148 163 184; /* #94A3B8 */
+  --app-accent: 99 102 241; /* #6366F1 */
+  --app-accent-soft: 79 70 229; /* #4F46E5 */
+  --app-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
 }
 
+.theme-light {
+  --app-bg: 248 250 252;
+  --app-surface: 255 255 255;
+  --app-surface-2: 241 245 249;
+  --app-border: 15 23 42;
+  --app-text: 15 23 42;
+  --app-muted: 100 116 139;
+  --app-accent: 99 102 241;
+  --app-accent-soft: 79 70 229;
+  --app-shadow: 0 8px 32px rgba(15, 23, 42, 0.12);
+  color-scheme: light;
+}
+
+/* ==========================================================================
+   基础
+   ========================================================================== */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+/**
+ * 收起成圆环时，整页必须完全透明。
+ *
+ * 窗口本身是 transparent 的，但只要 body 画了底色，圆环外面就会变成一块深色方块
+ * （body 的 background 在这里优先级很高，必须显式覆盖）。
+ */
+body.ring-mode,
+body.ring-mode #root {
+  background: transparent !important;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI',
+    'Microsoft YaHei', 'PingFang SC', sans-serif;
+  background: rgb(var(--app-bg));
+  color: rgb(var(--app-text));
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--app-border) / 0.14);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--app-border) / 0.24);
+  background-clip: content-box;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
+}
+
+textarea {
+  resize: vertical;
+}
+
+/* 让 Electron 无边框窗口的拖拽区域生效 */
+.drag-region {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* 提示板右下角缩放手柄。无边框 + transparent 窗口系统不会给可见缩放边缘，
+   所以自己画一个；默认很淡，hover/拖动时才明显，避免打扰阅读。 */
+.overlay-resize-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  width: 20px;
+  height: 20px;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 3px;
+  border: 0;
+  border-bottom-right-radius: 18px;
+  background: transparent;
+  color: var(--app-muted, #9aa4b2);
+  opacity: 0.28;
+  cursor: nwse-resize;
+  transition: opacity 0.15s ease;
+  touch-action: none;
+}
+
+.overlay-resize-grip:hover,
+body.resizing .overlay-resize-grip {
+  opacity: 0.9;
+}
+
+body.resizing {
+  /* 拖动过程中别让文本被选中，否则选区会跟着指针乱跑 */
+  user-select: none;
+}
+
+/* ==========================================================================
+   组件
+   ========================================================================== */
+
 @layer components {
+  /* 卡片 —— DESIGN_SYSTEM「Premium Card」 */
   .card {
-    @apply rounded-xl border border-app-border bg-app-surface;
+    @apply rounded-[20px] border border-app-border/10 bg-app-surface/80 p-5;
+    box-shadow: var(--app-shadow);
   }
 
-  .label {
-    @apply mb-1.5 block text-[13px] font-medium text-app-text;
+  .card-hover {
+    @apply transition-colors hover:bg-app-surface-2/70;
   }
 
-  .input {
-    @apply w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm
-      text-app-text outline-none transition
-      placeholder:text-app-muted focus:border-app-muted;
-  }
-
-  textarea.input {
-    @apply resize-y leading-relaxed;
+  /* 按钮 */
+  .btn {
+    @apply inline-flex h-[42px] items-center justify-center gap-2 rounded-2xl px-[18px] text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-app-text px-3.5 py-2
-      text-sm font-medium text-white transition hover:opacity-90
-      disabled:cursor-not-allowed disabled:opacity-40;
+    @apply btn bg-accent text-white hover:bg-accent-soft;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-app-border
-      bg-app-surface px-3.5 py-2 text-sm font-medium text-app-text transition
-      hover:bg-app-bg disabled:cursor-not-allowed disabled:opacity-40;
+    @apply btn bg-app-border/10 text-app-text hover:bg-app-surface-2;
+  }
+
+  .btn-ghost {
+    @apply btn bg-transparent text-app-text hover:bg-app-border/10;
   }
 
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200
-      bg-red-50 px-3.5 py-2 text-sm font-medium text-red-600 transition
-      hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40;
+    @apply btn bg-red-500/15 text-red-400 hover:bg-red-500/25;
   }
 
+  /* 输入框 —— DESIGN_SYSTEM「Filled input」 */
+  .input {
+    @apply min-h-12 w-full rounded-2xl border border-transparent bg-app-border/[0.055] px-3.5 py-3 text-sm text-app-text outline-none transition placeholder:text-app-muted/70 focus:border-accent/40 focus:ring-2 focus:ring-accent/25;
+  }
+
+  .label {
+    @apply mb-2 block text-xs font-medium uppercase tracking-wide text-app-muted;
+  }
+
+  /* 侧边栏导航项 */
+  .nav-item {
+    @apply flex h-[46px] items-center gap-3 rounded-2xl px-3.5 text-sm font-medium text-app-muted transition-colors hover:bg-app-surface-2 data-[active=true]:bg-app-border/[0.075] data-[active=true]:text-app-text;
+  }
+
+  /* 分段控件 */
+  .segmented {
+    @apply inline-flex rounded-2xl bg-app-border/[0.055] p-1;
+  }
+
+  .segmented-item {
+    @apply h-9 rounded-xl px-4 text-sm font-medium text-app-muted transition-colors data-[active=true]:bg-accent data-[active=true]:text-white;
+  }
+
+  /* 状态徽标 */
   .pill {
-    @apply inline-flex items-center gap-1 rounded-full border border-app-border
-      bg-app-surface px-2.5 py-0.5 text-xs text-app-muted;
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium;
   }
 
-  .mono {
-    font-family: ui-monospace, 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  .pill-success {
+    @apply pill bg-emerald-500/12 text-emerald-400;
   }
 
-  /* 悬浮窗可拖拽区：标题栏拖动窗口，按钮区必须排除 */
-  .drag {
-    -webkit-app-region: drag;
+  .pill-warning {
+    @apply pill bg-amber-500/12 text-amber-400;
   }
 
-  .no-drag {
-    -webkit-app-region: no-drag;
+  .pill-info {
+    @apply pill bg-accent/15 text-accent;
   }
 
-  .overlay-resize-grip {
-    @apply absolute bottom-0 right-0 flex h-4 w-4 cursor-nwse-resize items-center
-      justify-center text-app-muted;
+  .pill-muted {
+    @apply pill bg-app-border/10 text-app-muted;
   }
+
+  .pill-danger {
+    @apply pill bg-red-500/12 text-red-400;
+  }
+}
+
+/* ==========================================================================
+   Markdown 渲染（AI 回答里会带代码块）
+   ========================================================================== */
+
+.markdown-body {
+  font-size: 0.9375rem;
+  line-height: 1.7;
+  word-break: break-word;
+}
+
+.markdown-body p {
+  margin: 0 0 0.7em;
+}
+
+.markdown-body p:last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4 {
+  font-weight: 600;
+  margin: 1em 0 0.5em;
+  line-height: 1.35;
+}
+
+.markdown-body h1 {
+  font-size: 1.15rem;
+}
+.markdown-body h2 {
+  font-size: 1.05rem;
+}
+.markdown-body h3,
+.markdown-body h4 {
+  font-size: 0.98rem;
+}
+
+.markdown-body ul,
+.markdown-body ol {
+  margin: 0 0 0.7em;
+  padding-left: 1.35em;
+}
+
+.markdown-body li {
+  margin-bottom: 0.25em;
+}
+
+.markdown-body code {
+  font-family: 'Cascadia Code', Consolas, Menlo, monospace;
+  font-size: 0.86em;
+  background: rgb(var(--app-border) / 0.1);
+  padding: 0.15em 0.4em;
+  border-radius: 6px;
+}
+
+.markdown-body pre {
+  background: rgb(var(--app-bg) / 0.75);
+  border: 1px solid rgb(var(--app-border) / 0.1);
+  border-radius: 14px;
+  padding: 0.85em 1em;
+  overflow-x: auto;
+  margin: 0 0 0.8em;
+}
+
+.markdown-body pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.markdown-body blockquote {
+  border-left: 3px solid rgb(var(--app-accent) / 0.5);
+  padding-left: 0.9em;
+  margin: 0 0 0.7em;
+  color: rgb(var(--app-muted));
+}
+
+.markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 0.8em;
+  font-size: 0.86rem;
+}
+
+.markdown-body th,
+.markdown-body td {
+  border: 1px solid rgb(var(--app-border) / 0.12);
+  padding: 0.4em 0.6em;
+  text-align: left;
+}
+
+.markdown-body th {
+  background: rgb(var(--app-border) / 0.06);
+  font-weight: 600;
+}
+
+.markdown-body a {
+  color: rgb(var(--app-accent));
+  text-decoration: underline;
+}
+
+.markdown-body hr {
+  border: none;
+  border-top: 1px solid rgb(var(--app-border) / 0.12);
+  margin: 1em 0;
+}
+
+/* ==========================================================================
+   提示板专用（透明背景窗口）
+   ========================================================================== */
+
+.overlay-shell {
+  position: relative; /* 让右下角缩放手柄有定位基准 */
+  background: rgb(var(--app-bg) / 0.94);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgb(var(--app-border) / 0.1);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+/* 光标闪烁，表示正在流式输出 */
+.caret::after {
+  content: '▍';
+  margin-left: 1px;
+  animation: pulse-dot 1s ease-in-out infinite;
+  color: rgb(var(--app-accent));
+}
+
+/* 音频电平条 */
+.level-bar {
+  transition: height 80ms linear;
 }
