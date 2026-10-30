@@ -29168,6 +29168,11 @@ function buildCommandQuestion(action, question) {
 
 ${suffix}`;
 }
+function mergeSupersededAnswers(previous, currentAnswer) {
+  const prior = (previous ?? []).filter((item) => item.trim());
+  const text = currentAnswer.trim();
+  return [...prior, text].filter(Boolean).slice(-1);
+}
 
 // src/shared/stealth.ts
 function shouldProtectContent(setting, screenshotMode) {
@@ -30657,6 +30662,15 @@ function buildMarkdown(session, options) {
     lines.push("");
     lines.push(turn.answer.trim() || "\uFF08\u65E0\u56DE\u7B54\uFF09");
     lines.push("");
+    if (turn.supersededAnswers?.length) {
+      lines.push("**\u4E0A\u4E00\u7248\u56DE\u7B54\uFF08\u5DF2\u88AB\u70ED\u952E\u91CD\u7B54\u8986\u76D6\uFF09**");
+      lines.push("");
+      for (const previous of turn.supersededAnswers) {
+        const quoted = previous.trim().split(/\r?\n/).map((line) => `> ${line}`).join("\n");
+        lines.push(quoted);
+        lines.push("");
+      }
+    }
     const ref = shotRef(options.plan, turn.id);
     if (ref) {
       lines.push(`![\u7B2C ${index + 1} \u9898\u622A\u56FE](${ref})`);
@@ -30726,6 +30740,11 @@ function buildText(session, options) {
     lines.push("");
     lines.push("\u3010\u56DE\u7B54\u3011");
     lines.push(turn.answer.trim() || "\uFF08\u65E0\u56DE\u7B54\uFF09");
+    if (turn.supersededAnswers?.length) {
+      lines.push("");
+      lines.push("\u3010\u4E0A\u4E00\u7248\u56DE\u7B54\uFF08\u5DF2\u88AB\u8986\u76D6\uFF09\u3011");
+      for (const previous of turn.supersededAnswers) lines.push(previous.trim());
+    }
     const ref = shotRef(options.plan, turn.id);
     if (ref) {
       lines.push("");
@@ -30768,6 +30787,8 @@ function buildJson(session, options) {
          */
         feedback: turn.feedback,
         suggestedAnswer: turn.suggestedAnswer,
+        /** 被热键重答覆盖掉的旧答案（最多 1 条） */
+        supersededAnswers: turn.supersededAnswers ?? [],
         /** 四维分项；正式面试没有评分，为 null */
         dimensions: turn.dimensions ?? null,
         speakerLabel: turn.speakerLabel,
@@ -33517,6 +33538,46 @@ async function main() {
   const trimmedKb = [{ ...cacheKb[0], entries: [cacheKb[0].entries[1]] }];
   const warm2 = warmKbCache(trimmedKb);
   ok("\u5220\u9664\u6761\u76EE\u540E\u7F13\u5B58\u88AB\u4FEE\u526A", warm2.entries === 1, JSON.stringify(warm2));
+  console.log("\n==================== J. \u8986\u76D6\u5F0F\u91CD\u7B54\u7559\u6863 ====================");
+  ok("\u9996\u6B21\u8986\u76D6\u4FDD\u7559\u65E7\u7B54\u6848", JSON.stringify(mergeSupersededAnswers(void 0, "\u7B2C\u4E00\u7248")) === JSON.stringify(["\u7B2C\u4E00\u7248"]));
+  ok("\u518D\u8986\u76D6\u53EA\u7559\u6700\u8FD1\u4E00\u6761", JSON.stringify(mergeSupersededAnswers(["\u7B2C\u4E00\u7248"], "\u7B2C\u4E8C\u7248")) === JSON.stringify(["\u7B2C\u4E8C\u7248"]));
+  ok("\u7A7A\u7B54\u6848\u4E0D\u5199\u5165", mergeSupersededAnswers(["\u7B2C\u4E00\u7248"], "   ").length === 1);
+  const supersededSession = {
+    id: "s-sup",
+    title: "\u7559\u6863\u6D4B\u8BD5",
+    role: "\u540E\u7AEF\u5DE5\u7A0B\u5E08",
+    context: "",
+    activeKBIds: [],
+    kind: "formal",
+    overallScore: 0,
+    summaryFeedback: "",
+    strengthsText: "",
+    improvementsText: "",
+    startedAt: 1,
+    endedAt: 2e3,
+    updatedAt: 2e3,
+    turns: [
+      {
+        id: "t1",
+        question: "\u9879\u76EE\u96BE\u70B9\u662F\u4EC0\u4E48",
+        answer: "\u7B2C\u4E8C\u7248\u7B54\u6848",
+        category: "",
+        feedback: "",
+        suggestedAnswer: "",
+        score: 0,
+        dimensions: null,
+        speakerLabel: "candidate",
+        supersededAnswers: ["\u7B2C\u4E00\u7248\u7B54\u6848"],
+        createdAt: 1e3
+      }
+    ]
+  };
+  const mdSup = buildExportContent(supersededSession, "md", { exportedAt: 5e3 });
+  ok("Markdown \u5BFC\u51FA\u542B\u65E7\u7B54\u6848", mdSup.includes("\u4E0A\u4E00\u7248\u56DE\u7B54") && mdSup.includes("\u7B2C\u4E00\u7248\u7B54\u6848"));
+  const txtSup = buildExportContent(supersededSession, "txt", { exportedAt: 5e3 });
+  ok("TXT \u5BFC\u51FA\u542B\u65E7\u7B54\u6848", txtSup.includes("\u3010\u4E0A\u4E00\u7248\u56DE\u7B54\uFF08\u5DF2\u88AB\u8986\u76D6\uFF09\u3011") && txtSup.includes("\u7B2C\u4E00\u7248\u7B54\u6848"));
+  const jsonSup = JSON.parse(buildExportContent(supersededSession, "json", { exportedAt: 5e3 }));
+  ok("JSON \u5BFC\u51FA\u542B\u65E7\u7B54\u6848", jsonSup.session.turns[0].supersededAnswers?.[0] === "\u7B2C\u4E00\u7248\u7B54\u6848");
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {

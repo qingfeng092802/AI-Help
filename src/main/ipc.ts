@@ -138,7 +138,8 @@ const TURN_WRITABLE_KEYS = new Set([
   'dimensions',
   'speakerLabel',
   'category',
-  'screenshotData'
+  'screenshotData',
+  'supersededAnswers'
 ])
 
 function pickWritable(

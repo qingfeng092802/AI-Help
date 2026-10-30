@@ -4,7 +4,11 @@ import { selectActiveSession } from '@shared/sessions'
 import type { AppSettings, ConversationTurn, InterviewSession } from '@shared/types'
 import Markdown from '../components/Markdown'
 import { applyThemeToDom, watchSystemTheme } from '../lib/theme'
-import { buildCommandQuestion, type AskCommand } from '@shared/askCommands'
+import {
+  buildCommandQuestion,
+  mergeSupersededAnswers,
+  type AskCommand
+} from '@shared/askCommands'
 import { FRAGMENT_MERGE_MS, isImmediateQuestion, MAX_PENDING_MS } from '@shared/utterances'
 import { useAudioCapture } from './useAudioCapture'
 
@@ -260,7 +264,11 @@ export default function OverlayApp(): JSX.Element {
         return
       }
       if (result.text) {
-        await window.api.session.updateTurn(sessionId, lastTurn.id, { answer: result.text })
+        await window.api.session.updateTurn(sessionId, lastTurn.id, {
+          answer: result.text,
+          // 覆盖前先把旧答案留档（最多 1 条），导出时能对照
+          supersededAnswers: mergeSupersededAnswers(lastTurn.supersededAnswers, lastTurn.answer)
+        })
       }
       showToast(action === 'regenerate' ? '已换角度重答' : '已展开技术细节')
     },

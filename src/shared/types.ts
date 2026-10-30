@@ -67,6 +67,11 @@ export interface ConversationTurn {
   speakerLabel: SpeakerLabel
   /** 截图以 base64 data URL 形式随历史保存 */
   screenshotData?: string | null
+  /**
+   * 被热键重答覆盖掉的旧答案（最多保留 1 条）。
+   * 覆盖不新增 turn，旧版留在这里供复盘与导出对照。
+   */
+  supersededAnswers?: string[]
   createdAt: number
 }
 

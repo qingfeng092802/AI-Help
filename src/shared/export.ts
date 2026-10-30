@@ -243,6 +243,20 @@ function buildMarkdown(session: InterviewSession, options: BuildExportOptions): 
     lines.push(turn.answer.trim() || '（无回答）')
     lines.push('')
 
+    if (turn.supersededAnswers?.length) {
+      lines.push('**上一版回答（已被热键重答覆盖）**')
+      lines.push('')
+      for (const previous of turn.supersededAnswers) {
+        const quoted = previous
+          .trim()
+          .split(/\r?\n/)
+          .map((line) => `> ${line}`)
+          .join('\n')
+        lines.push(quoted)
+        lines.push('')
+      }
+    }
+
     const ref = shotRef(options.plan, turn.id)
     if (ref) {
       lines.push(`![第 ${index + 1} 题截图](${ref})`)
@@ -321,6 +335,12 @@ function buildText(session: InterviewSession, options: BuildExportOptions): stri
     lines.push('【回答】')
     lines.push(turn.answer.trim() || '（无回答）')
 
+    if (turn.supersededAnswers?.length) {
+      lines.push('')
+      lines.push('【上一版回答（已被覆盖）】')
+      for (const previous of turn.supersededAnswers) lines.push(previous.trim())
+    }
+
     const ref = shotRef(options.plan, turn.id)
     if (ref) {
       lines.push('')
@@ -365,6 +385,8 @@ function buildJson(session: InterviewSession, options: BuildExportOptions): stri
          */
         feedback: turn.feedback,
         suggestedAnswer: turn.suggestedAnswer,
+        /** 被热键重答覆盖掉的旧答案（最多 1 条） */
+        supersededAnswers: turn.supersededAnswers ?? [],
         /** 四维分项；正式面试没有评分，为 null */
         dimensions: turn.dimensions ?? null,
         speakerLabel: turn.speakerLabel,

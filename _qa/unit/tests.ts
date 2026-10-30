@@ -28,7 +28,7 @@ import {
   isAllowedExternalUrl,
   isBlockedFetchHost
 } from '../../src/shared/url'
-import { buildCommandQuestion } from '../../src/shared/askCommands'
+import { buildCommandQuestion, mergeSupersededAnswers } from '../../src/shared/askCommands'
 import { shouldProtectContent } from '../../src/shared/stealth'
 import {
   buildQuestionPrompt,
@@ -2731,6 +2731,48 @@ async function main(): Promise<void> {
   const trimmedKb: KnowledgeBase[] = [{ ...cacheKb[0], entries: [cacheKb[0].entries[1]] }]
   const warm2 = warmKbCache(trimmedKb)
   ok('删除条目后缓存被修剪', warm2.entries === 1, JSON.stringify(warm2))
+
+  console.log('\n==================== J. 覆盖式重答留档 ====================')
+  ok('首次覆盖保留旧答案', JSON.stringify(mergeSupersededAnswers(undefined, '第一版')) === JSON.stringify(['第一版']))
+  ok('再覆盖只留最近一条', JSON.stringify(mergeSupersededAnswers(['第一版'], '第二版')) === JSON.stringify(['第二版']))
+  ok('空答案不写入', mergeSupersededAnswers(['第一版'], '   ').length === 1)
+
+  const supersededSession: InterviewSession = {
+    id: 's-sup',
+    title: '留档测试',
+    role: '后端工程师',
+    context: '',
+    activeKBIds: [],
+    kind: 'formal',
+    overallScore: 0,
+    summaryFeedback: '',
+    strengthsText: '',
+    improvementsText: '',
+    startedAt: 1,
+    endedAt: 2000,
+    updatedAt: 2000,
+    turns: [
+      {
+        id: 't1',
+        question: '项目难点是什么',
+        answer: '第二版答案',
+        category: '',
+        feedback: '',
+        suggestedAnswer: '',
+        score: 0,
+        dimensions: null,
+        speakerLabel: 'candidate',
+        supersededAnswers: ['第一版答案'],
+        createdAt: 1000
+      }
+    ]
+  }
+  const mdSup = buildExportContent(supersededSession, 'md', { exportedAt: 5000 })
+  ok('Markdown 导出含旧答案', mdSup.includes('上一版回答') && mdSup.includes('第一版答案'))
+  const txtSup = buildExportContent(supersededSession, 'txt', { exportedAt: 5000 })
+  ok('TXT 导出含旧答案', txtSup.includes('【上一版回答（已被覆盖）】') && txtSup.includes('第一版答案'))
+  const jsonSup = JSON.parse(buildExportContent(supersededSession, 'json', { exportedAt: 5000 }))
+  ok('JSON 导出含旧答案', jsonSup.session.turns[0].supersededAnswers?.[0] === '第一版答案')
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

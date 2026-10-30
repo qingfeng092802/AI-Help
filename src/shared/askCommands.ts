@@ -19,3 +19,13 @@ export function buildCommandQuestion(action: AskCommand, question: string): stri
       : '（请把核心实现原理和源码级细节展开讲，150 字左右，不要重复上一版的表述。）'
   return `${question.trim()}\n\n${suffix}`
 }
+
+/** 覆盖式重答：把当前答案并入「被覆盖」列表，只保留最近 1 条 */
+export function mergeSupersededAnswers(
+  previous: string[] | undefined,
+  currentAnswer: string
+): string[] {
+  const prior = (previous ?? []).filter((item) => item.trim())
+  const text = currentAnswer.trim()
+  return [...prior, text].filter(Boolean).slice(-1)
+}

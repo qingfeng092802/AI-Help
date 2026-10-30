@@ -232,6 +232,11 @@ test('提示板热键指令：换角度重答覆盖上一轮答案，不新增�
     .poll(() => dbOrNull()?.sessions[0]?.turns[0]?.answer ?? '', { timeout: 10_000 })
     .toContain('第二版')
 
+  // 旧答案留档（最多 1 条）
+  const updatedTurn = dbOrNull()!.sessions[0].turns[0]
+  expect(updatedTurn.supersededAnswers ?? []).toHaveLength(1)
+  expect(updatedTurn.supersededAnswers?.[0]).toContain('第一版')
+
   // 请求体里带上了「换个技术维度」的指令
   expect(JSON.stringify(stub.requests.at(-1)?.body ?? {})).toContain('换一个技术维度')
 })
