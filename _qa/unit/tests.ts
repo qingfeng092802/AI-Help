@@ -31,6 +31,11 @@ import {
 import { buildCommandQuestion, mergeSupersededAnswers } from '../../src/shared/askCommands'
 import { shouldProtectContent } from '../../src/shared/stealth'
 import {
+  computeFollowupDepth,
+  decayedCharBudget,
+  detectChallengeSignal
+} from '../../src/shared/followupBudget'
+import {
   buildQuestionPrompt,
   buildSystemPrompt,
   isAlgorithmQuestion,
@@ -2773,6 +2778,23 @@ async function main(): Promise<void> {
   ok('TXT 导出含旧答案', txtSup.includes('【上一版回答（已被覆盖）】') && txtSup.includes('第一版答案'))
   const jsonSup = JSON.parse(buildExportContent(supersededSession, 'json', { exportedAt: 5000 }))
   ok('JSON 导出含旧答案', jsonSup.session.turns[0].supersededAnswers?.[0] === '第一版答案')
+
+
+  console.log('\n==================== K. 追问预算衰减 ====================')
+  ok('首轮不衰减', computeFollowupDepth([], '那这个呢') === 0)
+  ok('非追问不衰减', computeFollowupDepth(['项目难点是什么'], '介绍一下你的项目') === 0)
+  ok('一次追问 depth=1', computeFollowupDepth(['项目难点是什么'], '那这个呢') === 1)
+  ok('连续追问 depth=2', computeFollowupDepth(['项目难点是什么', '那这个呢'], '它的原理呢') === 2)
+  ok('连续三次追问 depth=3', computeFollowupDepth(['项目难点是什么', '那这个呢', '它的原理呢'], '这个怎么改') === 3)
+  ok('首轮预算不变', decayedCharBudget(1000, 0, false) === 1000)
+  ok('二次追问减半', decayedCharBudget(1000, 1, false) === 500)
+  ok('三次追问降到 30%', decayedCharBudget(1000, 2, false) === 300)
+  ok('更深追问仍是 30%', decayedCharBudget(1000, 3, false) === 300)
+  ok('质疑面压到 140 字', decayedCharBudget(1000, 1, true) === 140)
+  ok('质疑不抬高原预算', decayedCharBudget(100, 0, true) === 100)
+  ok('衰减不低于 40 字', decayedCharBudget(50, 2, false) === 40)
+  ok('质疑信号命中', detectChallengeSignal('你这个不对吧'))
+  ok('普通问题不误判质疑', !detectChallengeSignal('项目难点是什么'))
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

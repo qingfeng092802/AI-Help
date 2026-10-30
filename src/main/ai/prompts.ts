@@ -521,6 +521,11 @@ export function buildSystemPrompt(params: {
    * 会额外注入一段「以它为准」的规则，并把该题字数上限放宽（由调用方负责）。
    */
   kbFocus?: { entryTitle: string; entryChars: number }
+  /**
+   * 追问/质疑时的字数上限覆盖。
+   * 传了就以它为准，忽略题型预算与知识库下限——多轮追问不该再复述背景。
+   */
+  charBudgetOverride?: number
 }): string {
   const {
     context,
@@ -530,7 +535,8 @@ export function buildSystemPrompt(params: {
     kbLimits,
     onKbTruncated,
     questionType = 'general',
-    kbFocus
+    kbFocus,
+    charBudgetOverride
   } = params
 
   const typeBlock = QUESTION_TYPE_BLOCKS[questionType] ?? QUESTION_TYPE_BLOCKS.general
@@ -554,7 +560,10 @@ export function buildSystemPrompt(params: {
    * 用 `Math.max` 后：短条目不再压到题型预算以下，长条目（如 505 字自我介绍）
    * 仍然照旧放宽到 566。
    */
-  const lengthLine = kbFocus
+  const lengthLine = charBudgetOverride
+    ? `- LENGTH: this is a follow-up turn. Answer within ${charBudgetOverride} Chinese characters. ` +
+      `Do not restate background already covered; give only the new detail the interviewer asked for.`
+    : kbFocus
     ? `- LENGTH: this question has a prepared answer in the knowledge base (${kbFocus.entryChars} characters), ` +
       `so ${kbFocus.entryChars} characters is the FLOOR, not the target. ` +
       `Write at least ${kbFocus.entryChars} Chinese characters (hard cap ${budgetWithKbMatch(

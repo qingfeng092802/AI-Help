@@ -35,6 +35,7 @@ import {
   trimToCharBudget
 } from '../shared/promptTypes'
 import { budgetWithKbMatch, buildMatchQuery, findKbMatch, warmKbCache } from '../shared/kbMatch'
+import { computeFollowupDepth, decayedCharBudget, detectChallengeSignal } from '../shared/followupBudget'
 import {
   averageAnsweredScore,
   DEFAULT_MOCK_COUNT,
@@ -1024,16 +1025,34 @@ function registerAiHandlers(): void {
          * 命中知识库时按放宽后的字数反推 token：不跟着放，答案会在 token 层
          * 先被截断，提示词里的新预算等于白写。
          */
-        const charBudget = kbMatch
+        /**
+         * 追问越深预算越短：首轮 100%、二次 50%、三次及以后 30%；质疑面约 140 字。
+         * 只改字数行，不动 prompt 布局（KV 收益另议）。
+         */
+        const followupDepth = computeFollowupDepth(
+          recentTurns.map((turn) => turn.question),
+          question
+        )
+        const challenged = detectChallengeSignal(question)
+        const baseCharBudget = kbMatch
           ? budgetWithKbMatch(QUESTION_BUDGETS[questionType].maxChars, kbMatch.entryChars)
           : QUESTION_BUDGETS[questionType].maxChars
+        const charBudget = decayedCharBudget(baseCharBudget, followupDepth, challenged)
+        const budgetOverride = followupDepth > 0 || challenged ? charBudget : undefined
+        if (budgetOverride !== undefined) {
+          writeDiagLog(
+            `[budget] depth=${followupDepth} challenged=${challenged} base=${baseCharBudget} -> ${charBudget}`
+          )
+        }
         const baseTokens = maxTokensFor(questionType)
         const maxTokens =
           verdict.kind === 'social'
             ? Math.min(120, baseTokens)
-            : kbMatch
-              ? Math.max(baseTokens, Math.ceil(charBudget * 2.5))
-              : baseTokens
+            : budgetOverride !== undefined
+              ? Math.max(200, Math.min(baseTokens, Math.ceil(charBudget * 2.5)))
+              : kbMatch
+                ? Math.max(baseTokens, Math.ceil(charBudget * 2.5))
+                : baseTokens
 
         const systemPrompt = buildSystemPrompt({
           context: buildSessionContext(sessionId),
@@ -1047,7 +1066,8 @@ function registerAiHandlers(): void {
           questionType,
           kbFocus: kbMatch
             ? { entryTitle: kbMatch.entryTitle, entryChars: kbMatch.entryChars }
-            : undefined
+            : undefined,
+          charBudgetOverride: budgetOverride
         })
 
         const config = currentAPIConfig()

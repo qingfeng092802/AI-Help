@@ -29179,192 +29179,6 @@ function shouldProtectContent(setting, screenshotMode) {
   return setting && screenshotMode !== "1";
 }
 
-// src/shared/promptTypes.ts
-var PUNCT = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g;
-var GREETING_PARTS = /^(喂+|你好|您好|大家好|早上好|下午好|晚上好|在吗|能听到吗|能听到|听得到吗|听得到|能听见吗|能听见|可以听到|开始了吗|准备好了吗|我们开始|那开始|开始吧)+$/;
-var CONFIRM_PARTS = /^(好的|好|嗯+|哦+|噢+|对|对的|是的|是|没错|可以|行|没问题|明白|收到|了解|ok|okay|继续|接着|然后呢|还有吗|还有呢|说吧|您说|你说|请讲)+$/i;
-var TECHNICAL = /(算法|复杂度|时间复杂度|空间复杂度|原理|底层|源码|架构|数据库|索引|事务|并发|线程|进程|内存|垃圾回收|GC|JVM|TCP|UDP|HTTP|HTTPS|缓存|分布式|消息队列|微服务|容器|Kubernetes|k8s|Docker|协议|中间件|负载均衡|限流|熔断|分库分表|死锁|链表|二叉树|动态规划|递归|哈希|指针|操作系统|SQL|Redis|MySQL|Spring|React|Vue|Python|Java|C\+\+|机器学习|深度学习|神经网络|Transformer|仿真|有限元|数值|线性规划|MILP|求解器|LangChain|LangGraph|RAG|向量数据库|微调|提示词|多 Agent|智能体|大语言模型|大模型|LLM|GPT|自然语言处理|NLP|预训练|LoRA|SFT|RLHF|人类反馈|对齐训练|上下文窗口|token|embedding|向量化|召回|重排|幻觉|提示工程|prompt|模型量化|量化部署|蒸馏|技术栈|接口设计|日志|报错|调试|排查|部署|运维|环境变量|命令行|服务器|集群|HPC|脚本|const|volatile|static|extern|register|typedef|sizeof|关键字|作用域|生命周期|结构体|联合体|枚举|宏定义|预处理|中断|寄存器|位运算|内存对齐|字节对齐|大小端|野指针|内存泄漏|函数指针|tech\s*stack|stack|matlab|simulink|linux|docker|kubernetes|git|golang|pytorch|tensorflow|numpy|pandas|shell|bash|cmake|grep|awk|sed)/i;
-var ALGORITHM = /(手撕|写个|写一个|代码实现|实现一下|给出代码|写出代码|时间复杂度|空间复杂度|leetcode|coding|这道题|这题|算法题|编程题|给个思路|讲讲思路)/;
-var BEHAVIORAL = /(冲突|失败|团队|最难|挑战|压力|缺点|优点|不足|离职|辞职|职业规划|加班|领导|同事|沟通|协作|承担责任|犯错|复盘|最有成就|成就|遗憾|为什么离开|换工作|抗压|跨部门|独立完成|带人|管理经验|遇到的最大困难)/;
-var PROJECT = /(讲讲.{0,10}项目|讲(一下|一讲).{0,6}项目|说说.{0,6}项目|说(一下|一说).{0,6}项目|聊聊.{0,6}项目|聊(一下|一聊).{0,6}项目|介绍.{0,6}项目|项目经历|做(过|了).{0,6}项目|(哪些|什么|啥|几个)项目|最有代表性的.{0,6}项目|项目介绍|详细.{0,4}项目|展开.{0,4}项目|深挖)/;
-var COMPANY = /(对(我们|贵|你们|咱们)(公司|团队|这边)|(了解|知道|听说|关注)(过)?(我们|贵|你们|咱们)(公司|团队)|为什么(想|要)?(来|选择|加入|投)(我们|贵公司|贵司|咱们)|(我们|贵|你们|咱们)(公司|团队)(的)?(业务|产品|方向|情况|印象))/;
-var FACT = /(是不是|有没有|会不会|能不能|可不可以|对吗|对吧|是吧|是否|今年多大|几岁|哪一年|哪年毕业|什么时候毕业|什么专业|哪个学校|哪里人|籍贯|几届|毕业时间|什么时候能到岗|多久到岗|能实习多久|实习多久|什么时候能来)/;
-var INTRO = /(自我介绍|(介绍|说说|讲讲|聊聊|谈一谈)(一下|下|一)?(你)?自己(?!的?(项目|经历|作品|工作|公司|实习))|你是个什么样的人|自我评价|你的个人情况|介绍一下你的情况)/;
-function classifyQuestionType(input) {
-  const text = String(input?.text ?? "").trim();
-  if (input?.hasScreenshot) return "screenshot";
-  if (input?.isDuplicate) return "duplicate";
-  const core = text.replace(PUNCT, "");
-  if (!core) return "general";
-  if (GREETING_PARTS.test(core)) return "greeting";
-  if (CONFIRM_PARTS.test(core)) return "confirm";
-  if (ALGORITHM.test(core)) return "algorithm";
-  if (TECHNICAL.test(core)) return "technical";
-  if (FACT.test(core)) return "fact";
-  if (INTRO.test(core)) return "intro";
-  if (PROJECT.test(core)) return "project";
-  if (COMPANY.test(core)) return "company";
-  if (BEHAVIORAL.test(core)) return "behavioral";
-  return "general";
-}
-var CONTINUATION = /^(还有(吗|呢|别的(吗|呢)?|其他的?(吗|呢)?|其它(的)?(吗|呢)?|补充(吗|呢)?)?|继续(说|讲|说说|讲讲)?|接着(说|讲|说下去|讲下去)?|往下说|说下去|然后呢|展开(说说|讲讲|说一下|说)?|具体(说说|讲讲|说一下|说|一点|点)?|举个例子|详细(说说|讲讲|说一下|说|一点)?|再多说(点|一点)?|多说(点|一点)?|说说|讲讲|说一下|讲一下|聊聊|聊一下)$/;
-var CONTINUATION_LEAD = /^(好的|好|嗯+|哦+|噢+|行|可以|没问题|ok|okay|对的|对|是的|是|那|那么|你|您|咱|我们|我)+/i;
-var CONTINUATION_TAIL = /(吧|啊|呀|哈|嘛)$/;
-function isContinuationQuestion(question) {
-  let core = String(question ?? "").replace(PUNCT, "");
-  if (!core) return false;
-  core = core.replace(CONTINUATION_LEAD, "").replace(CONTINUATION_TAIL, "");
-  if (!core || core.length > 10) return false;
-  return CONTINUATION.test(core);
-}
-function inheritable(type) {
-  if (type === "greeting" || type === "confirm" || type === "duplicate" || type === "screenshot") {
-    return "general";
-  }
-  return type;
-}
-function resolveQuestionType(input) {
-  const previous = String(input.previousText ?? "").trim();
-  const continuation = Boolean(previous) && isContinuationQuestion(input.text);
-  const intent = continuation ? inheritable(
-    classifyQuestionType({ text: previous, isDuplicate: false, hasScreenshot: false })
-  ) : classifyQuestionType({
-    text: input.text,
-    isDuplicate: false,
-    hasScreenshot: input.hasScreenshot ?? false
-  });
-  const repeatAsIncrement = input.isRepeat && intent !== "intro" && intent !== "project";
-  return {
-    type: repeatAsIncrement ? "duplicate" : intent,
-    repeatAsIncrement,
-    continuation
-  };
-}
-var QUESTION_BUDGETS = {
-  greeting: { maxChars: 20, minTokens: 120 },
-  confirm: { maxChars: 20, minTokens: 120 },
-  duplicate: { maxChars: 80, minTokens: 200 },
-  fact: { maxChars: 60, minTokens: 200 },
-  technical: { maxChars: 200, minTokens: 500 },
-  algorithm: { maxChars: 250, minTokens: 650 },
-  intro: { maxChars: 350, minTokens: 900 },
-  project: { maxChars: 1e3, minTokens: 2500 },
-  company: { maxChars: 200, minTokens: 550 },
-  behavioral: { maxChars: 200, minTokens: 500 },
-  general: { maxChars: 200, minTokens: 500 },
-  screenshot: { maxChars: 0, minTokens: 800 }
-};
-function maxTokensFor(type) {
-  return QUESTION_BUDGETS[type]?.minTokens ?? QUESTION_BUDGETS.general.minTokens;
-}
-function countAnswerChars(text) {
-  return Array.from(String(text ?? "").replace(/\s/g, "")).length;
-}
-var SENTENCE_END = /[。！？!?]$/;
-var DANGLING = /[；;，、,：:\s]+$/;
-var CLAUSE_SPLIT = /(?<=[，、,；：:])/;
-function fillByClause(sentence, budget) {
-  if (budget <= 0) return "";
-  const clauses = sentence.split(CLAUSE_SPLIT).filter(Boolean);
-  if (clauses.length <= 1) return "";
-  let out = "";
-  for (const clause of clauses) {
-    if (countAnswerChars(out + clause) > budget) break;
-    out += clause;
-  }
-  return out;
-}
-function trimToCharBudget(text, maxChars) {
-  const source = String(text ?? "").trim();
-  if (!source || maxChars <= 0) return { text: source, trimmed: false };
-  if (countAnswerChars(source) <= maxChars) return { text: source, trimmed: false };
-  const sentences = source.split(/(?<=[。！？；!?;\n])/).map((sentence) => sentence.trim()).filter(Boolean);
-  let out = "";
-  for (const sentence of sentences) {
-    const next = out + sentence;
-    if (countAnswerChars(next) > maxChars) {
-      if (countAnswerChars(out) < maxChars * 0.75) {
-        out += fillByClause(sentence, maxChars - countAnswerChars(out));
-      }
-      break;
-    }
-    out = next;
-  }
-  if (!out) return { text: source, trimmed: false };
-  out = out.replace(DANGLING, "");
-  if (!SENTENCE_END.test(out)) out += "\u3002";
-  return { text: out, trimmed: out !== source };
-}
-function tidyAnswerTail(text) {
-  const source = String(text ?? "").trim();
-  if (!source) return { text: source, trimmed: false };
-  if (/[。！？!?…；;]["'”’』」）)]?$/.test(source)) {
-    return { text: source, trimmed: false };
-  }
-  const cut = Math.max(
-    source.lastIndexOf("\u3002"),
-    source.lastIndexOf("\uFF01"),
-    source.lastIndexOf("\uFF1F"),
-    source.lastIndexOf("!"),
-    source.lastIndexOf("?"),
-    source.lastIndexOf("\u2026"),
-    source.lastIndexOf("\uFF1B"),
-    source.lastIndexOf(";"),
-    source.lastIndexOf("\uFF0C"),
-    source.lastIndexOf("\u3001"),
-    source.lastIndexOf("\uFF1A")
-  );
-  if (cut < 0) return { text: source, trimmed: false };
-  const out = source.slice(0, cut + 1).replace(DANGLING, "");
-  if (!out || countAnswerChars(out) < 8) return { text: source, trimmed: false };
-  return { text: SENTENCE_END.test(out) ? out : `${out}\u3002`, trimmed: true };
-}
-var LENGTH_INSTRUCTIONS = {
-  greeting: "- HARD LENGTH CAP: \u226420 Chinese characters (one short sentence). A greeting is not an introduction: say you are here, then stop.",
-  confirm: "- HARD LENGTH CAP: \u226420 Chinese characters (one short sentence). Acknowledge and stop; do not start a new topic.",
-  duplicate: "- HARD LENGTH CAP: \u226480 Chinese characters (two short sentences). The interviewer already asked this: add ONE new point with a concrete detail, never restate.",
-  fact: "- HARD LENGTH CAP: \u226460 Chinese characters (one sentence, two at most). Lead with the answer itself \u2014 \u300C\u662F\u300D/\u300C\u4E0D\u662F\u300D/\u300C\u80FD\u5B9E\u4E60\u516D\u4E2A\u6708\u300D\u2014 then one clause of qualification only if it changes the answer. A yes/no question is not an invitation to tell a story.",
-  technical: "- HARD LENGTH CAP: \u2264200 Chinese characters (about five to six spoken sentences, roughly 40 seconds). Aim for 180-190, never past 200. Mechanism, then one trade-off, then a checkable detail \u2014 a tool, a parameter, or a number. Stop when the mechanism is clear; do not pad the extra room with restatement.",
-  algorithm: "- HARD LENGTH CAP: \u2264250 Chinese characters (about six to seven spoken sentences, roughly 60 seconds). \u601D\u8DEF \u2192 \u5173\u952E\u6B65\u9AA4 \u2192 \u590D\u6742\u5EA6. Name the data structure and the complexity out loud; that is what the interviewer is listening for. Do not paste code unless asked.",
-  intro: '- HARD LENGTH CAP: \u2264350 Chinese characters (about nine to ten spoken sentences, roughly 90 seconds). If the interviewer asks for a \u7B80\u77ED / \u7B80\u5355 version, stop at 250 characters (about 60 seconds). Three beats, each getting a full sentence or two: what I am now \u2192 ONE hardest piece of evidence with a number or a tool name \u2192 why it fits this role. FLOOR: under 200 characters means a beat was skipped, usually the evidence one \u2014 do not stop there. Do not open a list you cannot finish: "\u6211\u505A\u8FC7\u4E24\u4E2A\u9879\u76EE\uFF0C\u7B2C\u4E00\u4E2A\u662F\u2026" with no second project reads worse than naming one and telling it properly \u2014 in an introduction, one piece of evidence told fully beats two announced and abandoned. Every claim needs a fact behind it; a self-introduction made of adjectives is a failed answer.',
-  project: '- HARD LENGTH CAP: \u22641000 Chinese characters (roughly four to five minutes of speech). This is the ONE answer that should be long, so length is not the risk \u2014 emptiness is. Aim for 900-1000 when the project has real material: a 600-character answer here usually means a beat was skipped, most often the obstacle or the quantified result. If the question is plural ("\u4F60\u90FD\u505A\u4E86\u4EC0\u4E48\u9879\u76EE") and you cover two projects, give each its own problem \u2192 my role \u2192 approach \u2192 hardest point \u2192 result, at least 400 characters each; two projects in 400 characters total means both got flattened into a tech-stack list. Never close with "\u53E6\u4E00\u4E2A\u5C31\u4E0D\u7EC6\u8BF4\u4E86 / \u8DDF\u5C97\u4F4D\u5173\u7CFB\u4E0D\u5927" \u2014 that is the same as answering only one project. And never open with a count you do not deliver: "\u6211\u505A\u8FC7\u4E24\u4E2A\u9879\u76EE\uFF0C\u7B2C\u4E00\u4E2A\u662F\u2026" followed by only one project is worse than naming one from the start. Every paragraph must carry a fact: a tool, a parameter, a runtime, a failure, a number. If a paragraph has no fact in it, delete the paragraph instead of padding it. If you run long, drop the last beat entirely.',
-  behavioral: "- HARD LENGTH CAP: \u2264200 Chinese characters (about five to six spoken sentences, roughly 45 seconds). STAR: the situation, what I did, the result \u2014 and the result carries a number. If you run over, delete the last sentence entirely.",
-  company: '- HARD LENGTH CAP: \u2264200 Chinese characters (about five spoken sentences, roughly 45 seconds). Three beats: what I actually know about this company \u2192 why that direction matters to me \u2192 what I could contribute in this role. FLOOR: under 120 characters means you skipped the evidence beat and fell back on flattery. Hard rule: never invent specifics \u2014 no product names, customer names, funding rounds, headcount, or org details that are not in the material above. If the material says nothing about the company, say plainly that you could not find much public information, then give your read on the direction they are clearly hiring for; an honest "\u6211\u67E5\u5230\u7684\u4E0D\u591A\uFF0C\u4F46\u4ECE JD \u770B\u2026" beats a fabricated company profile every time. Do not recite a company brochure and do not compliment for its own sake.',
-  general: "- HARD LENGTH CAP: \u2264200 Chinese characters (about five to six spoken sentences, roughly 45 seconds). Aim for 170-190, never past 200. Answer the question, then back it with one concrete fact \u2014 a project, a tool, or a number \u2014 and if the question has two parts, both parts get answered. A bare capability adjective (\u300C\u6211\u5B66\u4E60\u80FD\u529B\u5F3A\u300D) is not an answer. FLOOR: under 150 characters almost always means the answer stopped at a preference \u2014 no reason, no example. Fill that gap with the reason and one specific instance, never with adjectives or restatement. The extra room is for substance, not padding: if a sentence could be deleted without losing a fact, delete it. If it reads longer than six sentences, delete the last one entirely.",
-  screenshot: "- No length cap for screenshot answers: a correct structured answer is more important than brevity."
-};
-var CLARIFY_PATTERN = /(没太听清|没听清|没听明白|不太确定(您|你|指)|不确定(您|你|指)|指的是哪|能再说一遍|您是指|您说的是哪|你说的是哪|能重复一遍)/;
-function isClarificationReply(text) {
-  const value = String(text ?? "").trim();
-  if (!value) return false;
-  return CLARIFY_PATTERN.test(value);
-}
-var MAX_CLARIFICATION_RETRIES = 1;
-var CLARIFICATION_FALLBACK = "\u8FD9\u5757\u6211\u786E\u8BA4\u4E00\u4E0B\uFF0C\u5148\u8BF4\u6211\u786E\u5B9A\u7684\u90E8\u5206\u3002";
-function decideClarificationAction(text, alreadyRetried) {
-  if (!isClarificationReply(text)) return "accept";
-  return alreadyRetried ? "fallback" : "retry";
-}
-var FILLER_WORDS = ["\u8BF4\u767D\u4E86", "\u5176\u5B9E", "\u7136\u540E", "\u5C31\u662F\u8BF4"];
-var FILLER_OVERUSE_THRESHOLD = 2;
-function countOccurrences(text, word) {
-  if (!word) return 0;
-  let count = 0;
-  let index = text.indexOf(word);
-  while (index !== -1) {
-    count += 1;
-    index = text.indexOf(word, index + word.length);
-  }
-  return count;
-}
-function countFillerWords(text) {
-  const source = String(text ?? "");
-  return FILLER_WORDS.map((word) => ({ word, count: countOccurrences(source, word) }));
-}
-function findOverusedFillers(text, threshold = FILLER_OVERUSE_THRESHOLD) {
-  return countFillerWords(text).filter((item) => item.count > threshold);
-}
-
 // src/shared/kbLimits.ts
 var KB_ENTRY_CHAR_LIMIT = 1500;
 var KB_MAX_ENTRIES_PER_REQUEST = 30;
@@ -29386,9 +29200,9 @@ function normalizeAliases(input) {
   return out;
 }
 var LEAD_INDEX = /^\s*(?:(?:\d{1,3}|[一二三四五六七八九十]{1,2})[.、）)．]|(?:\d{1,3}|[一二三四五六七八九十]{1,2})\s+)\s*/;
-var PUNCT2 = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-_/\\|]/g;
+var PUNCT = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-_/\\|]/g;
 function normalize(text) {
-  return String(text ?? "").replace(LEAD_INDEX, "").replace(PUNCT2, "").toLowerCase();
+  return String(text ?? "").replace(LEAD_INDEX, "").replace(PUNCT, "").toLowerCase();
 }
 var STOP_WORDS = /(请问|请教|你能|您能|你可以|麻烦|帮我|大概|简单|简要|粗略|稍微|到底|究竟|说一下|讲讲看|讲讲|说说|聊聊|谈谈|介绍一下|解释一下|举个例子|举例说明|举例子|一下|那个|这个|这种|那种|是干嘛的|有啥用|是什么呢|有哪些|是啥|什么|吗|呢|啊|呀|吧|嘛|哦|嗯|哈)/g;
 var COMPARE_TAIL = /(有啥不一样|有什么不一样|有啥区别|有什么区别|有什么不同|有啥不同|的区别|的不同|不同在哪|差在哪|区别在哪|有啥关系|有什么关系|哪个好|怎么选|分别是什么)/g;
@@ -29620,6 +29434,215 @@ function budgetWithKbMatch(baseBudget, entryChars) {
   return Math.max(baseBudget, Math.min(entryChars + slack, KB_MAX_BUDGET));
 }
 var KB_MAX_BUDGET = 800;
+
+// src/shared/followupBudget.ts
+var CHALLENGE_CHAR_BUDGET = 140;
+function computeFollowupDepth(previousQuestions, current) {
+  if (previousQuestions.length === 0) return 0;
+  if (!isFollowUpQuestion(current)) return 0;
+  let depth = 1;
+  for (let i = previousQuestions.length - 1; i > 0; i -= 1) {
+    if (isFollowUpQuestion(previousQuestions[i])) depth += 1;
+    else break;
+  }
+  return depth;
+}
+var CHALLENGE = /(不对吧|不是这样|你确定|重新说|再想想|这个不对|你说错了|没听懂|听错了吧|别绕|说重点)/;
+function detectChallengeSignal(question) {
+  return CHALLENGE.test(String(question ?? ""));
+}
+function decayedCharBudget(base, depth, challenged) {
+  if (challenged) return Math.min(base, CHALLENGE_CHAR_BUDGET);
+  if (depth <= 0) return base;
+  const multiplier = depth === 1 ? 0.5 : 0.3;
+  return Math.min(base, Math.max(40, Math.round(base * multiplier)));
+}
+
+// src/shared/promptTypes.ts
+var PUNCT2 = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g;
+var GREETING_PARTS = /^(喂+|你好|您好|大家好|早上好|下午好|晚上好|在吗|能听到吗|能听到|听得到吗|听得到|能听见吗|能听见|可以听到|开始了吗|准备好了吗|我们开始|那开始|开始吧)+$/;
+var CONFIRM_PARTS = /^(好的|好|嗯+|哦+|噢+|对|对的|是的|是|没错|可以|行|没问题|明白|收到|了解|ok|okay|继续|接着|然后呢|还有吗|还有呢|说吧|您说|你说|请讲)+$/i;
+var TECHNICAL = /(算法|复杂度|时间复杂度|空间复杂度|原理|底层|源码|架构|数据库|索引|事务|并发|线程|进程|内存|垃圾回收|GC|JVM|TCP|UDP|HTTP|HTTPS|缓存|分布式|消息队列|微服务|容器|Kubernetes|k8s|Docker|协议|中间件|负载均衡|限流|熔断|分库分表|死锁|链表|二叉树|动态规划|递归|哈希|指针|操作系统|SQL|Redis|MySQL|Spring|React|Vue|Python|Java|C\+\+|机器学习|深度学习|神经网络|Transformer|仿真|有限元|数值|线性规划|MILP|求解器|LangChain|LangGraph|RAG|向量数据库|微调|提示词|多 Agent|智能体|大语言模型|大模型|LLM|GPT|自然语言处理|NLP|预训练|LoRA|SFT|RLHF|人类反馈|对齐训练|上下文窗口|token|embedding|向量化|召回|重排|幻觉|提示工程|prompt|模型量化|量化部署|蒸馏|技术栈|接口设计|日志|报错|调试|排查|部署|运维|环境变量|命令行|服务器|集群|HPC|脚本|const|volatile|static|extern|register|typedef|sizeof|关键字|作用域|生命周期|结构体|联合体|枚举|宏定义|预处理|中断|寄存器|位运算|内存对齐|字节对齐|大小端|野指针|内存泄漏|函数指针|tech\s*stack|stack|matlab|simulink|linux|docker|kubernetes|git|golang|pytorch|tensorflow|numpy|pandas|shell|bash|cmake|grep|awk|sed)/i;
+var ALGORITHM = /(手撕|写个|写一个|代码实现|实现一下|给出代码|写出代码|时间复杂度|空间复杂度|leetcode|coding|这道题|这题|算法题|编程题|给个思路|讲讲思路)/;
+var BEHAVIORAL = /(冲突|失败|团队|最难|挑战|压力|缺点|优点|不足|离职|辞职|职业规划|加班|领导|同事|沟通|协作|承担责任|犯错|复盘|最有成就|成就|遗憾|为什么离开|换工作|抗压|跨部门|独立完成|带人|管理经验|遇到的最大困难)/;
+var PROJECT = /(讲讲.{0,10}项目|讲(一下|一讲).{0,6}项目|说说.{0,6}项目|说(一下|一说).{0,6}项目|聊聊.{0,6}项目|聊(一下|一聊).{0,6}项目|介绍.{0,6}项目|项目经历|做(过|了).{0,6}项目|(哪些|什么|啥|几个)项目|最有代表性的.{0,6}项目|项目介绍|详细.{0,4}项目|展开.{0,4}项目|深挖)/;
+var COMPANY = /(对(我们|贵|你们|咱们)(公司|团队|这边)|(了解|知道|听说|关注)(过)?(我们|贵|你们|咱们)(公司|团队)|为什么(想|要)?(来|选择|加入|投)(我们|贵公司|贵司|咱们)|(我们|贵|你们|咱们)(公司|团队)(的)?(业务|产品|方向|情况|印象))/;
+var FACT = /(是不是|有没有|会不会|能不能|可不可以|对吗|对吧|是吧|是否|今年多大|几岁|哪一年|哪年毕业|什么时候毕业|什么专业|哪个学校|哪里人|籍贯|几届|毕业时间|什么时候能到岗|多久到岗|能实习多久|实习多久|什么时候能来)/;
+var INTRO = /(自我介绍|(介绍|说说|讲讲|聊聊|谈一谈)(一下|下|一)?(你)?自己(?!的?(项目|经历|作品|工作|公司|实习))|你是个什么样的人|自我评价|你的个人情况|介绍一下你的情况)/;
+function classifyQuestionType(input) {
+  const text = String(input?.text ?? "").trim();
+  if (input?.hasScreenshot) return "screenshot";
+  if (input?.isDuplicate) return "duplicate";
+  const core = text.replace(PUNCT2, "");
+  if (!core) return "general";
+  if (GREETING_PARTS.test(core)) return "greeting";
+  if (CONFIRM_PARTS.test(core)) return "confirm";
+  if (ALGORITHM.test(core)) return "algorithm";
+  if (TECHNICAL.test(core)) return "technical";
+  if (FACT.test(core)) return "fact";
+  if (INTRO.test(core)) return "intro";
+  if (PROJECT.test(core)) return "project";
+  if (COMPANY.test(core)) return "company";
+  if (BEHAVIORAL.test(core)) return "behavioral";
+  return "general";
+}
+var CONTINUATION = /^(还有(吗|呢|别的(吗|呢)?|其他的?(吗|呢)?|其它(的)?(吗|呢)?|补充(吗|呢)?)?|继续(说|讲|说说|讲讲)?|接着(说|讲|说下去|讲下去)?|往下说|说下去|然后呢|展开(说说|讲讲|说一下|说)?|具体(说说|讲讲|说一下|说|一点|点)?|举个例子|详细(说说|讲讲|说一下|说|一点)?|再多说(点|一点)?|多说(点|一点)?|说说|讲讲|说一下|讲一下|聊聊|聊一下)$/;
+var CONTINUATION_LEAD = /^(好的|好|嗯+|哦+|噢+|行|可以|没问题|ok|okay|对的|对|是的|是|那|那么|你|您|咱|我们|我)+/i;
+var CONTINUATION_TAIL = /(吧|啊|呀|哈|嘛)$/;
+function isContinuationQuestion(question) {
+  let core = String(question ?? "").replace(PUNCT2, "");
+  if (!core) return false;
+  core = core.replace(CONTINUATION_LEAD, "").replace(CONTINUATION_TAIL, "");
+  if (!core || core.length > 10) return false;
+  return CONTINUATION.test(core);
+}
+function inheritable(type) {
+  if (type === "greeting" || type === "confirm" || type === "duplicate" || type === "screenshot") {
+    return "general";
+  }
+  return type;
+}
+function resolveQuestionType(input) {
+  const previous = String(input.previousText ?? "").trim();
+  const continuation = Boolean(previous) && isContinuationQuestion(input.text);
+  const intent = continuation ? inheritable(
+    classifyQuestionType({ text: previous, isDuplicate: false, hasScreenshot: false })
+  ) : classifyQuestionType({
+    text: input.text,
+    isDuplicate: false,
+    hasScreenshot: input.hasScreenshot ?? false
+  });
+  const repeatAsIncrement = input.isRepeat && intent !== "intro" && intent !== "project";
+  return {
+    type: repeatAsIncrement ? "duplicate" : intent,
+    repeatAsIncrement,
+    continuation
+  };
+}
+var QUESTION_BUDGETS = {
+  greeting: { maxChars: 20, minTokens: 120 },
+  confirm: { maxChars: 20, minTokens: 120 },
+  duplicate: { maxChars: 80, minTokens: 200 },
+  fact: { maxChars: 60, minTokens: 200 },
+  technical: { maxChars: 200, minTokens: 500 },
+  algorithm: { maxChars: 250, minTokens: 650 },
+  intro: { maxChars: 350, minTokens: 900 },
+  project: { maxChars: 1e3, minTokens: 2500 },
+  company: { maxChars: 200, minTokens: 550 },
+  behavioral: { maxChars: 200, minTokens: 500 },
+  general: { maxChars: 200, minTokens: 500 },
+  screenshot: { maxChars: 0, minTokens: 800 }
+};
+function maxTokensFor(type) {
+  return QUESTION_BUDGETS[type]?.minTokens ?? QUESTION_BUDGETS.general.minTokens;
+}
+function countAnswerChars(text) {
+  return Array.from(String(text ?? "").replace(/\s/g, "")).length;
+}
+var SENTENCE_END = /[。！？!?]$/;
+var DANGLING = /[；;，、,：:\s]+$/;
+var CLAUSE_SPLIT = /(?<=[，、,；：:])/;
+function fillByClause(sentence, budget) {
+  if (budget <= 0) return "";
+  const clauses = sentence.split(CLAUSE_SPLIT).filter(Boolean);
+  if (clauses.length <= 1) return "";
+  let out = "";
+  for (const clause of clauses) {
+    if (countAnswerChars(out + clause) > budget) break;
+    out += clause;
+  }
+  return out;
+}
+function trimToCharBudget(text, maxChars) {
+  const source = String(text ?? "").trim();
+  if (!source || maxChars <= 0) return { text: source, trimmed: false };
+  if (countAnswerChars(source) <= maxChars) return { text: source, trimmed: false };
+  const sentences = source.split(/(?<=[。！？；!?;\n])/).map((sentence) => sentence.trim()).filter(Boolean);
+  let out = "";
+  for (const sentence of sentences) {
+    const next = out + sentence;
+    if (countAnswerChars(next) > maxChars) {
+      if (countAnswerChars(out) < maxChars * 0.75) {
+        out += fillByClause(sentence, maxChars - countAnswerChars(out));
+      }
+      break;
+    }
+    out = next;
+  }
+  if (!out) return { text: source, trimmed: false };
+  out = out.replace(DANGLING, "");
+  if (!SENTENCE_END.test(out)) out += "\u3002";
+  return { text: out, trimmed: out !== source };
+}
+function tidyAnswerTail(text) {
+  const source = String(text ?? "").trim();
+  if (!source) return { text: source, trimmed: false };
+  if (/[。！？!?…；;]["'”’』」）)]?$/.test(source)) {
+    return { text: source, trimmed: false };
+  }
+  const cut = Math.max(
+    source.lastIndexOf("\u3002"),
+    source.lastIndexOf("\uFF01"),
+    source.lastIndexOf("\uFF1F"),
+    source.lastIndexOf("!"),
+    source.lastIndexOf("?"),
+    source.lastIndexOf("\u2026"),
+    source.lastIndexOf("\uFF1B"),
+    source.lastIndexOf(";"),
+    source.lastIndexOf("\uFF0C"),
+    source.lastIndexOf("\u3001"),
+    source.lastIndexOf("\uFF1A")
+  );
+  if (cut < 0) return { text: source, trimmed: false };
+  const out = source.slice(0, cut + 1).replace(DANGLING, "");
+  if (!out || countAnswerChars(out) < 8) return { text: source, trimmed: false };
+  return { text: SENTENCE_END.test(out) ? out : `${out}\u3002`, trimmed: true };
+}
+var LENGTH_INSTRUCTIONS = {
+  greeting: "- HARD LENGTH CAP: \u226420 Chinese characters (one short sentence). A greeting is not an introduction: say you are here, then stop.",
+  confirm: "- HARD LENGTH CAP: \u226420 Chinese characters (one short sentence). Acknowledge and stop; do not start a new topic.",
+  duplicate: "- HARD LENGTH CAP: \u226480 Chinese characters (two short sentences). The interviewer already asked this: add ONE new point with a concrete detail, never restate.",
+  fact: "- HARD LENGTH CAP: \u226460 Chinese characters (one sentence, two at most). Lead with the answer itself \u2014 \u300C\u662F\u300D/\u300C\u4E0D\u662F\u300D/\u300C\u80FD\u5B9E\u4E60\u516D\u4E2A\u6708\u300D\u2014 then one clause of qualification only if it changes the answer. A yes/no question is not an invitation to tell a story.",
+  technical: "- HARD LENGTH CAP: \u2264200 Chinese characters (about five to six spoken sentences, roughly 40 seconds). Aim for 180-190, never past 200. Mechanism, then one trade-off, then a checkable detail \u2014 a tool, a parameter, or a number. Stop when the mechanism is clear; do not pad the extra room with restatement.",
+  algorithm: "- HARD LENGTH CAP: \u2264250 Chinese characters (about six to seven spoken sentences, roughly 60 seconds). \u601D\u8DEF \u2192 \u5173\u952E\u6B65\u9AA4 \u2192 \u590D\u6742\u5EA6. Name the data structure and the complexity out loud; that is what the interviewer is listening for. Do not paste code unless asked.",
+  intro: '- HARD LENGTH CAP: \u2264350 Chinese characters (about nine to ten spoken sentences, roughly 90 seconds). If the interviewer asks for a \u7B80\u77ED / \u7B80\u5355 version, stop at 250 characters (about 60 seconds). Three beats, each getting a full sentence or two: what I am now \u2192 ONE hardest piece of evidence with a number or a tool name \u2192 why it fits this role. FLOOR: under 200 characters means a beat was skipped, usually the evidence one \u2014 do not stop there. Do not open a list you cannot finish: "\u6211\u505A\u8FC7\u4E24\u4E2A\u9879\u76EE\uFF0C\u7B2C\u4E00\u4E2A\u662F\u2026" with no second project reads worse than naming one and telling it properly \u2014 in an introduction, one piece of evidence told fully beats two announced and abandoned. Every claim needs a fact behind it; a self-introduction made of adjectives is a failed answer.',
+  project: '- HARD LENGTH CAP: \u22641000 Chinese characters (roughly four to five minutes of speech). This is the ONE answer that should be long, so length is not the risk \u2014 emptiness is. Aim for 900-1000 when the project has real material: a 600-character answer here usually means a beat was skipped, most often the obstacle or the quantified result. If the question is plural ("\u4F60\u90FD\u505A\u4E86\u4EC0\u4E48\u9879\u76EE") and you cover two projects, give each its own problem \u2192 my role \u2192 approach \u2192 hardest point \u2192 result, at least 400 characters each; two projects in 400 characters total means both got flattened into a tech-stack list. Never close with "\u53E6\u4E00\u4E2A\u5C31\u4E0D\u7EC6\u8BF4\u4E86 / \u8DDF\u5C97\u4F4D\u5173\u7CFB\u4E0D\u5927" \u2014 that is the same as answering only one project. And never open with a count you do not deliver: "\u6211\u505A\u8FC7\u4E24\u4E2A\u9879\u76EE\uFF0C\u7B2C\u4E00\u4E2A\u662F\u2026" followed by only one project is worse than naming one from the start. Every paragraph must carry a fact: a tool, a parameter, a runtime, a failure, a number. If a paragraph has no fact in it, delete the paragraph instead of padding it. If you run long, drop the last beat entirely.',
+  behavioral: "- HARD LENGTH CAP: \u2264200 Chinese characters (about five to six spoken sentences, roughly 45 seconds). STAR: the situation, what I did, the result \u2014 and the result carries a number. If you run over, delete the last sentence entirely.",
+  company: '- HARD LENGTH CAP: \u2264200 Chinese characters (about five spoken sentences, roughly 45 seconds). Three beats: what I actually know about this company \u2192 why that direction matters to me \u2192 what I could contribute in this role. FLOOR: under 120 characters means you skipped the evidence beat and fell back on flattery. Hard rule: never invent specifics \u2014 no product names, customer names, funding rounds, headcount, or org details that are not in the material above. If the material says nothing about the company, say plainly that you could not find much public information, then give your read on the direction they are clearly hiring for; an honest "\u6211\u67E5\u5230\u7684\u4E0D\u591A\uFF0C\u4F46\u4ECE JD \u770B\u2026" beats a fabricated company profile every time. Do not recite a company brochure and do not compliment for its own sake.',
+  general: "- HARD LENGTH CAP: \u2264200 Chinese characters (about five to six spoken sentences, roughly 45 seconds). Aim for 170-190, never past 200. Answer the question, then back it with one concrete fact \u2014 a project, a tool, or a number \u2014 and if the question has two parts, both parts get answered. A bare capability adjective (\u300C\u6211\u5B66\u4E60\u80FD\u529B\u5F3A\u300D) is not an answer. FLOOR: under 150 characters almost always means the answer stopped at a preference \u2014 no reason, no example. Fill that gap with the reason and one specific instance, never with adjectives or restatement. The extra room is for substance, not padding: if a sentence could be deleted without losing a fact, delete it. If it reads longer than six sentences, delete the last one entirely.",
+  screenshot: "- No length cap for screenshot answers: a correct structured answer is more important than brevity."
+};
+var CLARIFY_PATTERN = /(没太听清|没听清|没听明白|不太确定(您|你|指)|不确定(您|你|指)|指的是哪|能再说一遍|您是指|您说的是哪|你说的是哪|能重复一遍)/;
+function isClarificationReply(text) {
+  const value = String(text ?? "").trim();
+  if (!value) return false;
+  return CLARIFY_PATTERN.test(value);
+}
+var MAX_CLARIFICATION_RETRIES = 1;
+var CLARIFICATION_FALLBACK = "\u8FD9\u5757\u6211\u786E\u8BA4\u4E00\u4E0B\uFF0C\u5148\u8BF4\u6211\u786E\u5B9A\u7684\u90E8\u5206\u3002";
+function decideClarificationAction(text, alreadyRetried) {
+  if (!isClarificationReply(text)) return "accept";
+  return alreadyRetried ? "fallback" : "retry";
+}
+var FILLER_WORDS = ["\u8BF4\u767D\u4E86", "\u5176\u5B9E", "\u7136\u540E", "\u5C31\u662F\u8BF4"];
+var FILLER_OVERUSE_THRESHOLD = 2;
+function countOccurrences(text, word) {
+  if (!word) return 0;
+  let count = 0;
+  let index = text.indexOf(word);
+  while (index !== -1) {
+    count += 1;
+    index = text.indexOf(word, index + word.length);
+  }
+  return count;
+}
+function countFillerWords(text) {
+  const source = String(text ?? "");
+  return FILLER_WORDS.map((word) => ({ word, count: countOccurrences(source, word) }));
+}
+function findOverusedFillers(text, threshold = FILLER_OVERUSE_THRESHOLD) {
+  return countFillerWords(text).filter((item) => item.count > threshold);
+}
 
 // src/main/ai/prompts.ts
 var ALGO_STRONG_KEYWORDS = [
@@ -29930,10 +29953,11 @@ function buildSystemPrompt(params) {
     kbLimits,
     onKbTruncated,
     questionType = "general",
-    kbFocus
+    kbFocus,
+    charBudgetOverride
   } = params;
   const typeBlock = QUESTION_TYPE_BLOCKS[questionType] ?? QUESTION_TYPE_BLOCKS.general;
-  const lengthLine = kbFocus ? `- LENGTH: this question has a prepared answer in the knowledge base (${kbFocus.entryChars} characters), so ${kbFocus.entryChars} characters is the FLOOR, not the target. Write at least ${kbFocus.entryChars} Chinese characters (hard cap ${budgetWithKbMatch(
+  const lengthLine = charBudgetOverride ? `- LENGTH: this is a follow-up turn. Answer within ${charBudgetOverride} Chinese characters. Do not restate background already covered; give only the new detail the interviewer asked for.` : kbFocus ? `- LENGTH: this question has a prepared answer in the knowledge base (${kbFocus.entryChars} characters), so ${kbFocus.entryChars} characters is the FLOOR, not the target. Write at least ${kbFocus.entryChars} Chinese characters (hard cap ${budgetWithKbMatch(
     QUESTION_BUDGETS[questionType]?.maxChars ?? 0,
     kbFocus.entryChars
   )}). An answer shorter than that means content the interviewer expects to hear went missing \u2014 go back and put it in. Do not compress it into a summary, and do not pad it with generic talk either: the length must come from that entry's own material.` : LENGTH_INSTRUCTIONS[questionType] ?? LENGTH_INSTRUCTIONS.general;
@@ -33578,6 +33602,21 @@ async function main() {
   ok("TXT \u5BFC\u51FA\u542B\u65E7\u7B54\u6848", txtSup.includes("\u3010\u4E0A\u4E00\u7248\u56DE\u7B54\uFF08\u5DF2\u88AB\u8986\u76D6\uFF09\u3011") && txtSup.includes("\u7B2C\u4E00\u7248\u7B54\u6848"));
   const jsonSup = JSON.parse(buildExportContent(supersededSession, "json", { exportedAt: 5e3 }));
   ok("JSON \u5BFC\u51FA\u542B\u65E7\u7B54\u6848", jsonSup.session.turns[0].supersededAnswers?.[0] === "\u7B2C\u4E00\u7248\u7B54\u6848");
+  console.log("\n==================== K. \u8FFD\u95EE\u9884\u7B97\u8870\u51CF ====================");
+  ok("\u9996\u8F6E\u4E0D\u8870\u51CF", computeFollowupDepth([], "\u90A3\u8FD9\u4E2A\u5462") === 0);
+  ok("\u975E\u8FFD\u95EE\u4E0D\u8870\u51CF", computeFollowupDepth(["\u9879\u76EE\u96BE\u70B9\u662F\u4EC0\u4E48"], "\u4ECB\u7ECD\u4E00\u4E0B\u4F60\u7684\u9879\u76EE") === 0);
+  ok("\u4E00\u6B21\u8FFD\u95EE depth=1", computeFollowupDepth(["\u9879\u76EE\u96BE\u70B9\u662F\u4EC0\u4E48"], "\u90A3\u8FD9\u4E2A\u5462") === 1);
+  ok("\u8FDE\u7EED\u8FFD\u95EE depth=2", computeFollowupDepth(["\u9879\u76EE\u96BE\u70B9\u662F\u4EC0\u4E48", "\u90A3\u8FD9\u4E2A\u5462"], "\u5B83\u7684\u539F\u7406\u5462") === 2);
+  ok("\u8FDE\u7EED\u4E09\u6B21\u8FFD\u95EE depth=3", computeFollowupDepth(["\u9879\u76EE\u96BE\u70B9\u662F\u4EC0\u4E48", "\u90A3\u8FD9\u4E2A\u5462", "\u5B83\u7684\u539F\u7406\u5462"], "\u8FD9\u4E2A\u600E\u4E48\u6539") === 3);
+  ok("\u9996\u8F6E\u9884\u7B97\u4E0D\u53D8", decayedCharBudget(1e3, 0, false) === 1e3);
+  ok("\u4E8C\u6B21\u8FFD\u95EE\u51CF\u534A", decayedCharBudget(1e3, 1, false) === 500);
+  ok("\u4E09\u6B21\u8FFD\u95EE\u964D\u5230 30%", decayedCharBudget(1e3, 2, false) === 300);
+  ok("\u66F4\u6DF1\u8FFD\u95EE\u4ECD\u662F 30%", decayedCharBudget(1e3, 3, false) === 300);
+  ok("\u8D28\u7591\u9762\u538B\u5230 140 \u5B57", decayedCharBudget(1e3, 1, true) === 140);
+  ok("\u8D28\u7591\u4E0D\u62AC\u9AD8\u539F\u9884\u7B97", decayedCharBudget(100, 0, true) === 100);
+  ok("\u8870\u51CF\u4E0D\u4F4E\u4E8E 40 \u5B57", decayedCharBudget(50, 2, false) === 40);
+  ok("\u8D28\u7591\u4FE1\u53F7\u547D\u4E2D", detectChallengeSignal("\u4F60\u8FD9\u4E2A\u4E0D\u5BF9\u5427"));
+  ok("\u666E\u901A\u95EE\u9898\u4E0D\u8BEF\u5224\u8D28\u7591", !detectChallengeSignal("\u9879\u76EE\u96BE\u70B9\u662F\u4EC0\u4E48"));
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {
