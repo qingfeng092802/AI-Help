@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAppStore } from '../lib/store'
 import Markdown from '../components/Markdown'
+import MockOverview from '../components/MockOverview'
+import { DimensionBars, ScoreBadge } from '../components/ScoreViews'
 import { EXPORT_FORMATS, type ExportFormat } from '@shared/export'
 
 /**
@@ -257,6 +259,8 @@ export default function HistoryPage(): JSX.Element {
             </div>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
+              <MockOverview session={selected} />
+
               {selected.turns.length === 0 && (
                 <div className="py-10 text-center text-xs text-app-muted">还没有对话内容</div>
               )}
@@ -265,12 +269,16 @@ export default function HistoryPage(): JSX.Element {
                 .sort((a, b) => a.createdAt - b.createdAt)
                 .map((turn, index) => (
                   <div key={turn.id} className="card p-4">
-                    <div className="mb-3 flex items-center gap-2">
+                    <div className="mb-3 flex flex-wrap items-center gap-2">
                       <span className="pill-muted">第 {index + 1} 题</span>
-                      {turn.speakerLabel === 'interviewer' && <span className="pill-info">面试官</span>}
+                      {turn.category && <span className="pill-info">{turn.category}</span>}
+                      {turn.speakerLabel === 'interviewer' && !turn.category && (
+                        <span className="pill-info">面试官</span>
+                      )}
                       {turn.speakerLabel === 'candidate' && (
                         <span className="pill-success">候选人</span>
                       )}
+                      {turn.score > 0 && <ScoreBadge score={turn.score} />}
                       <span className="ml-auto text-[11px] text-app-muted">
                         {new Date(turn.createdAt).toLocaleTimeString('zh-CN')}
                       </span>
@@ -291,12 +299,44 @@ export default function HistoryPage(): JSX.Element {
                       <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-app-muted">
                         回答
                       </div>
-                      <Markdown
-                        onLinkBlocked={(url) => showToast(`已拦截非 http(s) 链接：${url}`, 'error')}
-                      >
-                        {turn.answer}
-                      </Markdown>
+                      {turn.answer.trim() ? (
+                        <Markdown
+                          onLinkBlocked={(url) => showToast(`已拦截非 http(s) 链接：${url}`, 'error')}
+                        >
+                          {turn.answer}
+                        </Markdown>
+                      ) : (
+                        <div className="text-sm text-app-muted/70">（未作答）</div>
+                      )}
                     </div>
+
+                    {turn.dimensions && (
+                      <div className="mt-3 border-t border-app-border/[0.06] pt-3">
+                        <DimensionBars dimensions={turn.dimensions} compact />
+                      </div>
+                    )}
+
+                    {turn.feedback.trim() && (
+                      <div className="mt-3 border-t border-app-border/[0.06] pt-3">
+                        <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-app-muted">
+                          点评
+                        </div>
+                        <div className="whitespace-pre-wrap text-sm leading-relaxed text-app-text/90">
+                          {turn.feedback}
+                        </div>
+                      </div>
+                    )}
+
+                    {turn.suggestedAnswer.trim() && (
+                      <details className="mt-3">
+                        <summary className="cursor-pointer text-xs font-medium text-accent">
+                          看示范答案
+                        </summary>
+                        <div className="mt-2 whitespace-pre-wrap rounded-2xl border border-accent/20 bg-accent/[0.06] px-4 py-3 text-sm leading-relaxed">
+                          {turn.suggestedAnswer}
+                        </div>
+                      </details>
+                    )}
                   </div>
                 ))}
             </div>

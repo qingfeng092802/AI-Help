@@ -528,7 +528,7 @@ function MockSession({
             </div>
 
             {current.feedback.trim() && (
-              <div className="card p-5">
+              <div className="card p-5" data-testid="mock-feedback">
                 <div className="mb-2 text-[11px] font-medium uppercase tracking-wide text-app-muted">
                   点评
                 </div>
@@ -539,7 +539,7 @@ function MockSession({
             )}
 
             {current.suggestedAnswer.trim() && (
-              <div className="card border-accent/25 p-5">
+              <div className="card border-accent/25 p-5" data-testid="mock-suggested">
                 <div className="mb-2 text-[11px] font-medium uppercase tracking-wide text-accent">
                   可以这样说
                 </div>
