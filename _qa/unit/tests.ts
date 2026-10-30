@@ -42,7 +42,7 @@ import {
   PREP_QA_MAX
 } from '../../src/shared/prepPlan'
 import { segmentHighlight, splitFirstSentence } from '../../src/shared/highlightAnswer'
-import { classifyByEnergy, DEFAULT_SPEAKER_GATING } from '../../src/shared/speakerGate'
+import { classifyByEnergy, DEFAULT_SPEAKER_GATING, trailingPeak } from '../../src/shared/speakerGate'
 import {
   buildQuestionPrompt,
   buildSystemPrompt,
@@ -2857,10 +2857,13 @@ async function main(): Promise<void> {
   ok('麦克风明显高于系统 → candidate', classifyByEnergy(-20, -50) === 'candidate')
   ok('系统明显高于麦克风 → interviewer', classifyByEnergy(-50, -20) === 'interviewer')
   ok('两路接近 → unknown（外放/蓝牙）', classifyByEnergy(-20, -15) === 'unknown')
+  ok('麦克风高 20dB 且系统接近底噪 → candidate', classifyByEnergy(-30, -70) === 'candidate')
+  ok('外放：麦克风略高但系统不安静 → unknown', classifyByEnergy(-9.5, -20) === 'unknown')
+  ok('系统高 20dB → interviewer', classifyByEnergy(-70, -50) === 'interviewer')
   ok('两路都安静 → unknown', classifyByEnergy(-80, -85) === 'unknown')
   ok('缺一路数据 → unknown', classifyByEnergy(Number.NEGATIVE_INFINITY, -30) === 'unknown')
-  ok('差值恰为 10dB → candidate', classifyByEnergy(-30, -40) === 'candidate')
-  ok('系统恰好高 10dB → interviewer', classifyByEnergy(-40, -30) === 'interviewer')
+  ok('差值 10dB 但系统不接近底噪 → unknown', classifyByEnergy(-30, -40) === 'unknown')
+  ok('系统高 10dB → unknown（余量 15）', classifyByEnergy(-40, -30) === 'unknown')
 
   console.log('')
   console.log('==================== P. 候选人门控与留档 ====================')
@@ -2917,6 +2920,9 @@ async function main(): Promise<void> {
   ok('按第一个句末标点切分', splitFirstSentence('先保命再优化。后面是补充').lead === '先保命再优化。')
   ok('带 Markdown 标记时不接管首句', splitFirstSentence('**结论**：先保命。后面是补充').lead === '')
 
+  ok('窗口内取峰值', trailingPeak([{ at: 1000, db: -50 }, { at: 2500, db: -30 }, { at: 3900, db: -100 }], 4000, 2000) === -30)
+  ok('窗口外样本被忽略', trailingPeak([{ at: 100, db: -20 }, { at: 3500, db: -60 }], 4000, 2000) === -60)
+  ok('全在窗口外返回 -Infinity', trailingPeak([{ at: 0, db: -20 }], 5000, 2000) === Number.NEGATIVE_INFINITY)
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

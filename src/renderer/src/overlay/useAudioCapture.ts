@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { trailingPeak, type EnergySample } from '@shared/speakerGate'
 
 export type CaptureSource = 'microphone' | 'system' | 'mute'
 
@@ -80,6 +81,15 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
   const primaryAnalyserRef = useRef<AnalyserNode | null>(null)
   /** 主路电平直接取自送 ASR 的那份 PCM：分析器在真机上读到过 -100（ASR 却有声音） */
   const primaryDbRef = useRef<number>(Number.NEGATIVE_INFINITY)
+  const probeBytesRef = useRef(0)
+  const probeTickRef = useRef(0)
+  /**
+   * 判定要用「最近 2 秒的峰值」，不能用瞬时值：
+   * ASR 在静音约 900ms 后才定稿，定稿那一刻读到的是静音，会把刚说完的面试官
+   * 误判成候选人（真机实测：系统路 -100、麦克风残留 -40 → candidate）。
+   */
+  const primarySamplesRef = useRef<EnergySample[]>([])
+  const otherSamplesRef = useRef<EnergySample[]>([])
   const otherAnalyserRef = useRef<AnalyserNode | null>(null)
   const energyTimerRef = useRef<number | null>(null)
   const errorRef = useRef(onError)
@@ -217,9 +227,30 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
         const otherDb = otherAnalyserRef.current
           ? dbFromAnalyser(otherAnalyserRef.current)
           : Number.NEGATIVE_INFINITY
-        const micDb = nextSource === 'microphone' ? primaryDb : otherDb
-        const systemDb = nextSource === 'system' ? primaryDb : otherDb
+        const now = Date.now()
+        const primarySamples = primarySamplesRef.current
+        const otherSamples = otherSamplesRef.current
+        primarySamples.push({ at: now, db: primaryDb })
+        otherSamples.push({ at: now, db: otherDb })
+        const cutoff = now - 2000
+        while (primarySamples.length && primarySamples[0].at < cutoff) primarySamples.shift()
+        while (otherSamples.length && otherSamples[0].at < cutoff) otherSamples.shift()
+        const primaryPeak = trailingPeak(primarySamples, now)
+        const otherPeak = trailingPeak(otherSamples, now)
+        const micDb = nextSource === 'microphone' ? primaryPeak : otherPeak
+        const systemDb = nextSource === 'system' ? primaryPeak : otherPeak
         window.api.asr.pushEnergy({ micDb, systemDb })
+
+        // 临时排查开关：localStorage.ia.audioDebug = 1 时每 3 秒落一行音频诊断
+        if (window.localStorage.getItem('ia.audioDebug') === '1') {
+          probeTickRef.current += 1
+          if (probeTickRef.current % 12 === 0) {
+            window.api.diag.log(
+              `[audio_probe] state=${context.state} rate=${context.sampleRate} track=${stream.getAudioTracks()[0]?.readyState ?? 'none'} primaryDb=${primaryDb.toFixed(1)} otherDb=${otherDb.toFixed(1)} pushed=${probeBytesRef.current}`
+            )
+            probeBytesRef.current = 0
+          }
+        }
       }, 250)
 
       const processor = context.createScriptProcessor(4096, 1, 1)
@@ -237,6 +268,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
         const pcm = floatToPCM16(resampled)
         // 拷贝一份再发送，避免 buffer 被复用
         const copy = new Int16Array(pcm)
+        probeBytesRef.current += copy.byteLength
         window.api.asr.pushAudio(copy.buffer as ArrayBuffer)
       }
 

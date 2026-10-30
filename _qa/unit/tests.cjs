@@ -29543,7 +29543,8 @@ function segmentHighlight(text, maxPills = 10) {
 
 // src/shared/speakerGate.ts
 var DEFAULT_SPEAKER_GATING = false;
-var SPEAKER_MARGIN_DB = 10;
+var SPEAKER_MARGIN_DB = 15;
+var CANDIDATE_SYSTEM_FLOOR_DB = -45;
 var MIN_ACTIVE_DB = -60;
 function classifyByEnergy(micDb, systemDb) {
   if (!Number.isFinite(micDb) || !Number.isFinite(systemDb)) return "unknown";
@@ -29551,9 +29552,19 @@ function classifyByEnergy(micDb, systemDb) {
   const systemActive = systemDb >= MIN_ACTIVE_DB;
   if (!micActive && !systemActive) return "unknown";
   const diff = micDb - systemDb;
-  if (micActive && diff >= SPEAKER_MARGIN_DB) return "candidate";
+  if (micActive && diff >= SPEAKER_MARGIN_DB && systemDb <= CANDIDATE_SYSTEM_FLOOR_DB) {
+    return "candidate";
+  }
   if (systemActive && -diff >= SPEAKER_MARGIN_DB) return "interviewer";
   return "unknown";
+}
+function trailingPeak(samples, now, windowMs = 2e3) {
+  let peak = Number.NEGATIVE_INFINITY;
+  for (const sample of samples) {
+    if (now - sample.at > windowMs) continue;
+    if (sample.db > peak) peak = sample.db;
+  }
+  return peak;
 }
 
 // src/shared/promptTypes.ts
@@ -34740,10 +34751,13 @@ async function main() {
   ok("\u9EA6\u514B\u98CE\u660E\u663E\u9AD8\u4E8E\u7CFB\u7EDF \u2192 candidate", classifyByEnergy(-20, -50) === "candidate");
   ok("\u7CFB\u7EDF\u660E\u663E\u9AD8\u4E8E\u9EA6\u514B\u98CE \u2192 interviewer", classifyByEnergy(-50, -20) === "interviewer");
   ok("\u4E24\u8DEF\u63A5\u8FD1 \u2192 unknown\uFF08\u5916\u653E/\u84DD\u7259\uFF09", classifyByEnergy(-20, -15) === "unknown");
+  ok("\u9EA6\u514B\u98CE\u9AD8 20dB \u4E14\u7CFB\u7EDF\u63A5\u8FD1\u5E95\u566A \u2192 candidate", classifyByEnergy(-30, -70) === "candidate");
+  ok("\u5916\u653E\uFF1A\u9EA6\u514B\u98CE\u7565\u9AD8\u4F46\u7CFB\u7EDF\u4E0D\u5B89\u9759 \u2192 unknown", classifyByEnergy(-9.5, -20) === "unknown");
+  ok("\u7CFB\u7EDF\u9AD8 20dB \u2192 interviewer", classifyByEnergy(-70, -50) === "interviewer");
   ok("\u4E24\u8DEF\u90FD\u5B89\u9759 \u2192 unknown", classifyByEnergy(-80, -85) === "unknown");
   ok("\u7F3A\u4E00\u8DEF\u6570\u636E \u2192 unknown", classifyByEnergy(Number.NEGATIVE_INFINITY, -30) === "unknown");
-  ok("\u5DEE\u503C\u6070\u4E3A 10dB \u2192 candidate", classifyByEnergy(-30, -40) === "candidate");
-  ok("\u7CFB\u7EDF\u6070\u597D\u9AD8 10dB \u2192 interviewer", classifyByEnergy(-40, -30) === "interviewer");
+  ok("\u5DEE\u503C 10dB \u4F46\u7CFB\u7EDF\u4E0D\u63A5\u8FD1\u5E95\u566A \u2192 unknown", classifyByEnergy(-30, -40) === "unknown");
+  ok("\u7CFB\u7EDF\u9AD8 10dB \u2192 unknown\uFF08\u4F59\u91CF 15\uFF09", classifyByEnergy(-40, -30) === "unknown");
   console.log("");
   console.log("==================== P. \u5019\u9009\u4EBA\u95E8\u63A7\u4E0E\u7559\u6863 ====================");
   ok("\u8BF4\u8BDD\u4EBA\u95E8\u63A7\u9ED8\u8BA4\u5173\u95ED", DEFAULT_SPEAKER_GATING === false);
@@ -34796,6 +34810,9 @@ async function main() {
   console.log("==================== R. \u9996\u53E5\u9AD8\u4EAE\u7684\u89E6\u53D1\u6761\u4EF6 ====================");
   ok("\u6309\u7B2C\u4E00\u4E2A\u53E5\u672B\u6807\u70B9\u5207\u5206", splitFirstSentence("\u5148\u4FDD\u547D\u518D\u4F18\u5316\u3002\u540E\u9762\u662F\u8865\u5145").lead === "\u5148\u4FDD\u547D\u518D\u4F18\u5316\u3002");
   ok("\u5E26 Markdown \u6807\u8BB0\u65F6\u4E0D\u63A5\u7BA1\u9996\u53E5", splitFirstSentence("**\u7ED3\u8BBA**\uFF1A\u5148\u4FDD\u547D\u3002\u540E\u9762\u662F\u8865\u5145").lead === "");
+  ok("\u7A97\u53E3\u5185\u53D6\u5CF0\u503C", trailingPeak([{ at: 1e3, db: -50 }, { at: 2500, db: -30 }, { at: 3900, db: -100 }], 4e3, 2e3) === -30);
+  ok("\u7A97\u53E3\u5916\u6837\u672C\u88AB\u5FFD\u7565", trailingPeak([{ at: 100, db: -20 }, { at: 3500, db: -60 }], 4e3, 2e3) === -60);
+  ok("\u5168\u5728\u7A97\u53E3\u5916\u8FD4\u56DE -Infinity", trailingPeak([{ at: 0, db: -20 }], 5e3, 2e3) === Number.NEGATIVE_INFINITY);
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {
