@@ -2203,6 +2203,7 @@ function registerAsrHandlers(): void {
   ipcMain.handle(
     'asr:start',
     async (_event, payload: { provider: ASRProvider; audioSource: AudioSource }) => {
+      writeDiagLog(`[asr_start] provider=${payload.provider} source=${payload.audioSource}`)
       asr.setWhisperConfig(whisperConfig())
       return asr.start({
         provider: payload.provider,

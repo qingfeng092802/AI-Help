@@ -78,6 +78,8 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
   const otherStreamRef = useRef<MediaStream | null>(null)
   const otherSourceRef = useRef<MediaStreamAudioSourceNode | null>(null)
   const primaryAnalyserRef = useRef<AnalyserNode | null>(null)
+  /** 主路电平直接取自送 ASR 的那份 PCM：分析器在真机上读到过 -100（ASR 却有声音） */
+  const primaryDbRef = useRef<number>(Number.NEGATIVE_INFINITY)
   const otherAnalyserRef = useRef<AnalyserNode | null>(null)
   const energyTimerRef = useRef<number | null>(null)
   const errorRef = useRef(onError)
@@ -211,9 +213,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
       }
 
       energyTimerRef.current = window.setInterval(() => {
-        const primaryDb = primaryAnalyserRef.current
-          ? dbFromAnalyser(primaryAnalyserRef.current)
-          : Number.NEGATIVE_INFINITY
+        const primaryDb = primaryDbRef.current
         const otherDb = otherAnalyserRef.current
           ? dbFromAnalyser(otherAnalyserRef.current)
           : Number.NEGATIVE_INFINITY
@@ -227,6 +227,12 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
 
       processor.onaudioprocess = (event): void => {
         const channel = event.inputBuffer.getChannelData(0)
+        let sum = 0
+        for (let i = 0; i < channel.length; i += 1) sum += channel[i] * channel[i]
+        const rms = Math.sqrt(sum / channel.length)
+        primaryDbRef.current = rms
+          ? Math.max(-100, 20 * Math.log10(rms))
+          : Number.NEGATIVE_INFINITY
         const resampled = resample(channel, context.sampleRate, TARGET_SAMPLE_RATE)
         const pcm = floatToPCM16(resampled)
         // 拷贝一份再发送，避免 buffer 被复用
@@ -243,6 +249,12 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
       mediaSource.connect(processor)
       processor.connect(sink)
       sink.connect(context.destination)
+      /**
+       * 分析器必须挂到 sink 才会被音频线程拉取；只从 source 接出来、没有下游时
+       * `getFloatTimeDomainData` 可能一直读到 0（真机实测过：ASR 有声音，电平却是 -100）。
+       */
+      primaryAnalyser.connect(sink)
+      if (otherAnalyserRef.current) otherAnalyserRef.current.connect(sink)
 
       // 系统音频流被系统中断（例如停止共享）时自动复位
       stream.getAudioTracks().forEach((track) => {
