@@ -1,6 +1,6 @@
 import { buildWhisperPrompt } from '../../shared/hotwords'
 import { classifyUtterance } from '../../shared/utterances'
-import { classifyByEnergy, type EnergySpeaker } from '../../shared/speakerGate'
+import { classifyByEnergy, DEFAULT_SPEAKER_GATING, type EnergySpeaker } from '../../shared/speakerGate'
 import type {
   ASRProvider,
   AsrStatusEvent,
@@ -114,7 +114,7 @@ export class AsrManager {
   private level = 0
   private speaking = false
   /** 说话人门控 v0：麦克风明显高于系统回环时静默；关闭后完全退回内容门槛 */
-  private speakerGating = true
+  private speakerGating = DEFAULT_SPEAKER_GATING
   private energy: { micDb: number; systemDb: number; at: number } | null = null
 
   constructor(events: AsrManagerEvents) {

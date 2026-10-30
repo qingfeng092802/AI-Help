@@ -42,7 +42,7 @@ import {
   PREP_QA_MAX
 } from '../../src/shared/prepPlan'
 import { segmentHighlight, splitFirstSentence } from '../../src/shared/highlightAnswer'
-import { classifyByEnergy } from '../../src/shared/speakerGate'
+import { classifyByEnergy, DEFAULT_SPEAKER_GATING } from '../../src/shared/speakerGate'
 import {
   buildQuestionPrompt,
   buildSystemPrompt,
@@ -2864,6 +2864,7 @@ async function main(): Promise<void> {
 
   console.log('')
   console.log('==================== P. 候选人门控与留档 ====================')
+  ok('说话人门控默认关闭', DEFAULT_SPEAKER_GATING === false)
   const heard: string[] = []
   const candidates: string[] = []
   const manager = new AsrManager({
@@ -2885,6 +2886,15 @@ async function main(): Promise<void> {
   manager.setEnergySnapshot({ micDb: -20, systemDb: -50 })
   ;(manager as unknown as { emitUtterance: (t: string) => void }).emitUtterance('缓存雪崩怎么防')
   ok('关闭开关回到原行为', heard.length === 2, JSON.stringify(heard))
+  const defaultHeard: string[] = []
+  const defaultManager = new AsrManager({
+    onStatus: () => undefined,
+    onUtterance: (text) => defaultHeard.push(text),
+    onLevel: () => undefined
+  })
+  defaultManager.setEnergySnapshot({ micDb: -5, systemDb: -80 })
+  ;(defaultManager as unknown as { emitUtterance: (t: string) => void }).emitUtterance('介绍一下你的项目')
+  ok('默认关闭时照常触发', defaultHeard.length === 1, JSON.stringify(defaultHeard))
 
   console.log('')
   console.log('==================== Q. 复盘导出含候选人自述 ====================')
@@ -2906,6 +2916,7 @@ async function main(): Promise<void> {
   console.log('==================== R. 首句高亮的触发条件 ====================')
   ok('按第一个句末标点切分', splitFirstSentence('先保命再优化。后面是补充').lead === '先保命再优化。')
   ok('带 Markdown 标记时不接管首句', splitFirstSentence('**结论**：先保命。后面是补充').lead === '')
+
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

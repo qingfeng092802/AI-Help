@@ -93,11 +93,11 @@ export default function OverlayPage(): JSX.Element {
 
       <Section
         title="说话人判定"
-        description="戴耳机时，用双路能量忽略你自己说话的声音（v0）"
+        description="实验性功能，默认关闭；若出现回答不触发，请关闭此项"
       >
         <Field
           label="忽略候选人自己说话"
-          hint="麦克风明显高于系统回环时，认为这句是你在说，不触发模型；外放或蓝牙下两路都高，会自动退回原来的内容门槛。"
+          hint="实验性功能：麦克风明显高于系统回环时，认为这句是你在说，不触发模型。若出现回答不触发，请关闭此项。"
         >
           <div className="flex items-center gap-3">
             <Toggle

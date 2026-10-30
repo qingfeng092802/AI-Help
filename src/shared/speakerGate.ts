@@ -1,5 +1,8 @@
 export type EnergySpeaker = 'candidate' | 'interviewer' | 'unknown'
 
+/** 实验性功能：真机出现过系统回环电平读不到导致误拦截，默认关闭 */
+export const DEFAULT_SPEAKER_GATING = false
+
 /** 两路差值达到该值才敢下结论（dB）。外放/蓝牙下两路都高，差值小 → unknown */
 export const SPEAKER_MARGIN_DB = 10
 /** 低于这个电平当作静音，避免两路都安静时算出无意义的方向 */

@@ -29542,6 +29542,7 @@ function segmentHighlight(text, maxPills = 10) {
 }
 
 // src/shared/speakerGate.ts
+var DEFAULT_SPEAKER_GATING = false;
 var SPEAKER_MARGIN_DB = 10;
 var MIN_ACTIVE_DB = -60;
 function classifyByEnergy(micDb, systemDb) {
@@ -32105,7 +32106,7 @@ var AsrManager = class {
   level = 0;
   speaking = false;
   /** 说话人门控 v0：麦克风明显高于系统回环时静默；关闭后完全退回内容门槛 */
-  speakerGating = true;
+  speakerGating = DEFAULT_SPEAKER_GATING;
   energy = null;
   constructor(events) {
     this.events = events;
@@ -34745,6 +34746,7 @@ async function main() {
   ok("\u7CFB\u7EDF\u6070\u597D\u9AD8 10dB \u2192 interviewer", classifyByEnergy(-40, -30) === "interviewer");
   console.log("");
   console.log("==================== P. \u5019\u9009\u4EBA\u95E8\u63A7\u4E0E\u7559\u6863 ====================");
+  ok("\u8BF4\u8BDD\u4EBA\u95E8\u63A7\u9ED8\u8BA4\u5173\u95ED", DEFAULT_SPEAKER_GATING === false);
   const heard = [];
   const candidates = [];
   const manager = new AsrManager({
@@ -34766,6 +34768,15 @@ async function main() {
   manager.setEnergySnapshot({ micDb: -20, systemDb: -50 });
   manager.emitUtterance("\u7F13\u5B58\u96EA\u5D29\u600E\u4E48\u9632");
   ok("\u5173\u95ED\u5F00\u5173\u56DE\u5230\u539F\u884C\u4E3A", heard.length === 2, JSON.stringify(heard));
+  const defaultHeard = [];
+  const defaultManager = new AsrManager({
+    onStatus: () => void 0,
+    onUtterance: (text) => defaultHeard.push(text),
+    onLevel: () => void 0
+  });
+  defaultManager.setEnergySnapshot({ micDb: -5, systemDb: -80 });
+  defaultManager.emitUtterance("\u4ECB\u7ECD\u4E00\u4E0B\u4F60\u7684\u9879\u76EE");
+  ok("\u9ED8\u8BA4\u5173\u95ED\u65F6\u7167\u5E38\u89E6\u53D1", defaultHeard.length === 1, JSON.stringify(defaultHeard));
   console.log("");
   console.log("==================== Q. \u590D\u76D8\u5BFC\u51FA\u542B\u5019\u9009\u4EBA\u81EA\u8FF0 ====================");
   const bufDb = new Database(import_path4.default.join(tmp, "buf-db"));
