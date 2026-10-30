@@ -28,6 +28,7 @@ import {
   isAllowedExternalUrl,
   isBlockedFetchHost
 } from '../../src/shared/url'
+import { buildCommandQuestion } from '../../src/shared/askCommands'
 import {
   buildQuestionPrompt,
   buildSystemPrompt,
@@ -2654,6 +2655,16 @@ async function main(): Promise<void> {
   ok('javascript: 不能当外链打开', !isAllowedExternalUrl('javascript:alert(1)'), 'javascript:')
   ok('file: 不能当外链打开', !isAllowedExternalUrl('file:///C:/Windows/'), 'file:')
   ok('https 可以当外链打开', isAllowedExternalUrl('https://example.com'), 'https://example.com')
+
+  console.log('\n==================== G. 提示板热键指令 ====================')
+  const regenerateQuestion = buildCommandQuestion('regenerate', '  项目里最难的地方是什么  ')
+  ok('换角度指令保留原题', regenerateQuestion.startsWith('项目里最难的地方是什么'), regenerateQuestion.slice(0, 16))
+  ok('换角度指令要求别重复上一版', regenerateQuestion.includes('不要重复上一版'), regenerateQuestion)
+  ok('展开指令带 150 字要求', buildCommandQuestion('expand', '项目难点').includes('150 字'))
+  ok(
+    '两档指令不同',
+    regenerateQuestion !== buildCommandQuestion('expand', '项目里最难的地方是什么')
+  )
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

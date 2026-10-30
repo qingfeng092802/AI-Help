@@ -1,0 +1,21 @@
+/** 提示板全局热键触发的两条指令 */
+export type AskCommand = 'regenerate' | 'expand'
+
+export const ASK_COMMAND_LABELS: Record<AskCommand, string> = {
+  regenerate: '换角度重答',
+  expand: '展开技术细节'
+}
+
+/**
+ * 把热键指令拼成这一轮发给模型的题面。
+ *
+ * 原题在前、指令在后：既保留面试官原话（知识库命中、题型判定都依赖它），
+ * 又让模型知道这不是一次全新的提问。
+ */
+export function buildCommandQuestion(action: AskCommand, question: string): string {
+  const suffix =
+    action === 'regenerate'
+      ? '（请换一个技术维度重新回答，不要重复上一版的方向与措辞。）'
+      : '（请把核心实现原理和源码级细节展开讲，150 字左右，不要重复上一版的表述。）'
+  return `${question.trim()}\n\n${suffix}`
+}

@@ -15,6 +15,7 @@ import {
 } from '../shared/export'
 import { PROVIDERS } from '../shared/providers'
 import { isAllowedExternalUrl, isLoopbackHost } from '../shared/url'
+import { ASK_COMMAND_LABELS, type AskCommand } from '../shared/askCommands'
 import {
   ANSWER_REPEAT_THRESHOLD,
   classifyUtterance,
@@ -230,6 +231,7 @@ export function initServices(): void {
   setOverlayAlwaysOnTop(settings.get('overlayPinned'))
   // 语音源全局热键：启动即注册；被占用的条目记日志，不打断启动
   registerOverlayToggleShortcut()
+  registerAskCommandShortcuts()
 
   const asrKeyConflicts = applyAsrShortcuts(settings.get('asrShortcuts'))
   if (asrKeyConflicts.length) {
@@ -519,6 +521,35 @@ function registerOverlayToggleShortcut(): void {
     }
   } catch (error) {
     console.warn('[hotkey] 注册展开/收起热键失败:', error)
+  }
+}
+
+/**
+ * 免鼠标微调：提示板不抢焦点，用户没法点按钮重答。
+ * 两条热键只把指令发给提示板，真正生成仍走 `ai:ask` 那条链路（saveTurn:false）。
+ */
+const ASK_COMMAND_SHORTCUTS: Array<[string, AskCommand]> = [
+  ['Alt+Shift+R', 'regenerate'],
+  ['Alt+Shift+D', 'expand']
+]
+
+function registerAskCommandShortcuts(): void {
+  for (const [accelerator, action] of ASK_COMMAND_SHORTCUTS) {
+    try {
+      const ok = globalShortcut.register(accelerator, () => {
+        const window = getOverlayWindow()
+        if (!window) return
+        if (!window.isVisible()) showOverlay()
+        window.webContents.send('overlay:command', { action })
+      })
+      if (!ok) {
+        console.warn(
+          `[hotkey] ${accelerator} 被其他程序占用，${ASK_COMMAND_LABELS[action]}热键不可用`
+        )
+      }
+    } catch (error) {
+      console.warn(`[hotkey] 注册 ${accelerator} 失败:`, error)
+    }
   }
 }
 

@@ -4,6 +4,7 @@ import { selectActiveSession } from '@shared/sessions'
 import type { AppSettings, ConversationTurn, InterviewSession } from '@shared/types'
 import Markdown from '../components/Markdown'
 import { applyThemeToDom, watchSystemTheme } from '../lib/theme'
+import { buildCommandQuestion, type AskCommand } from '@shared/askCommands'
 import { FRAGMENT_MERGE_MS, isImmediateQuestion, MAX_PENDING_MS } from '@shared/utterances'
 import { useAudioCapture } from './useAudioCapture'
 
@@ -63,6 +64,8 @@ export default function OverlayApp(): JSX.Element {
   const [streaming, setStreaming] = useState(false)
   /** 本次面试已落库的全部问答（提示板按时间顺序滚动显示） */
   const [turns, setTurns] = useState<ConversationTurn[]>([])
+  /** 全局热键的回调不在渲染闭包里，用 ref 拿最新一轮问答 */
+  const turnsRef = useRef<ConversationTurn[]>([])
   const [level, setLevel] = useState(0)
   const [fontSize, setFontSize] = useState(14)
   const [opacity, setOpacity] = useState(0.94)
@@ -213,6 +216,64 @@ export default function OverlayApp(): JSX.Element {
     },
     [requireSession, showToast, diag]
   )
+
+  useEffect(() => {
+    turnsRef.current = turns
+  }, [turns])
+
+  /**
+   * 全局热键触发的微调：换角度重答 / 展开技术细节。
+   *
+   * 复用 `ai:ask` 主链路，但 `saveTurn: false` —— 不新增一轮，生成完成后再用
+   * `session.updateTurn` 覆盖上一轮的答案，历史里仍是「一个问题一个答案」。
+   */
+  const handleAskCommand = useCallback(
+    async (action: AskCommand): Promise<void> => {
+      const sessionId = sessionIdRef.current
+      const lastTurn = turnsRef.current.at(-1)
+      if (!sessionId || !lastTurn) {
+        showToast('还没有可重答的问题')
+        return
+      }
+
+      const requestId = newRequestId()
+      requestIdRef.current = requestId
+      setQuestion(lastTurn.question)
+      setAnswer('')
+      setStreaming(true)
+
+      const result = (await window.api.ai.ask({
+        requestId,
+        sessionId,
+        question: buildCommandQuestion(action, lastTurn.question),
+        saveTurn: false
+      })) as { ok: boolean; error?: string; skipped?: boolean; text?: string }
+
+      if (requestIdRef.current !== requestId) return
+      if (result.skipped) {
+        setStreaming(false)
+        return
+      }
+      if (!result.ok) {
+        setStreaming(false)
+        showToast(result.error || '重新生成失败')
+        return
+      }
+      if (result.text) {
+        await window.api.session.updateTurn(sessionId, lastTurn.id, { answer: result.text })
+      }
+      showToast(action === 'regenerate' ? '已换角度重答' : '已展开技术细节')
+    },
+    [showToast]
+  )
+
+  useEffect(() => {
+    window.api.on('overlay:command', (payload) => {
+      const action = (payload as { action?: AskCommand }).action
+      if (action === 'regenerate' || action === 'expand') void handleAskCommand(action)
+    })
+    return () => window.api.off('overlay:command')
+  }, [handleAskCommand])
 
   /* ============================ 转写碎片合并 ============================ */
 

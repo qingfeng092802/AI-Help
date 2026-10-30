@@ -187,3 +187,51 @@ test('全程没有渲染进程发起外部请求', async () => {
 
   expect(app.blockedRequests, `被拦下的外部请求：${app.blockedRequests.join(', ')}`).toEqual([])
 })
+
+test('提示板热键指令：换角度重答覆盖上一轮答案，不新增记录', async () => {
+  const { main, overlay } = app
+
+  await main.locator('[data-testid="setup-role"]').fill('后端工程师')
+  await main.locator('[data-testid="setup-start"]').click()
+  await expect(main.locator('[data-testid="setup-end"]')).toBeVisible()
+
+  const sessionId = await overlay.evaluate(async () => {
+    const sessions = await window.api.session.list()
+    return sessions[0].id as string
+  })
+
+  stub.setAnswer('第一版答案：用互斥量和条件变量解决超卖。')
+  await overlay.evaluate(
+    async ({ id }) => {
+      await window.api.ai.ask({
+        requestId: 'e2e-cmd-1',
+        sessionId: id,
+        question: '订单系统里最难的地方是什么'
+      })
+    },
+    { id: sessionId }
+  )
+  await expect.poll(() => dbOrNull()?.sessions[0]?.turns.length ?? 0).toBe(1)
+  expect(dbOrNull()!.sessions[0].turns[0].answer).toContain('第一版')
+
+  // 模拟主进程收到 Alt+Shift+R 后转发给提示板
+  stub.setAnswer('第二版答案：换成库存预扣加最终一致，不再讲互斥量。')
+  await app.app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows().find((item) =>
+      item.webContents.getURL().includes('overlay.html')
+    )
+    win?.webContents.send('overlay:command', { action: 'regenerate' })
+  })
+
+  // 不新增一轮
+  await expect
+    .poll(() => dbOrNull()?.sessions[0]?.turns.length ?? 0, { timeout: 10_000 })
+    .toBe(1)
+  // 上一轮的答案被覆盖
+  await expect
+    .poll(() => dbOrNull()?.sessions[0]?.turns[0]?.answer ?? '', { timeout: 10_000 })
+    .toContain('第二版')
+
+  // 请求体里带上了「换个技术维度」的指令
+  expect(JSON.stringify(stub.requests.at(-1)?.body ?? {})).toContain('换一个技术维度')
+})

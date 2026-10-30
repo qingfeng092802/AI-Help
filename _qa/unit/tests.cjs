@@ -29161,6 +29161,14 @@ function assertPublicHttpUrl(rawUrl) {
   return parsed;
 }
 
+// src/shared/askCommands.ts
+function buildCommandQuestion(action, question) {
+  const suffix = action === "regenerate" ? "\uFF08\u8BF7\u6362\u4E00\u4E2A\u6280\u672F\u7EF4\u5EA6\u91CD\u65B0\u56DE\u7B54\uFF0C\u4E0D\u8981\u91CD\u590D\u4E0A\u4E00\u7248\u7684\u65B9\u5411\u4E0E\u63AA\u8F9E\u3002\uFF09" : "\uFF08\u8BF7\u628A\u6838\u5FC3\u5B9E\u73B0\u539F\u7406\u548C\u6E90\u7801\u7EA7\u7EC6\u8282\u5C55\u5F00\u8BB2\uFF0C150 \u5B57\u5DE6\u53F3\uFF0C\u4E0D\u8981\u91CD\u590D\u4E0A\u4E00\u7248\u7684\u8868\u8FF0\u3002\uFF09";
+  return `${question.trim()}
+
+${suffix}`;
+}
+
 // src/shared/promptTypes.ts
 var PUNCT = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g;
 var GREETING_PARTS = /^(喂+|你好|您好|大家好|早上好|下午好|晚上好|在吗|能听到吗|能听到|听得到吗|听得到|能听见吗|能听见|可以听到|开始了吗|准备好了吗|我们开始|那开始|开始吧)+$/;
@@ -33373,6 +33381,15 @@ async function main() {
   ok("javascript: \u4E0D\u80FD\u5F53\u5916\u94FE\u6253\u5F00", !isAllowedExternalUrl("javascript:alert(1)"), "javascript:");
   ok("file: \u4E0D\u80FD\u5F53\u5916\u94FE\u6253\u5F00", !isAllowedExternalUrl("file:///C:/Windows/"), "file:");
   ok("https \u53EF\u4EE5\u5F53\u5916\u94FE\u6253\u5F00", isAllowedExternalUrl("https://example.com"), "https://example.com");
+  console.log("\n==================== G. \u63D0\u793A\u677F\u70ED\u952E\u6307\u4EE4 ====================");
+  const regenerateQuestion = buildCommandQuestion("regenerate", "  \u9879\u76EE\u91CC\u6700\u96BE\u7684\u5730\u65B9\u662F\u4EC0\u4E48  ");
+  ok("\u6362\u89D2\u5EA6\u6307\u4EE4\u4FDD\u7559\u539F\u9898", regenerateQuestion.startsWith("\u9879\u76EE\u91CC\u6700\u96BE\u7684\u5730\u65B9\u662F\u4EC0\u4E48"), regenerateQuestion.slice(0, 16));
+  ok("\u6362\u89D2\u5EA6\u6307\u4EE4\u8981\u6C42\u522B\u91CD\u590D\u4E0A\u4E00\u7248", regenerateQuestion.includes("\u4E0D\u8981\u91CD\u590D\u4E0A\u4E00\u7248"), regenerateQuestion);
+  ok("\u5C55\u5F00\u6307\u4EE4\u5E26 150 \u5B57\u8981\u6C42", buildCommandQuestion("expand", "\u9879\u76EE\u96BE\u70B9").includes("150 \u5B57"));
+  ok(
+    "\u4E24\u6863\u6307\u4EE4\u4E0D\u540C",
+    regenerateQuestion !== buildCommandQuestion("expand", "\u9879\u76EE\u91CC\u6700\u96BE\u7684\u5730\u65B9\u662F\u4EC0\u4E48")
+  );
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {
