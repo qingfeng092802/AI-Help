@@ -20,7 +20,10 @@ export function splitFirstSentence(answer: string): { lead: string; rest: string
 
   const end = match.index + match[0].length
   const lead = text.slice(0, end).trim()
-  if (!lead || lead.includes('```')) return { lead: '', rest: text }
+  // 带 Markdown 标记（** / __ / 代码围栏）时不接管，整段交回 Markdown 渲染，避免露出字面量
+  if (!lead || lead.includes('```') || lead.includes('**') || lead.includes('__')) {
+    return { lead: '', rest: text }
+  }
   return { lead, rest: text.slice(end).trimStart() }
 }
 

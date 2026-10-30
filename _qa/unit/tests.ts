@@ -117,6 +117,7 @@ import { buildInterviewContext } from '../../src/shared/interviewContext'
 import { extractDocument } from '../../src/main/knowledge/importer'
 import { extractTitle, htmlToText } from '../../src/main/knowledge/web'
 import { Database } from '../../src/main/store/database'
+import { AsrManager } from '../../src/main/asr/index'
 import type { KnowledgeBase } from '../../src/shared/types'
 
 let pass = 0
@@ -2856,6 +2857,51 @@ async function main(): Promise<void> {
   ok('缺一路数据 → unknown', classifyByEnergy(Number.NEGATIVE_INFINITY, -30) === 'unknown')
   ok('差值恰为 10dB → candidate', classifyByEnergy(-30, -40) === 'candidate')
   ok('系统恰好高 10dB → interviewer', classifyByEnergy(-40, -30) === 'interviewer')
+
+  console.log('')
+  console.log('==================== P. 候选人门控与留档 ====================')
+  const heard: string[] = []
+  const candidates: string[] = []
+  const manager = new AsrManager({
+    onStatus: () => undefined,
+    onUtterance: (text) => heard.push(text),
+    onLevel: () => undefined,
+    onDropped: () => undefined,
+    onCandidate: (text) => candidates.push(text)
+  })
+  manager.setSpeakerGating(true)
+  manager.setEnergySnapshot({ micDb: -20, systemDb: -50 })
+  ;(manager as unknown as { emitUtterance: (t: string) => void }).emitUtterance('介绍一下你的项目')
+  ok('候选人说话不触发模型', heard.length === 0, JSON.stringify(heard))
+  ok('候选人文本进入留档', candidates.length === 1 && candidates[0].includes('项目'), JSON.stringify(candidates))
+  manager.setEnergySnapshot({ micDb: -50, systemDb: -20 })
+  ;(manager as unknown as { emitUtterance: (t: string) => void }).emitUtterance('订单系统最难的地方是什么')
+  ok('系统音频正常触发', heard.length === 1, JSON.stringify(heard))
+  manager.setSpeakerGating(false)
+  manager.setEnergySnapshot({ micDb: -20, systemDb: -50 })
+  ;(manager as unknown as { emitUtterance: (t: string) => void }).emitUtterance('缓存雪崩怎么防')
+  ok('关闭开关回到原行为', heard.length === 2, JSON.stringify(heard))
+
+  console.log('')
+  console.log('==================== Q. 复盘导出含候选人自述 ====================')
+  const bufDb = new Database(path.join(tmp, 'buf-db'))
+  const bufSession = bufDb.createSession({ title: '缓冲测试', role: '后端', kind: 'formal' })
+  bufDb.appendCandidateTranscript(bufSession.id, '我自己嘀咕了一句')
+  bufDb.flush()
+  const bufReloaded = new Database(path.join(tmp, 'buf-db'))
+  const stored = bufReloaded.listSessions().find((item) => item.id === bufSession.id)
+  ok('候选人自述落库', stored?.candidateTranscripts?.[0]?.text === '我自己嘀咕了一句')
+  ok('标记 speaker=candidate', stored?.candidateTranscripts?.[0]?.speaker === 'candidate')
+  const bufExport = { ...stored!, turns: [] } as InterviewSession
+  ok('Markdown 复盘含候选人自述', buildExportContent(bufExport, 'md', { exportedAt: 1 }).includes('候选人自述'))
+  ok('TXT 复盘含候选人自述', buildExportContent(bufExport, 'txt', { exportedAt: 1 }).includes('【候选人自述（已忽略）】'))
+  const bufJson = JSON.parse(buildExportContent(bufExport, 'json', { exportedAt: 1 }))
+  ok('JSON 复盘含候选人自述', bufJson.session.candidateTranscripts?.[0]?.text === '我自己嘀咕了一句')
+
+  console.log('')
+  console.log('==================== R. 首句高亮的触发条件 ====================')
+  ok('按第一个句末标点切分', splitFirstSentence('先保命再优化。后面是补充').lead === '先保命再优化。')
+  ok('带 Markdown 标记时不接管首句', splitFirstSentence('**结论**：先保命。后面是补充').lead === '')
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

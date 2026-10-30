@@ -182,6 +182,19 @@ export class Database {
 
   /* ------------------------------ 知识条目 ------------------------------ */
 
+  /** 追加一条候选人自述（最多保留 200 条，单条截断 500 字） */
+  appendCandidateTranscript(sessionId: string, text: string): void {
+    const session = this.data.sessions.find((item) => item.id === sessionId)
+    if (!session) return
+    const trimmed = String(text ?? '').trim().slice(0, 500)
+    if (!trimmed) return
+    const list = session.candidateTranscripts ?? []
+    list.push({ text: trimmed, speaker: 'candidate', at: Date.now() })
+    session.candidateTranscripts = list.slice(-200)
+    session.updatedAt = Date.now()
+    this.markDirty()
+  }
+
   addEntry(
     kbId: string,
     input: { title: string; content: string; source?: string }

@@ -225,6 +225,15 @@ function buildMarkdown(session: InterviewSession, options: BuildExportOptions): 
   lines.push('---')
   lines.push('')
 
+  if ((session.candidateTranscripts ?? []).length > 0) {
+    lines.push('## 候选人自述（已忽略，AI 未作答）')
+    lines.push('')
+    for (const item of session.candidateTranscripts ?? []) {
+      lines.push(`- ${item.text}`)
+    }
+    lines.push('')
+  }
+
   if (turns.length === 0) {
     lines.push('_这场面试没有记录到问答内容。_')
     lines.push('')
@@ -318,6 +327,12 @@ function buildText(session: InterviewSession, options: BuildExportOptions): stri
     lines.push(session.context.trim())
   }
 
+  if ((session.candidateTranscripts ?? []).length > 0) {
+    lines.push('')
+    lines.push('【候选人自述（已忽略）】')
+    for (const item of session.candidateTranscripts ?? []) lines.push(item.text)
+  }
+
   if (turns.length === 0) {
     lines.push('')
     lines.push('这场面试没有记录到问答内容。')
@@ -370,6 +385,7 @@ function buildJson(session: InterviewSession, options: BuildExportOptions): stri
       summaryFeedback: session.summaryFeedback,
       strengthsText: session.strengthsText,
       improvementsText: session.improvementsText,
+      candidateTranscripts: session.candidateTranscripts ?? [],
       turnCount: turns.length,
       turns: turns.map((turn, index) => ({
         index: index + 1,

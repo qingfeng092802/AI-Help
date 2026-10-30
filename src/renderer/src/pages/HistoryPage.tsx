@@ -261,6 +261,21 @@ export default function HistoryPage(): JSX.Element {
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
               <MockOverview session={selected} />
 
+              {(selected.candidateTranscripts ?? []).length > 0 && (
+                <div className="card p-4" data-testid="history-candidate-transcripts">
+                  <div className="mb-2 text-[11px] font-medium uppercase tracking-wide text-app-muted">
+                    候选人自述（已忽略，AI 未作答）
+                  </div>
+                  <ul className="flex flex-col gap-1.5">
+                    {(selected.candidateTranscripts ?? []).map((item, index) => (
+                      <li key={index} className="text-sm leading-relaxed text-app-text/85">
+                        {item.text}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {selected.turns.length === 0 && (
                 <div className="py-10 text-center text-xs text-app-muted">还没有对话内容</div>
               )}

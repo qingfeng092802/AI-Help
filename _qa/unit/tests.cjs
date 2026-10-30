@@ -28853,7 +28853,7 @@ var import_fs4 = require("fs");
 var import_fs5 = __toESM(require("fs"));
 var import_os = __toESM(require("os"));
 var import_path4 = __toESM(require("path"));
-var import_zlib2 = __toESM(require("zlib"));
+var import_zlib3 = __toESM(require("zlib"));
 
 // src/shared/hotwords.ts
 var HOTWORD_TOKEN_LIMIT = 100;
@@ -29509,7 +29509,9 @@ function splitFirstSentence(answer) {
   if (!match) return { lead: text.trim(), rest: "" };
   const end = match.index + match[0].length;
   const lead = text.slice(0, end).trim();
-  if (!lead || lead.includes("```")) return { lead: "", rest: text };
+  if (!lead || lead.includes("```") || lead.includes("**") || lead.includes("__")) {
+    return { lead: "", rest: text };
+  }
   return { lead, rest: text.slice(end).trimStart() };
 }
 function segmentHighlight(text, maxPills = 10) {
@@ -30273,6 +30275,43 @@ function questionSimilarity(a, b) {
 var DUPLICATE_THRESHOLD = 0.75;
 var ANSWER_REPEAT_THRESHOLD = 0.45;
 
+// src/main/asr/volcanoMessages.ts
+function describeResourceId(resourceId) {
+  const id = resourceId ?? "";
+  const version2 = id.startsWith("volc.seedasr") ? "2.0" : id.startsWith("volc.bigasr") ? "1.0" : "\u672A\u77E5\u7248\u672C";
+  const plan = id.endsWith(".concurrent") ? "\u5E76\u53D1\u7248" : "\u5C0F\u65F6\u7248";
+  return { version: version2, plan, label: `\u300C${version2} ${plan}\u300D\uFF08${id}\uFF09` };
+}
+function describeHandshakeFailure(resourceId, detail, authMode = "none") {
+  const { version: version2, plan, label } = describeResourceId(resourceId);
+  const current = `\u5F53\u524D\u8D44\u6E90 ID \u662F${label}`;
+  if (/load grant|grant not found/i.test(detail)) {
+    const usingLegacy = authMode === "legacy";
+    const head = usingLegacy ? `**\u6700\u53EF\u80FD\u7684\u539F\u56E0\uFF1A\u4F60\u5728\u7528\u65E7\u7248\u7684 App ID + Access Token\u3002** \u4ECE\u65B0\u63A7\u5236\u53F0\u300C\u5FEB\u6377 API \u63A5\u5165\u300D\u5F00\u901A\u7684\u670D\u52A1\uFF0C\u6388\u6743\u53EA\u8BA4 API Key\uFF08X-Api-Key\uFF09\uFF1B\u5B9E\u6D4B\u63A7\u5236\u53F0\u5DF2\u663E\u793A\u300C\u5DF2\u5F00\u901A\u300D\uFF0C\u7528 App ID + Access Token \u6253\u8FC7\u53BB\u4ECD\u7136\u8FD4\u56DE\u8FD9\u53E5\u8BDD\u3002\u8BF7\u5230\u300C\u5FEB\u6377 API \u63A5\u5165 \u2192 \u83B7\u53D6 API Key\u300D\u590D\u5236 API Key\uFF0C\u586B\u5230\u8BBE\u7F6E\u91CC\u7684\u300CAPI Key\u300D\u4E00\u680F\uFF08\u6BD4 App ID \u4F18\u5148\uFF09\uFF0C\u518D\u6D4B\u4E00\u6B21\u3002` : `**\u8FD9\u4E0D\u662F API Key \u586B\u9519\u4E86** \u2014\u2014 \u5B9E\u6D4B\u628A API Key \u6545\u610F\u6539\u9519\uFF0C\u670D\u52A1\u7AEF\u8FD4\u56DE\u7684\u662F\u53E6\u4E00\u53E5\uFF08Invalid X-Api-Key\uFF09\uFF0C\u8BF4\u660E Key \u672C\u8EAB\u662F\u88AB\u63A5\u53D7\u7684\u3002`;
+    return `\u8C46\u5305\u8BED\u97F3\u63E1\u624B\u88AB\u62D2\u7EDD\uFF08${detail}\uFF09\u3002\u7F51\u5173\u5148\u67E5\u670D\u52A1\u5F00\u901A\u72B6\u6001\u3001\u540E\u6821\u9A8C\u51ED\u8BC1\uFF0C\u6240\u4EE5\u8FD9\u53E5\u8BDD\u7684\u542B\u4E49\u662F**\u6388\u6743\u6CA1\u627E\u5230**\uFF0C${current}\u3002
+` + head + `
+\u82E5\u586B\u4E86 API Key \u4ECD\u662F\u8FD9\u6837\uFF0C\u8BF7\u4F9D\u6B21\u786E\u8BA4\uFF1A\u2460 \u63A7\u5236\u53F0\u300C\u5FEB\u6377 API \u63A5\u5165\u300D\u91CC\u5F00\u901A\u7684\u786E\u5B9E\u662F\u300C\u8C46\u5305\u6D41\u5F0F\u8BED\u97F3\u8BC6\u522B ${version2} \u6807\u51C6\u7248\u300D\uFF0C\u4E14\u4E0B\u62C9\u9009\u7684\u5C31\u662F\u5B83\u2014\u2014\u6CE8\u610F\u522B\u9009\u6210\u300C\u5F55\u97F3\u6587\u4EF6\u8BC6\u522B\u300D\uFF0C\u90A3\u662F\u53E6\u4E00\u4E2A\u4E0D\u901A\u7684\u670D\u52A1\uFF08\u8D70 HTTP \u63D0\u4EA4/\u8F6E\u8BE2\u3001\u4E14\u9700\u8981\u516C\u7F51\u53EF\u8BBF\u95EE\u7684\u97F3\u9891 URL\uFF0C\u4E0E\u672C\u9879\u76EE\u7684 WebSocket \u6D41\u5F0F\u63A5\u53E3\u4E0D\u901A\u7528\uFF09\uFF1B\u2461 \u8D44\u6E90 ID \u4E0E\u5F00\u901A\u7684\u7248\u672C/\u5957\u9910\u5BF9\u5E94\uFF08\u5C0F\u65F6\u7248 vs \u5E76\u53D1\u7248\uFF09\uFF1B\u2462 \u521A\u5F00\u901A\u7684\u8BDD\u7B49\u51E0\u5206\u949F\u751F\u6548\u3002`;
+  }
+  if (/Invalid X-Api-Key/i.test(detail)) {
+    return `\u8C46\u5305\u8BED\u97F3\u63E1\u624B\u88AB\u62D2\u7EDD\uFF08${detail}\uFF09\u3002API Key \u672C\u8EAB\u6CA1\u88AB\u670D\u52A1\u7AEF\u63A5\u53D7\u3002\u8BF7\u786E\u8BA4\uFF1A\u2460 \u662F\u4ECE\u300C\u5FEB\u6377 API \u63A5\u5165 \u2192 \u83B7\u53D6 API Key\u300D\u9875\u9762\u590D\u5236\u7684\u5B8C\u6574\u5B57\u7B26\u4E32\uFF0C\u6CA1\u6709\u591A\u7A7A\u683C\u6216\u622A\u65AD\uFF1B\u2461 \u6CA1\u6709\u628A Access Token \u5F53\u6210 API Key \u586B\uFF08\u4E24\u8005\u662F\u4E0D\u540C\u7684\u4E1C\u897F\uFF0C\u5B9E\u6D4B\u4E92\u6362\u4F1A\u5F97\u5230\u8FD9\u53E5\uFF09\uFF1B\u2462 Key \u672A\u88AB\u7981\u7528\u6216\u91CD\u65B0\u751F\u6210\u8FC7\u3002`;
+  }
+  if (/is not allowed/i.test(detail)) {
+    return `\u8C46\u5305\u8BED\u97F3\u63E1\u624B\u88AB\u62D2\u7EDD\uFF08${detail}\uFF09\u3002\u8D44\u6E90 ID \u7684\u5199\u6CD5\u4E0D\u88AB\u8FD9\u4E2A\u7AEF\u70B9\u63A5\u53D7\u3002\u672C\u9879\u76EE\u8FDE\u7684\u662F\u6D41\u5F0F\u7AEF\u70B9 \`.../api/v3/sauc/bigmodel_async\`\uFF0C\u5B83\u53EA\u63A5\u53D7 \`volc.seedasr.sauc.*\` \u6216 \`volc.bigasr.sauc.*\` \u8FD9\u7C7B**\u6D41\u5F0F**\u8D44\u6E90 ID\uFF1B\u628A \`volc.*.auc.*\`\uFF08\u5F55\u97F3\u6587\u4EF6\uFF09\u8FD9\u7C7B\u8D44\u6E90 ID \u586B\u8FDB\u6765\u5C31\u4F1A\u5F97\u5230\u8FD9\u53E5\u8BDD\u3002\u8BF7\u56DE\u63A7\u5236\u53F0\u628A\u300C\u8C46\u5305\u6D41\u5F0F\u8BED\u97F3\u8BC6\u522B\u300D\u5B9E\u4F8B\u7684\u8D44\u6E90 ID \u5B8C\u6574\u590D\u5236\u8FC7\u6765\u3002`;
+  }
+  const status = /HTTP (\d{3})/.exec(detail)?.[1];
+  if (status === "401" || status === "403") {
+    const first = authMode === "api-key" ? `\u2460 API Key \u662F\u4ECE\u300C\u5FEB\u6377 API \u63A5\u5165 \u2192 \u83B7\u53D6API Key\u300D\u590D\u5236\u7684\u5B8C\u6574\u5B57\u7B26\u4E32\uFF0C\u6CA1\u6709\u6DF7\u586B\u6210 Access Token\uFF1B` : `\u2460 App ID \u4E0E Access Token \u6765\u81EA\u540C\u4E00\u4E2A\u5E94\u7528\uFF0C\u4E14\u6CA1\u6709\u6DF7\u586B\u6210 API Key\uFF1B`;
+    return `\u8C46\u5305\u8BED\u97F3\u63E1\u624B\u88AB\u62D2\u7EDD\uFF08${detail}\uFF09\u3002\u8FD9\u662F\u9274\u6743\u6CA1\u901A\u8FC7\uFF0C${current}\u3002\u8BF7\u4F9D\u6B21\u786E\u8BA4\uFF1A` + first + `\u2461 \u8BE5\u5E94\u7528\u5DF2\u5728\u706B\u5C71\u63A7\u5236\u53F0\u5F00\u901A\u300C${version2} ${plan}\u300D\u8FD9\u4E2A\u7EC4\u5408\uFF1B\u2462 \u5F00\u901A\u7684\u7248\u672C\uFF081.0 / 2.0\uFF09\u4E0E\u5957\u9910\uFF08\u5C0F\u65F6\u7248 / \u5E76\u53D1\u7248\uFF09\u5FC5\u987B\u4E0E\u4E0A\u9762\u7684\u8D44\u6E90 ID \u5B8C\u5168\u5BF9\u5E94\uFF0C\u53EA\u5F00\u901A\u4E86 1.0 \u5374\u628A\u8D44\u6E90 ID \u586B\u6210 2.0 \u540C\u6837\u4F1A\u88AB\u62D2\u7EDD\u3002\uFF08\u63D0\u793A\uFF1A\u65B0\u63A7\u5236\u53F0\u300C\u5FEB\u6377API\u63A5\u5165\u300D\u7B7E\u53D1\u7684 API Key \u53EA\u9700\u586B\u4E00\u4E2A\u503C\u5373\u53EF\uFF0C\u65E7\u7248 App ID + Access Token \u90A3\u5957\u7528\u4E8E\u4ECE\u300C\u5E94\u7528\u7BA1\u7406\u300D\u62FF\u7684\u51ED\u8BC1\u3002\uFF09`;
+  }
+  if (status === "404") {
+    return `\u8C46\u5305\u8BED\u97F3\u63E1\u624B\u5931\u8D25\uFF08${detail}\uFF09\u3002\u8D44\u6E90 ID \u4E0E\u7AEF\u70B9\u4E0D\u5339\u914D\uFF0C${current}\uFF0C\u8BF7\u56DE\u63A7\u5236\u53F0\u6838\u5BF9\u8D44\u6E90 ID \u662F\u5426\u590D\u5236\u5B8C\u6574\u3002`;
+  }
+  if (status === "400") {
+    return `\u8C46\u5305\u8BED\u97F3\u63E1\u624B\u5931\u8D25\uFF08${detail}\uFF09\u3002\u8BF7\u6C42\u5934\u6216\u53C2\u6570\u4E0D\u5408\u6CD5\uFF0C${current}\uFF0C\u8BF7\u68C0\u67E5 App ID \u4E0E Access Token \u662F\u5426\u5E26\u4E86\u591A\u4F59\u7A7A\u683C\u3002`;
+  }
+  return `\u8C46\u5305\u8BED\u97F3\u63E1\u624B\u5931\u8D25\uFF08${detail}\uFF09\u3002${current}\uFF0C\u8BF7\u786E\u8BA4\u8BE5 App ID \u5DF2\u5728\u63A7\u5236\u53F0\u5F00\u901A\u540C\u4E00\u7248\u672C + \u540C\u4E00\u5957\u9910\uFF0C\u4E14 Access Token \u5C5E\u4E8E\u540C\u4E00\u4E2A\u5E94\u7528\u3002`;
+}
+
 // node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
 var import_extension = __toESM(require_extension(), 1);
@@ -30282,8 +30321,23 @@ var import_sender = __toESM(require_sender(), 1);
 var import_subprotocol = __toESM(require_subprotocol(), 1);
 var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
+var wrapper_default = import_websocket.default;
 
 // src/main/asr/volcano.ts
+var import_zlib = require("zlib");
+var PROTOCOL_VERSION = 1;
+var DEFAULT_HEADER_SIZE_WORDS = 1;
+var MSG_FULL_CLIENT_REQUEST = 1;
+var MSG_AUDIO_ONLY_REQUEST = 2;
+var MSG_ERROR_RESPONSE = 15;
+var FLAG_POSITIVE_SEQUENCE = 1;
+var FLAG_LAST_WITHOUT_SEQUENCE = 2;
+var FLAG_NEGATIVE_SEQUENCE = 3;
+var SERIALIZATION_JSON = 1;
+var SERIALIZATION_NONE = 0;
+var COMPRESSION_NONE = 0;
+var COMPRESSION_GZIP = 1;
+var ENDPOINT = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async";
 function buildCorpusContext(hotwords) {
   const words = (hotwords ?? []).map((word) => word.trim()).filter(Boolean);
   if (words.length === 0) return null;
@@ -30291,6 +30345,532 @@ function buildCorpusContext(hotwords) {
     context: JSON.stringify({ hotwords: words.map((word) => ({ word })) })
   };
 }
+function int32BE(buffer, offset) {
+  if (buffer.length < offset + 4) return 0;
+  return buffer.readInt32BE(offset);
+}
+function decompress(data) {
+  if (data.length === 0) return data;
+  try {
+    return (0, import_zlib.gunzipSync)(data);
+  } catch {
+    try {
+      return (0, import_zlib.inflateSync)(data, { windowBits: 47 });
+    } catch {
+      return data;
+    }
+  }
+}
+function buildFrame(options) {
+  const { messageType, flags, serialization, compression, sequence, payload } = options;
+  const headerParts = [];
+  headerParts.push(Buffer.from([PROTOCOL_VERSION << 4 | DEFAULT_HEADER_SIZE_WORDS]));
+  headerParts.push(Buffer.from([messageType << 4 | flags]));
+  headerParts.push(Buffer.from([serialization << 4 | compression]));
+  headerParts.push(Buffer.from([0]));
+  if (sequence !== void 0) {
+    const seqBuffer = Buffer.alloc(4);
+    seqBuffer.writeInt32BE(sequence, 0);
+    headerParts.push(seqBuffer);
+  }
+  const sizeBuffer = Buffer.alloc(4);
+  sizeBuffer.writeInt32BE(payload.length, 0);
+  headerParts.push(sizeBuffer);
+  return Buffer.concat([...headerParts, payload]);
+}
+var VolcanoASREngine = class {
+  config;
+  callbacks;
+  socket = null;
+  sessionId = "";
+  sequenceNumber = 0;
+  connected = false;
+  listening = false;
+  hasSentAudio = false;
+  lastDefiniteIndex = 0;
+  closedByUser = false;
+  /**
+   * 握手阶段已经报告过的具体失败原因（形如 `HTTP 401，logid 2026...`）。
+   *
+   * 必须记住它，因为 `ws` 在服务端拒绝握手时会**连着触发两个事件**：
+   *   1. `unexpected-response` —— 带 HTTP 状态码，有诊断价值；
+   *   2. `error` —— 内容是笼统的
+   *      "WebSocket was closed before the connection was established"。
+   * 第二个事件会把第一个的文案覆盖掉，结果用户只看到一句没有信息量的报错，
+   * 完全不知道其实是 401。这里记住前者，后者就不再覆盖。
+   */
+  handshakeDetail = null;
+  /**
+   * 握手被拒时服务端响应体里的原文（形如 `load grant: requested grant not found in SaaS storage`）。
+   *
+   * 这一段才是**真正的原因**，HTTP 状态码只是个笼统的 401/403。实测发现：
+   * 没开通资源、填错 AppID、填错 Token，三种情况的HTTP状态码完全一样，
+   * 唯有响应体能把它们区分开。所以必须把它读出来并原样展示给用户。
+   */
+  handshakeBody = null;
+  /**
+   * 握手被拒时，响应体是否还没读完。
+   *
+   * `ws` 在服务端拒绝握手时会**连着触发** `unexpected-response` 和 `error`，
+   * 后者往往只早几毫秒。如果 error 里直接报错，读响应体的代码就跑不完了，
+   * 用户看到的就是不含真实原因的提示。所以只要还在等响应体，就一律先不报。
+   */
+  handshakeBodyPending = false;
+  /** 握手失败是否已经报过一次，防止 error/close/unexpected-response 三路重复报错 */
+  handshakeReported = false;
+  /** 音频源类型，仅用于文案区分（系统音频/麦克风） */
+  audioSource = "microphone";
+  constructor(config, callbacks) {
+    this.config = config;
+    this.callbacks = callbacks;
+  }
+  get isConnected() {
+    return this.connected;
+  }
+  get isListening() {
+    return this.listening;
+  }
+  /* -------------------------- 连接 -------------------------- */
+  /**
+   * 组鉴权头 —— 与官方 `RequestBuilder.new_auth_headers` 逻辑一致。
+   *
+   * 两套鉴权二选一：
+   *  - 新版控制台：`X-Api-Key`（快捷 API 接入签发的一个字符串，无需 App ID）
+   *  - 旧版控制台：`X-Api-App-Key` + `X-Api-Access-Key`
+   *
+   * apiKey 优先：实测从新控制台开通的服务，授权只认 API Key，
+   * 混填旧版 App ID + Access Token 会得到 `load grant ... not found`
+   * （即使控制台显示「已开通」）。所以两个都填时以 API Key 为准。
+   */
+  authHeaders() {
+    const headers = {};
+    if (this.config.apiKey?.trim()) {
+      headers["X-Api-Key"] = this.config.apiKey.trim();
+    } else {
+      headers["X-Api-App-Key"] = this.config.appId;
+      headers["X-Api-Access-Key"] = this.config.accessToken;
+    }
+    return headers;
+  }
+  /** 建立连接并发送初始化请求 —— 对应原版 `connect()` */
+  async connect() {
+    if (this.connected) return true;
+    const hasApiKey = !!this.config.apiKey?.trim();
+    const hasLegacyPair = !!this.config.appId.trim() && !!this.config.accessToken.trim();
+    if (!hasApiKey && !hasLegacyPair) {
+      this.callbacks.onStatus(
+        "error",
+        "\u8BF7\u5148\u5728\u300C\u8BBE\u7F6E \u2192 API \u914D\u7F6E \u2192 \u8BED\u97F3\u8BC6\u522B\u300D\u4E2D\u586B\u5199\u8C46\u5305\u8BED\u97F3\u7684\u51ED\u8BC1\uFF1A\u63A8\u8350\u586B\u65B0\u63A7\u5236\u53F0\u7684 API Key\uFF1B\u82E5\u7528\u65E7\u7248\u63A7\u5236\u53F0\uFF0C\u5219\u586B App ID + Access Token\u3002"
+      );
+      return false;
+    }
+    this.sessionId = crypto.randomUUID().replace(/-/g, "");
+    this.sequenceNumber = 0;
+    this.closedByUser = false;
+    this.handshakeDetail = null;
+    this.handshakeBody = null;
+    this.handshakeReported = false;
+    this.callbacks.onStatus("connecting", "\u{1F517} \u6B63\u5728\u8FDE\u63A5\u8C46\u5305\u8BED\u97F3\u2026");
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok2) => {
+        if (settled) return;
+        settled = true;
+        resolve(ok2);
+      };
+      const socket = new wrapper_default(ENDPOINT, {
+        headers: {
+          "X-Api-Request-Id": this.sessionId,
+          "X-Api-Connect-Id": this.sessionId,
+          "X-Api-Resource-Id": this.config.resourceId,
+          "X-Api-Sequence": "-1",
+          ...this.authHeaders()
+        },
+        handshakeTimeout: 1e4
+      });
+      this.socket = socket;
+      const openTimer = setTimeout(() => {
+        if (!this.connected) {
+          this.callbacks.onStatus("error", "\u8FDE\u63A5\u8D85\u65F6");
+          this.cleanup();
+          finish(false);
+        }
+      }, 1e4);
+      socket.on("open", async () => {
+        clearTimeout(openTimer);
+        const ok2 = await this.sendFullClientRequest();
+        if (!ok2) {
+          this.cleanup();
+          finish(false);
+          return;
+        }
+        this.connected = true;
+        this.callbacks.onStatus("listening", "\u{1F517} \u8C46\u5305\u8BED\u97F3\u5DF2\u8FDE\u63A5");
+        finish(true);
+      });
+      socket.on("message", (data) => this.handleResponse(data));
+      socket.on("unexpected-response", (_req, res) => {
+        clearTimeout(openTimer);
+        const logid = res.headers["x-tt-logid"];
+        const logidText = typeof logid === "string" && logid ? `\uFF0Clogid ${logid}` : "";
+        this.handshakeDetail = `HTTP ${res.statusCode}${logidText}`;
+        if (this.socket === socket) this.socket = null;
+        this.handshakeBodyPending = true;
+        let body = "";
+        res.on("data", (chunk) => {
+          body += chunk.toString();
+        });
+        res.on("end", () => {
+          this.handshakeBodyPending = false;
+          this.handshakeBody = body.trim().slice(0, 300) || null;
+          this.reportHandshakeFailure();
+          this.releaseRejectedSocket(socket);
+        });
+        res.on("aborted", () => {
+        });
+        res.on("error", () => {
+        });
+        res.resume();
+        setTimeout(() => {
+          this.handshakeBodyPending = false;
+          this.reportHandshakeFailure();
+          this.releaseRejectedSocket(socket);
+        }, 400);
+        finish(false);
+      });
+      socket.on("error", (error) => {
+        clearTimeout(openTimer);
+        if (!this.connected) {
+          if (!this.handshakeDetail) {
+            this.handshakeDetail = error.message;
+          }
+          if (!this.handshakeBodyPending) this.reportHandshakeFailure();
+          finish(false);
+        } else {
+          this.callbacks.onStatus("error", `\u26A0\uFE0F \u8C46\u5305\u8BED\u97F3\u8FDE\u63A5\u5F02\u5E38\uFF1A${error.message}`);
+          this.connected = false;
+          this.listening = false;
+          if (!this.closedByUser) this.callbacks.onDisconnected?.(error.message);
+        }
+      });
+      socket.on("close", (code) => {
+        clearTimeout(openTimer);
+        if (!this.connected && !settled) {
+          if (!this.handshakeDetail) {
+            this.handshakeDetail = `\u8FDE\u63A5\u5173\u95ED (${code})`;
+          }
+          if (!this.handshakeBodyPending) this.reportHandshakeFailure();
+          finish(false);
+          return;
+        }
+        const wasLive = this.listening;
+        if (!this.closedByUser && wasLive) {
+          this.callbacks.onStatus("error", `\u26A0\uFE0F \u8C46\u5305\u8BED\u97F3\u5DF2\u65AD\u5F00 (${code})`);
+        }
+        this.connected = false;
+        this.listening = false;
+        if (!this.closedByUser) this.callbacks.onDisconnected?.(`\u8FDE\u63A5\u5DF2\u5173\u95ED (${code})`);
+      });
+    });
+  }
+  /**
+   * 释放一个「握手已被服务端拒绝」的 socket。
+   *
+   * 必须等响应体读完之后才能 terminate —— 提前 terminate 会毁掉还在传输的响应体，
+   * 服务端那句真正的原因（如 `load grant: ...`）就永远拿不到了。
+   */
+  releaseRejectedSocket(socket) {
+    this.connected = false;
+    this.listening = false;
+    this.hasSentAudio = false;
+    try {
+      socket.terminate();
+    } catch {
+    }
+  }
+  /**
+   * 把握手失败真正报出去（只报一次）。
+   *
+   * `unexpected-response` 里响应体是异步读完的，而 `error` / `close` 也会跟着触发，
+   * 三者都可能想报错。用这个函数收敛成一次，并优先使用已经读到的响应体原文。
+   */
+  reportHandshakeFailure() {
+    if (this.handshakeReported) return;
+    if (!this.handshakeDetail) return;
+    this.handshakeReported = true;
+    const detail = this.handshakeBody ? `${this.handshakeDetail} \xB7 ${this.handshakeBody}` : this.handshakeDetail;
+    this.callbacks.onStatus("error", this.handshakeFailureMessage(detail));
+  }
+  /**
+   * 握手失败时给出可操作的提示。
+   *
+   * 实际判读逻辑在  里（可离线单测，每一条分支都对应一次真实网络探测）。
+   */
+  handshakeFailureMessage(detail) {
+    const usingApiKey = !!this.config.apiKey?.trim();
+    const usingLegacy = !!this.config.appId.trim() && !!this.config.accessToken.trim();
+    const authMode = usingApiKey ? "api-key" : usingLegacy ? "legacy" : "none";
+    return describeHandshakeFailure(this.config.resourceId, detail, authMode);
+  }
+  /** 发送 full client request（会话初始化） */
+  async sendFullClientRequest() {
+    const request = {
+      model_name: "bigmodel",
+      enable_itn: true,
+      enable_punc: true,
+      enable_ddc: true,
+      show_utterances: true,
+      enable_accelerate_text: true,
+      enable_nonstream: true,
+      // 让豆包在保持长连接的同时定稿每一句，900ms 在其推荐区间 800–1000ms 内
+      end_window_size: 900,
+      force_to_speech_time: 1e3
+    };
+    const requestContext = buildRequestContext(this.config.hotwords, this.config.corrections);
+    if (requestContext) request.context = requestContext;
+    const payloadObject = {
+      user: { uid: `user_${this.sessionId}` },
+      audio: {
+        format: "pcm",
+        codec: "raw",
+        rate: 16e3,
+        bits: 16,
+        channel: 1,
+        language: this.config.language
+      },
+      request
+    };
+    const payload = (0, import_zlib.gzipSync)(Buffer.from(JSON.stringify(payloadObject), "utf-8"));
+    this.sequenceNumber += 1;
+    const frame = buildFrame({
+      messageType: MSG_FULL_CLIENT_REQUEST,
+      flags: FLAG_POSITIVE_SEQUENCE,
+      serialization: SERIALIZATION_JSON,
+      compression: COMPRESSION_GZIP,
+      sequence: this.sequenceNumber,
+      payload
+    });
+    return new Promise((resolve) => {
+      if (!this.socket || this.socket.readyState !== wrapper_default.OPEN) {
+        resolve(false);
+        return;
+      }
+      this.socket.send(frame, (error) => {
+        if (error) {
+          this.callbacks.onStatus("error", `\u8C46\u5305\u8BED\u97F3\u8FDE\u63A5\u5931\u8D25\uFF1A${error.message}`);
+          resolve(false);
+        } else {
+          resolve(true);
+        }
+      });
+    });
+  }
+  /* -------------------------- 音频 -------------------------- */
+  /** 开始监听（连接已就绪后由外部调用） */
+  markListening() {
+    this.listening = true;
+  }
+  /**
+   * 发送一块 16k / 单声道 / PCM16 音频。
+   * 对应原版 `sendAudioChunk`。
+   */
+  sendAudio(pcm) {
+    if (!this.connected || !this.socket || this.socket.readyState !== wrapper_default.OPEN) return;
+    this.sequenceNumber += 1;
+    const frame = buildFrame({
+      messageType: MSG_AUDIO_ONLY_REQUEST,
+      flags: FLAG_POSITIVE_SEQUENCE,
+      serialization: SERIALIZATION_NONE,
+      compression: COMPRESSION_GZIP,
+      sequence: this.sequenceNumber,
+      payload: (0, import_zlib.gzipSync)(pcm)
+    });
+    this.hasSentAudio = true;
+    this.socket.send(frame, () => {
+    });
+  }
+  /**
+   * 手动触发一次识别。
+   *
+   * 注意：这里刻意**不发送负序列号（last）包**，因为那会直接结束整个识别请求。
+   * 原版注释也强调过这一点——送静音 PCM 即可让服务端 VAD 定稿当前句。
+   */
+  forceTrigger() {
+    if (!this.connected) return;
+    const silence = Buffer.alloc(6400);
+    for (let i = 0; i < 5; i += 1) this.sendAudio(silence);
+    this.callbacks.onStatus("listening", "\u{1F50D} \u8F6C\u5199\u4E2D\u2026");
+  }
+  /* -------------------------- 收包 -------------------------- */
+  handleResponse(data) {
+    const messageType = data.length > 1 ? data[1] >> 4 : 0;
+    if (messageType === MSG_ERROR_RESPONSE) {
+      this.handleErrorResponse(data);
+      return;
+    }
+    const flags = data.length > 1 ? data[1] & 15 : 0;
+    const isLastPackageFromHeader = (flags & FLAG_LAST_WITHOUT_SEQUENCE) !== 0;
+    let payload;
+    if (data.length > 4) {
+      const headerSize = (data[0] & 15) * 4;
+      let payloadSizeOffset = headerSize;
+      if ((flags & FLAG_POSITIVE_SEQUENCE) !== 0) payloadSizeOffset += 4;
+      if ((flags & 4) !== 0) payloadSizeOffset += 4;
+      const payloadOffset = payloadSizeOffset + 4;
+      if (data.length < payloadOffset) return;
+      const payloadSize = int32BE(data, payloadSizeOffset);
+      if (payloadSize > 0 && data.length >= payloadOffset + payloadSize) {
+        payload = data.subarray(payloadOffset, payloadOffset + payloadSize);
+      } else if (data.length > payloadOffset) {
+        payload = data.subarray(payloadOffset);
+      } else {
+        return;
+      }
+    } else {
+      payload = data;
+    }
+    const responseCompression = data.length > 2 ? data[2] & 15 : COMPRESSION_NONE;
+    const decoded = responseCompression === COMPRESSION_GZIP ? decompress(payload) : payload;
+    let rootJSON;
+    try {
+      rootJSON = JSON.parse(decoded.toString("utf-8"));
+    } catch {
+      this.callbacks.onStatus("error", "\u706B\u5C71 ASR \u8FD4\u56DE\u5185\u5BB9\u65E0\u6CD5\u89E3\u6790");
+      return;
+    }
+    const code = typeof rootJSON.code === "number" ? rootJSON.code : 0;
+    if (code !== 0) {
+      const message = rootJSON.message ?? rootJSON.msg ?? "\u670D\u52A1\u7AEF\u8FD4\u56DE\u672A\u77E5\u9519\u8BEF";
+      this.callbacks.onStatus("error", `\u8C46\u5305\u8BED\u97F3 ${code}\uFF1A${message}`);
+      return;
+    }
+    const json = this.responseBody(rootJSON);
+    const text = this.extractText(json);
+    const isFinal = isLastPackageFromHeader || rootJSON.is_last_package === true || json.is_last_package === true || json.is_final === true || json.isFinal === true || json.result?.is_final === true;
+    const utterances = this.responseUtterances(json);
+    if (utterances.length > 0) {
+      for (let i = this.lastDefiniteIndex; i < utterances.length; i += 1) {
+        const utterance = utterances[i];
+        if (utterance.definite !== true) break;
+        const utteranceText = String(utterance.text ?? "").trim();
+        this.lastDefiniteIndex = i + 1;
+        if (utteranceText) {
+          this.hasSentAudio = false;
+          this.callbacks.onUtterance(utteranceText);
+        }
+      }
+    }
+    if (isFinal) {
+      let remaining = "";
+      if (this.lastDefiniteIndex < utterances.length) {
+        remaining = utterances.slice(this.lastDefiniteIndex).map((item) => String(item.text ?? "")).join("").trim();
+      } else if (this.lastDefiniteIndex === 0) {
+        remaining = text;
+      }
+      this.lastDefiniteIndex = 0;
+      this.hasSentAudio = false;
+      if (remaining) this.callbacks.onUtterance(remaining);
+      this.callbacks.onStatus("listening", this.listeningText());
+    } else if (text) {
+      this.callbacks.onStatus("listening", `\u{1F4AC} ${text.slice(0, 30)}\u2026`, text);
+    }
+  }
+  listeningText() {
+    if (this.audioSource === "system") return "\u{1F50A} \u6B63\u5728\u7528\u8C46\u5305\u8BED\u97F3\u8BC6\u522B\u7CFB\u7EDF\u97F3\u9891\u2026";
+    return "\u{1F399} \u6B63\u5728\u7528\u8C46\u5305\u8BED\u97F3\u8BC6\u522B\u2026";
+  }
+  handleErrorResponse(data) {
+    if (data.length < 12) return;
+    const code = data.readUInt32BE(4);
+    const size = int32BE(data, 8);
+    if (size <= 0 || data.length < 12 + size) {
+      this.callbacks.onStatus("error", `\u706B\u5C71 ASR \u9519\u8BEF\uFF1A${code}`);
+      return;
+    }
+    const message = data.subarray(12, 12 + size).toString("utf-8");
+    this.callbacks.onStatus("error", `\u706B\u5C71 ASR \u9519\u8BEF ${code}\uFF1A${message}`);
+  }
+  /* -------------------------- 解析辅助 -------------------------- */
+  extractText(json) {
+    const result = json.result;
+    if (Array.isArray(result)) {
+      return result.map((item) => String(item.text ?? "")).join("");
+    }
+    if (result && typeof result === "object") {
+      const record = result;
+      if (typeof record.text === "string") return record.text;
+      if (Array.isArray(record.utterances)) {
+        return record.utterances.map((item) => String(item.text ?? "")).join("");
+      }
+    }
+    if (typeof json.text === "string") return json.text;
+    return "";
+  }
+  responseBody(json) {
+    const body = json.payload_msg;
+    if (body && typeof body === "object") return body;
+    if (typeof body === "string") {
+      try {
+        return JSON.parse(body);
+      } catch {
+      }
+    }
+    return json;
+  }
+  responseUtterances(json) {
+    const result = json.result;
+    if (result && !Array.isArray(result) && typeof result === "object") {
+      const utterances = result.utterances;
+      return Array.isArray(utterances) ? utterances : [];
+    }
+    if (Array.isArray(result)) {
+      return result.flatMap((item) => {
+        const utterances = item.utterances;
+        return Array.isArray(utterances) ? utterances : [];
+      });
+    }
+    return [];
+  }
+  /* -------------------------- 关闭 -------------------------- */
+  cleanup() {
+    this.closedByUser = true;
+    if (this.socket) {
+      try {
+        if (this.socket.readyState === wrapper_default.OPEN) {
+          this.socket.close(1e3);
+        } else {
+          this.socket.terminate();
+        }
+      } catch {
+      }
+      this.socket = null;
+    }
+    this.connected = false;
+    this.listening = false;
+    this.hasSentAudio = false;
+    this.lastDefiniteIndex = 0;
+  }
+  /** 正常结束：先发一个负序列号包告诉服务端音频结束，再关闭 */
+  stop() {
+    if (this.connected && this.socket && this.socket.readyState === wrapper_default.OPEN && this.hasSentAudio) {
+      this.sequenceNumber += 1;
+      const frame = buildFrame({
+        messageType: MSG_AUDIO_ONLY_REQUEST,
+        flags: FLAG_NEGATIVE_SEQUENCE,
+        serialization: SERIALIZATION_NONE,
+        compression: COMPRESSION_GZIP,
+        sequence: -this.sequenceNumber,
+        payload: (0, import_zlib.gzipSync)(Buffer.alloc(0))
+      });
+      try {
+        this.socket.send(frame);
+      } catch {
+      }
+    }
+    this.cleanup();
+    this.callbacks.onStatus("idle", "");
+  }
+};
 
 // src/main/search/index.ts
 var MIN_SCORE = 1.2;
@@ -30765,6 +31345,14 @@ function buildMarkdown(session, options) {
   }
   lines.push("---");
   lines.push("");
+  if ((session.candidateTranscripts ?? []).length > 0) {
+    lines.push("## \u5019\u9009\u4EBA\u81EA\u8FF0\uFF08\u5DF2\u5FFD\u7565\uFF0CAI \u672A\u4F5C\u7B54\uFF09");
+    lines.push("");
+    for (const item of session.candidateTranscripts ?? []) {
+      lines.push(`- ${item.text}`);
+    }
+    lines.push("");
+  }
   if (turns.length === 0) {
     lines.push("_\u8FD9\u573A\u9762\u8BD5\u6CA1\u6709\u8BB0\u5F55\u5230\u95EE\u7B54\u5185\u5BB9\u3002_");
     lines.push("");
@@ -30844,6 +31432,11 @@ function buildText(session, options) {
     lines.push("\u3010\u9762\u8BD5\u80CC\u666F\u3011");
     lines.push(session.context.trim());
   }
+  if ((session.candidateTranscripts ?? []).length > 0) {
+    lines.push("");
+    lines.push("\u3010\u5019\u9009\u4EBA\u81EA\u8FF0\uFF08\u5DF2\u5FFD\u7565\uFF09\u3011");
+    for (const item of session.candidateTranscripts ?? []) lines.push(item.text);
+  }
   if (turns.length === 0) {
     lines.push("");
     lines.push("\u8FD9\u573A\u9762\u8BD5\u6CA1\u6709\u8BB0\u5F55\u5230\u95EE\u7B54\u5185\u5BB9\u3002");
@@ -30891,6 +31484,7 @@ function buildJson(session, options) {
       summaryFeedback: session.summaryFeedback,
       strengthsText: session.strengthsText,
       improvementsText: session.improvementsText,
+      candidateTranscripts: session.candidateTranscripts ?? [],
       turnCount: turns.length,
       turns: turns.map((turn, index) => ({
         index: index + 1,
@@ -30966,7 +31560,7 @@ ${research}`);
 // src/main/knowledge/importer.ts
 var import_fs2 = __toESM(require("fs"));
 var import_path2 = __toESM(require("path"));
-var import_zlib = __toESM(require("zlib"));
+var import_zlib2 = __toESM(require("zlib"));
 var MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 var MAX_INFLATE_BYTES = 50 * 1024 * 1024;
 function findEOCD(buffer) {
@@ -31007,7 +31601,7 @@ function extractZipEntry(buffer, entry) {
   const raw = buffer.subarray(dataStart, dataStart + entry.compressedSize);
   if (entry.compressionMethod === 0) return raw;
   if (entry.compressionMethod === 8) {
-    return import_zlib.default.inflateRawSync(raw, { maxOutputLength: MAX_INFLATE_BYTES });
+    return import_zlib2.default.inflateRawSync(raw, { maxOutputLength: MAX_INFLATE_BYTES });
   }
   throw new Error(`\u4E0D\u652F\u6301\u7684 ZIP \u538B\u7F29\u65B9\u5F0F: ${entry.compressionMethod}`);
 }
@@ -31253,6 +31847,18 @@ var Database = class {
     return true;
   }
   /* ------------------------------ 知识条目 ------------------------------ */
+  /** 追加一条候选人自述（最多保留 200 条，单条截断 500 字） */
+  appendCandidateTranscript(sessionId, text) {
+    const session = this.data.sessions.find((item) => item.id === sessionId);
+    if (!session) return;
+    const trimmed = String(text ?? "").trim().slice(0, 500);
+    if (!trimmed) return;
+    const list = session.candidateTranscripts ?? [];
+    list.push({ text: trimmed, speaker: "candidate", at: Date.now() });
+    session.candidateTranscripts = list.slice(-200);
+    session.updatedAt = Date.now();
+    this.markDirty();
+  }
   addEntry(kbId, input) {
     const kb = this.data.knowledgeBases.find((item) => item.id === kbId);
     if (!kb) return null;
@@ -31436,6 +32042,370 @@ var Database = class {
   }
 };
 
+// src/main/asr/index.ts
+var SAMPLE_RATE = 16e3;
+var CHUNK_SECONDS = 0.2;
+var CHUNK_BYTES = SAMPLE_RATE * CHUNK_SECONDS * 2;
+function rmsInt16(data) {
+  const sampleCount = Math.floor(data.length / 2);
+  if (sampleCount === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < sampleCount; i += 1) {
+    const sample = data.readInt16LE(i * 2);
+    sum += sample * sample;
+  }
+  return Math.sqrt(sum / sampleCount);
+}
+function pcmToWav(pcm) {
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(SAMPLE_RATE, 24);
+  header.writeUInt32LE(SAMPLE_RATE * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+function friendlyAsrError(message) {
+  if (message.includes("45000081") || message.includes("Timed out waiting for the next audio packet")) {
+    return "\u8BED\u97F3\u670D\u52A1\u5668\u5728\u65F6\u9650\u5185\u6CA1\u7B49\u5230\u97F3\u9891\uFF0C\u672C\u6B21\u8BC6\u522B\u5DF2\u81EA\u52A8\u7ED3\u675F\u3002\u91CD\u65B0\u70B9\u4E00\u4E0B\u300C\u9EA6\u514B\u98CE\u300D\u6216\u300C\u7CFB\u7EDF\u97F3\u9891\u300D\u5373\u53EF\u7EE7\u7EED\uFF1B\u82E5\u53CD\u590D\u51FA\u73B0\uFF0C\u8BF7\u786E\u8BA4\u7CFB\u7EDF\u91CC\u786E\u5B9E\u6709\u58F0\u97F3\uFF0C\u4EE5\u53CA\u7CFB\u7EDF\u8BBE\u7F6E\u91CC\u5141\u8BB8\u672C\u5E94\u7528\u4F7F\u7528\u9EA6\u514B\u98CE\u3002";
+  }
+  return message;
+}
+var AsrManager = class {
+  events;
+  provider = "volcano";
+  audioSource = "microphone";
+  volcano = null;
+  /** 累积的音频，攒满一个 chunk 再处理 */
+  pending = Buffer.alloc(0);
+  /** Whisper 模式下累积待识别的一整段 */
+  whisperSegment = [];
+  whisperSilenceMs = 0;
+  whisperHasVoice = false;
+  running = false;
+  /**
+   * 生命周期序号。每 start / stop 各 +1。
+   *
+   * 用来识别「await connect() 期间用户已经按了静音」这种竞态：
+   * 那时 `running` 还是 false，`stop()` 会直接早退，于是连接成功后
+   * 会留下一个连着却永远收不到音频的引擎（服务端超时后才报错）。
+   */
+  lifecycle = 0;
+  silenceDurationSeconds = 8;
+  silenceMs = 0;
+  noiseFloor = 0;
+  level = 0;
+  speaking = false;
+  /** 说话人门控 v0：麦克风明显高于系统回环时静默；关闭后完全退回内容门槛 */
+  speakerGating = true;
+  energy = null;
+  constructor(events) {
+    this.events = events;
+  }
+  get isRunning() {
+    return this.running;
+  }
+  setSpeakerGating(enabled) {
+    this.speakerGating = enabled;
+  }
+  /** 渲染端每 250ms 推一次双路电平；超过 3 秒的旧数据不参与判定 */
+  setEnergySnapshot(snapshot) {
+    this.energy = { ...snapshot, at: Date.now() };
+  }
+  /**
+   * 上一次广播过的状态（`state|message|partialText`）。
+   *
+   * 未说话时 `updateVolcanoStatus()` 每个音频块（200ms）都会走一遍「正在识别…」分支，
+   * 文案完全一样却每 200ms 广播一次 —— 提示板随之每秒重渲染约 5 次，
+   * 开一场长会就是白烧 CPU 和电池。这里做**连续去重**：与上一次完全相同就不发。
+   *
+   * 只去重「连续相同」，所以中间出现过别的状态后，同样的文案仍会照常发出，
+   * 不会把「重新回到监听态」这类真实状态变化吃掉。
+   */
+  lastStatusKey = null;
+  /** 广播识别状态，过滤掉与上一次完全相同的重复状态 */
+  emitStatus(event) {
+    const key = `${event.state}|${event.message}|${event.partialText ?? ""}`;
+    if (key === this.lastStatusKey) return;
+    this.lastStatusKey = key;
+    this.events.onStatus(event);
+  }
+  /**
+   * 所有定稿文本的**唯一出口**。
+   *
+   * 为什么放在主进程而不是渲染层：ASR 只有这一个出口，提示板和主窗口都走它。
+   * 在源头丢掉语气词，历史库、recentTurns、token 消耗全部干净；放在渲染层
+   * 只能救提示板，而且每个窗口都要各写一遍。
+   *
+   * 真实场次（2026-10-18）里 96 条转写有 24 条是「嗯 / 对 / OK」，每条都触发了
+   * 一整段回答。这里按内容门槛拦下，只把诊断信息回传，不再往下走。
+   */
+  emitUtterance(text) {
+    const verdict = classifyUtterance(text);
+    if (verdict.action === "drop") {
+      this.events.onDropped?.(text, verdict.reason);
+      return;
+    }
+    if (this.speakerGating && this.energy && Date.now() - this.energy.at < 3e3) {
+      const speaker = classifyByEnergy(this.energy.micDb, this.energy.systemDb);
+      if (speaker === "candidate") {
+        this.events.onCandidate?.(text);
+        this.events.onDropped?.(text, "\u5019\u9009\u4EBA\u8BF4\u8BDD");
+        return;
+      }
+    }
+    this.events.onUtterance(text);
+  }
+  /* ------------------------------ 生命周期 ------------------------------ */
+  async start(params) {
+    if (this.running) {
+      const alive = this.provider === "volcano" ? this.volcano?.isConnected === true : true;
+      if (alive) return true;
+      this.teardownRunningState();
+    }
+    const token = ++this.lifecycle;
+    this.provider = params.provider;
+    this.audioSource = params.audioSource;
+    this.silenceDurationSeconds = params.silenceDurationSeconds;
+    this.pending = Buffer.alloc(0);
+    this.whisperSegment = [];
+    this.whisperSilenceMs = 0;
+    this.whisperHasVoice = false;
+    this.silenceMs = 0;
+    this.noiseFloor = 0;
+    this.lastStatusKey = null;
+    if (params.provider === "volcano") {
+      const engine = new VolcanoASREngine(params.volcano, {
+        onStatus: (state, message, partialText) => {
+          this.emitStatus({
+            state,
+            // 火山的原始报错是一段英文 JSON，面试现场根本没法读；
+            // 这里翻成人话并给出下一步动作
+            message: state === "error" ? friendlyAsrError(message) : message,
+            partialText
+          });
+        },
+        onUtterance: (text) => this.emitUtterance(text),
+        /**
+         * 引擎掉线：复位「正在识别」，让下一次点击语音源能真正重连。
+         *
+         * 必须校验 `this.volcano === engine` —— 旧引擎的 close 事件有可能在
+         * 新会话已经建立之后才到达（比如重连很快），那时它没有资格关掉新会话。
+         */
+        onDisconnected: () => {
+          if (this.volcano !== engine) return;
+          this.teardownRunningState();
+        }
+      });
+      engine.audioSource = params.audioSource;
+      const ok2 = await engine.connect();
+      if (!ok2) {
+        engine.cleanup();
+        return false;
+      }
+      if (token !== this.lifecycle) {
+        engine.cleanup();
+        return false;
+      }
+      engine.markListening();
+      this.volcano = engine;
+    } else {
+      this.emitStatus({ state: "listening", message: "\u{1F399} \u6B63\u5728\u7528 Whisper \u8BC6\u522B\u2026" });
+    }
+    this.running = true;
+    return true;
+  }
+  stop() {
+    this.lifecycle += 1;
+    if (!this.running) {
+      this.volcano?.cleanup();
+      this.volcano = null;
+      return;
+    }
+    if (this.provider === "volcano") {
+      this.volcano?.stop();
+    } else {
+      void this.flushWhisperSegment();
+    }
+    this.teardownRunningState();
+    this.emitStatus({ state: "idle", message: "" });
+  }
+  /**
+   * 把「正在识别」相关的运行时状态归零。
+   *
+   * 不动生命周期序号、不广播状态 —— 断线回调与 stop() 各自负责自己那部分，
+   * 避免两处重复广播把去重机制搞乱。
+   */
+  teardownRunningState() {
+    this.volcano = null;
+    this.running = false;
+    this.speaking = false;
+    this.level = 0;
+    this.events.onLevel(0);
+    this.lastStatusKey = null;
+  }
+  forceTrigger() {
+    if (!this.running) return;
+    if (this.provider === "volcano") {
+      this.volcano?.forceTrigger();
+    } else {
+      void this.flushWhisperSegment();
+    }
+  }
+  /* ------------------------------ 音频输入 ------------------------------ */
+  /**
+   * 接收一块 16kHz / 单声道 / PCM16 音频。
+   * 内部按 200ms 切块，保持与原版 `chunkSeconds` 一致。
+   */
+  pushAudio(pcm) {
+    if (!this.running) return;
+    this.pending = Buffer.concat([this.pending, pcm]);
+    while (this.pending.length >= CHUNK_BYTES) {
+      const chunk = this.pending.subarray(0, CHUNK_BYTES);
+      this.pending = this.pending.subarray(CHUNK_BYTES);
+      this.handleChunk(Buffer.from(chunk));
+    }
+  }
+  handleChunk(chunk) {
+    const rms = rmsInt16(chunk);
+    const threshold = Math.max(55, this.noiseFloor * 1.6);
+    const voiceDetected = rms > threshold;
+    if (voiceDetected) {
+      const normalized = Math.min(1, Math.max(0.12, rms / Math.max(threshold * 8, 1)));
+      this.level = this.level * 0.35 + normalized * 0.65;
+    } else {
+      this.level = 0;
+    }
+    this.events.onLevel(this.level);
+    if (this.provider === "volcano") {
+      this.volcano?.sendAudio(chunk);
+      this.updateVolcanoStatus(voiceDetected, rms);
+    } else {
+      this.handleWhisperChunk(chunk, voiceDetected, rms);
+    }
+  }
+  updateVolcanoStatus(voiceDetected, rms) {
+    if (voiceDetected) {
+      if (!this.speaking) {
+        this.speaking = true;
+        this.emitStatus({
+          state: "listening",
+          message: this.audioSource === "system" ? "\u{1F534} \u6B63\u5728\u8BC6\u522B\u7CFB\u7EDF\u97F3\u9891\u2026" : "\u{1F534} \u6B63\u5728\u5F55\u97F3\u2026"
+        });
+      }
+      this.silenceMs = 0;
+      return;
+    }
+    this.learnNoiseFloor(rms);
+    if (this.speaking) {
+      this.silenceMs += CHUNK_SECONDS * 1e3;
+      if (this.silenceMs >= this.silenceDurationSeconds * 1e3) {
+        this.speaking = false;
+        this.silenceMs = 0;
+        this.emitStatus({ state: "listening", message: "\u{1F50D} \u8F6C\u5199\u4E2D\u2026" });
+      }
+      return;
+    }
+    this.emitStatus({
+      state: "listening",
+      message: this.audioSource === "system" ? "\u{1F50A} \u6B63\u5728\u8BC6\u522B\u7CFB\u7EDF\u97F3\u9891\u2026" : "\u{1F399} \u6B63\u5728\u7528\u8C46\u5305\u8BED\u97F3\u8BC6\u522B\u2026"
+    });
+  }
+  learnNoiseFloor(rms) {
+    if (!Number.isFinite(rms) || rms <= 0) return;
+    if (this.noiseFloor === 0) {
+      this.noiseFloor = Math.min(rms, 55);
+    } else {
+      this.noiseFloor = this.noiseFloor * 0.96 + Math.min(rms, this.noiseFloor * 1.5) * 0.04;
+    }
+  }
+  /* ------------------------------ Whisper 分段 ------------------------------ */
+  handleWhisperChunk(chunk, voiceDetected, rms) {
+    if (voiceDetected) {
+      if (!this.speaking) {
+        this.speaking = true;
+        this.whisperSegment = [];
+        this.emitStatus({ state: "listening", message: "\u{1F534} \u6B63\u5728\u5F55\u97F3\u2026" });
+      }
+      this.whisperSilenceMs = 0;
+      this.whisperHasVoice = true;
+      this.whisperSegment.push(chunk);
+      return;
+    }
+    this.learnNoiseFloor(rms);
+    if (!this.speaking) {
+      this.emitStatus({ state: "listening", message: "\u{1F399} \u6B63\u5728\u7528 Whisper \u8BC6\u522B\u2026" });
+      return;
+    }
+    this.whisperSegment.push(chunk);
+    this.whisperSilenceMs += CHUNK_SECONDS * 1e3;
+    if (this.whisperSilenceMs >= 1200 && this.whisperHasVoice) {
+      this.speaking = false;
+      this.whisperSilenceMs = 0;
+      void this.flushWhisperSegment();
+    } else if (this.whisperSilenceMs >= this.silenceDurationSeconds * 1e3) {
+      this.speaking = false;
+      this.whisperSilenceMs = 0;
+      this.whisperSegment = [];
+      this.whisperHasVoice = false;
+    }
+  }
+  whisperConfig = null;
+  setWhisperConfig(config) {
+    this.whisperConfig = config;
+  }
+  async flushWhisperSegment() {
+    const segments = this.whisperSegment;
+    this.whisperSegment = [];
+    this.whisperHasVoice = false;
+    if (segments.length === 0 || !this.whisperConfig) return;
+    const pcm = Buffer.concat(segments);
+    if (pcm.length < SAMPLE_RATE * 0.4 * 2) return;
+    this.emitStatus({ state: "listening", message: "\u{1F50D} \u8F6C\u5199\u4E2D\u2026" });
+    try {
+      const text = await transcribeWithWhisper(pcmToWav(pcm), this.whisperConfig);
+      if (!this.running) return;
+      if (text) this.emitUtterance(text);
+      this.emitStatus({ state: "listening", message: "\u{1F399} \u6B63\u5728\u7528 Whisper \u8BC6\u522B\u2026" });
+    } catch (error) {
+      if (!this.running) return;
+      this.emitStatus({
+        state: "error",
+        message: error instanceof Error ? `Whisper \u8BC6\u522B\u5931\u8D25\uFF1A${error.message}` : "Whisper \u8BC6\u522B\u5931\u8D25"
+      });
+    }
+  }
+};
+async function transcribeWithWhisper(wav, config) {
+  const base = config.apiURL.trim().replace(/\/+$/, "");
+  if (!base) throw new Error("Whisper API \u5730\u5740\u4E3A\u7A7A");
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "audio.wav");
+  form.append("model", config.model || "whisper-1");
+  if (config.language) form.append("language", config.language.split("-")[0]);
+  const prompt = buildWhisperPrompt(config.hotwords ?? []);
+  if (prompt) form.append("prompt", prompt);
+  const response = await fetch(`${base}/audio/transcriptions`, {
+    method: "POST",
+    headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {},
+    body: form
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(`HTTP ${response.status}${body ? `: ${body.slice(0, 200)}` : ""}`);
+  }
+  const json = await response.json();
+  return (json.text ?? "").trim();
+}
+
 // _qa/unit/tests.ts
 var pass = 0;
 var fail = 0;
@@ -31463,7 +32433,7 @@ function buildZip(files) {
   for (const f of files) {
     const nameBuf = Buffer.from(f.name, "utf-8");
     const crc = crc32(f.data);
-    const compressed = import_zlib2.default.deflateRawSync(f.data);
+    const compressed = import_zlib3.default.deflateRawSync(f.data);
     const lh = Buffer.alloc(30);
     lh.writeUInt32LE(67324752, 0);
     lh.writeUInt16LE(20, 4);
@@ -33765,6 +34735,48 @@ async function main() {
   ok("\u7F3A\u4E00\u8DEF\u6570\u636E \u2192 unknown", classifyByEnergy(Number.NEGATIVE_INFINITY, -30) === "unknown");
   ok("\u5DEE\u503C\u6070\u4E3A 10dB \u2192 candidate", classifyByEnergy(-30, -40) === "candidate");
   ok("\u7CFB\u7EDF\u6070\u597D\u9AD8 10dB \u2192 interviewer", classifyByEnergy(-40, -30) === "interviewer");
+  console.log("");
+  console.log("==================== P. \u5019\u9009\u4EBA\u95E8\u63A7\u4E0E\u7559\u6863 ====================");
+  const heard = [];
+  const candidates = [];
+  const manager = new AsrManager({
+    onStatus: () => void 0,
+    onUtterance: (text) => heard.push(text),
+    onLevel: () => void 0,
+    onDropped: () => void 0,
+    onCandidate: (text) => candidates.push(text)
+  });
+  manager.setSpeakerGating(true);
+  manager.setEnergySnapshot({ micDb: -20, systemDb: -50 });
+  manager.emitUtterance("\u4ECB\u7ECD\u4E00\u4E0B\u4F60\u7684\u9879\u76EE");
+  ok("\u5019\u9009\u4EBA\u8BF4\u8BDD\u4E0D\u89E6\u53D1\u6A21\u578B", heard.length === 0, JSON.stringify(heard));
+  ok("\u5019\u9009\u4EBA\u6587\u672C\u8FDB\u5165\u7559\u6863", candidates.length === 1 && candidates[0].includes("\u9879\u76EE"), JSON.stringify(candidates));
+  manager.setEnergySnapshot({ micDb: -50, systemDb: -20 });
+  manager.emitUtterance("\u8BA2\u5355\u7CFB\u7EDF\u6700\u96BE\u7684\u5730\u65B9\u662F\u4EC0\u4E48");
+  ok("\u7CFB\u7EDF\u97F3\u9891\u6B63\u5E38\u89E6\u53D1", heard.length === 1, JSON.stringify(heard));
+  manager.setSpeakerGating(false);
+  manager.setEnergySnapshot({ micDb: -20, systemDb: -50 });
+  manager.emitUtterance("\u7F13\u5B58\u96EA\u5D29\u600E\u4E48\u9632");
+  ok("\u5173\u95ED\u5F00\u5173\u56DE\u5230\u539F\u884C\u4E3A", heard.length === 2, JSON.stringify(heard));
+  console.log("");
+  console.log("==================== Q. \u590D\u76D8\u5BFC\u51FA\u542B\u5019\u9009\u4EBA\u81EA\u8FF0 ====================");
+  const bufDb = new Database(import_path4.default.join(tmp, "buf-db"));
+  const bufSession = bufDb.createSession({ title: "\u7F13\u51B2\u6D4B\u8BD5", role: "\u540E\u7AEF", kind: "formal" });
+  bufDb.appendCandidateTranscript(bufSession.id, "\u6211\u81EA\u5DF1\u5600\u5495\u4E86\u4E00\u53E5");
+  bufDb.flush();
+  const bufReloaded = new Database(import_path4.default.join(tmp, "buf-db"));
+  const stored = bufReloaded.listSessions().find((item) => item.id === bufSession.id);
+  ok("\u5019\u9009\u4EBA\u81EA\u8FF0\u843D\u5E93", stored?.candidateTranscripts?.[0]?.text === "\u6211\u81EA\u5DF1\u5600\u5495\u4E86\u4E00\u53E5");
+  ok("\u6807\u8BB0 speaker=candidate", stored?.candidateTranscripts?.[0]?.speaker === "candidate");
+  const bufExport = { ...stored, turns: [] };
+  ok("Markdown \u590D\u76D8\u542B\u5019\u9009\u4EBA\u81EA\u8FF0", buildExportContent(bufExport, "md", { exportedAt: 1 }).includes("\u5019\u9009\u4EBA\u81EA\u8FF0"));
+  ok("TXT \u590D\u76D8\u542B\u5019\u9009\u4EBA\u81EA\u8FF0", buildExportContent(bufExport, "txt", { exportedAt: 1 }).includes("\u3010\u5019\u9009\u4EBA\u81EA\u8FF0\uFF08\u5DF2\u5FFD\u7565\uFF09\u3011"));
+  const bufJson = JSON.parse(buildExportContent(bufExport, "json", { exportedAt: 1 }));
+  ok("JSON \u590D\u76D8\u542B\u5019\u9009\u4EBA\u81EA\u8FF0", bufJson.session.candidateTranscripts?.[0]?.text === "\u6211\u81EA\u5DF1\u5600\u5495\u4E86\u4E00\u53E5");
+  console.log("");
+  console.log("==================== R. \u9996\u53E5\u9AD8\u4EAE\u7684\u89E6\u53D1\u6761\u4EF6 ====================");
+  ok("\u6309\u7B2C\u4E00\u4E2A\u53E5\u672B\u6807\u70B9\u5207\u5206", splitFirstSentence("\u5148\u4FDD\u547D\u518D\u4F18\u5316\u3002\u540E\u9762\u662F\u8865\u5145").lead === "\u5148\u4FDD\u547D\u518D\u4F18\u5316\u3002");
+  ok("\u5E26 Markdown \u6807\u8BB0\u65F6\u4E0D\u63A5\u7BA1\u9996\u53E5", splitFirstSentence("**\u7ED3\u8BBA**\uFF1A\u5148\u4FDD\u547D\u3002\u540E\u9762\u662F\u8865\u5145").lead === "");
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {

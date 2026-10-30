@@ -86,6 +86,8 @@ export interface InterviewSession {
   summaryFeedback: string
   strengthsText: string
   improvementsText: string
+  /** 被说话人判定忽略的候选人自述（主路麦克风时才会产生） */
+  candidateTranscripts?: Array<{ text: string; speaker: 'candidate'; at: number }>
   startedAt: number
   endedAt?: number | null
   updatedAt: number

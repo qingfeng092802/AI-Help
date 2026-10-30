@@ -37,6 +37,7 @@ import {
 import { budgetWithKbMatch, buildMatchQuery, findKbMatch, warmKbCache } from '../shared/kbMatch'
 import { computeFollowupDepth, decayedCharBudget, detectChallengeSignal } from '../shared/followupBudget'
 import { PREP_KB_MARK, PREP_KB_NAME, parsePrepPlan } from '../shared/prepPlan'
+import { selectActiveSession } from '../shared/sessions'
 import {
   averageAnsweredScore,
   DEFAULT_MOCK_COUNT,
@@ -270,7 +271,17 @@ export function initServices(): void {
     onLevel: (level) => broadcastToAll('asr:level', level),
     // 被内容门槛拦下的转写只回传诊断信息，不参与提问。
     // 提示板据此显示「丢弃(语气词)：嗯」，用户能看见过滤确实生效了。
-    onDropped: (text, reason) => broadcastToAll('asr:dropped', { text, reason })
+    onDropped: (text, reason) => broadcastToAll('asr:dropped', { text, reason }),
+    /**
+     * 候选人自述：主路麦克风时 ASR 会识到候选人自己的话，这里静默留档（不触发模型）。
+     * 主路系统音频时候选人没有 ASR 文本，这条回调自然收不到东西。
+     */
+    onCandidate: (text) => {
+      const active = selectActiveSession(database.listSessions())
+      if (!active) return
+      database.appendCandidateTranscript(active.id, text)
+      broadcastToAll('data:changed')
+    }
   })
   asr.setSpeakerGating(settings.get('speakerGating'))
 
