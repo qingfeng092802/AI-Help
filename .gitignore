@@ -28,3 +28,6 @@ Desktop.ini
 # 测试临时产物
 _qa/_shot-*.png
 _qa/_cdp-probe.js
+
+# 临时取证目录
+.tmp-ui-audit/
