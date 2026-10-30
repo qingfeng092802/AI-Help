@@ -29498,6 +29498,47 @@ function mergeHotwordLines(existing, generated, limit) {
   return trimHotwordsToBudget(merged, limit);
 }
 
+// src/shared/highlightAnswer.ts
+var METRIC = /^\d+(?:\.\d+)?\s*(?:%|ms|毫秒|秒|分钟|小时|天|万|亿|倍|GB|MB|KB|QPS|TPS|次|条|个|人|k|K|w|W)/;
+var TERM = /^[A-Za-z][A-Za-z0-9+#._/-]{1,}$/;
+function splitFirstSentence(answer) {
+  const text = String(answer ?? "");
+  if (!text.trim()) return { lead: "", rest: text };
+  if (text.trimStart().startsWith("```")) return { lead: "", rest: text };
+  const match = /[。！？!?]|\n/.exec(text);
+  if (!match) return { lead: text.trim(), rest: "" };
+  const end = match.index + match[0].length;
+  const lead = text.slice(0, end).trim();
+  if (!lead || lead.includes("```")) return { lead: "", rest: text };
+  return { lead, rest: text.slice(end).trimStart() };
+}
+function segmentHighlight(text, maxPills = 10) {
+  const segments = [];
+  let pills = 0;
+  const push = (value, kind) => {
+    const last = segments[segments.length - 1];
+    if (last && last.kind === "plain" && kind === "plain") last.text += value;
+    else segments.push({ text: value, kind });
+  };
+  const tokenizer = /(\d+(?:\.\d+)?\s*(?:%|ms|毫秒|秒|分钟|小时|天|万|亿|倍|GB|MB|KB|QPS|TPS|次|条|个|人|k|K|w|W)?)|([A-Za-z][A-Za-z0-9+#._/-]+)|([\s\S])/g;
+  let match;
+  while (match = tokenizer.exec(text)) {
+    const [raw, numeric, latin] = match;
+    if (numeric && METRIC.test(numeric) && pills < maxPills) {
+      push(numeric, "metric");
+      pills += 1;
+      continue;
+    }
+    if (latin && TERM.test(latin) && pills < maxPills) {
+      push(latin, "term");
+      pills += 1;
+      continue;
+    }
+    push(raw, "plain");
+  }
+  return segments;
+}
+
 // src/shared/promptTypes.ts
 var PUNCT2 = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g;
 var GREETING_PARTS = /^(喂+|你好|您好|大家好|早上好|下午好|晚上好|在吗|能听到吗|能听到|听得到吗|听得到|能听见吗|能听见|可以听到|开始了吗|准备好了吗|我们开始|那开始|开始吧)+$/;
@@ -33676,6 +33717,20 @@ async function main() {
   const mergedHot = mergeHotwordLines(existingHot, ["redis", "Kafka"]);
   ok("\u70ED\u8BCD\u53BB\u91CD\u4E14\u4FDD\u7559\u6CE8\u91CA", mergedHot.includes("# \u6CE8\u91CA") && mergedHot.includes("Kafka"));
   ok("\u5927\u5C0F\u5199\u4E0D\u654F\u611F\u53BB\u91CD", mergedHot.toLowerCase().split("redis").length === 2, mergedHot);
+  console.log("");
+  console.log("==================== M. \u63D0\u793A\u677F\u9996\u53E5\u9AD8\u4EAE ====================");
+  const splitNormal = splitFirstSentence("\u628A\u4E0B\u5355\u94FE\u8DEF\u538B\u5230 400 \u6BEB\u79D2\u3002\u540E\u9762\u8FD9\u6BB5\u662F\u8865\u5145\u3002");
+  ok("\u9996\u53E5\u5355\u72EC\u5207\u51FA", splitNormal.lead === "\u628A\u4E0B\u5355\u94FE\u8DEF\u538B\u5230 400 \u6BEB\u79D2\u3002", splitNormal.lead);
+  ok("\u5176\u4F59\u5185\u5BB9\u4FDD\u7559", splitNormal.rest === "\u540E\u9762\u8FD9\u6BB5\u662F\u8865\u5145\u3002", splitNormal.rest);
+  const fenced = ["```python", "print(1)", "```"].join(String.fromCharCode(10));
+  ok("\u4EE3\u7801\u56F4\u680F\u4E0D\u5207\u5206", splitFirstSentence(fenced).lead === "");
+  const segments = segmentHighlight("\u628A 400 \u6BEB\u79D2\u538B\u5230 30%\uFF0CRedis \u547D\u4E2D\u7387 98%\u3002");
+  ok("\u6570\u5B57\u6307\u6807\u6210\u80F6\u56CA", segments.some((item) => item.kind === "metric" && item.text.includes("400 \u6BEB\u79D2")));
+  ok("\u767E\u5206\u6BD4\u6210\u80F6\u56CA", segments.some((item) => item.kind === "metric" && item.text.includes("30%")));
+  ok("\u82F1\u6587\u4E13\u6709\u540D\u8BCD\u6210\u80F6\u56CA", segments.some((item) => item.kind === "term" && item.text === "Redis"));
+  ok("\u666E\u901A\u6587\u5B57\u4E0D\u8BEF\u6807", segments.some((item) => item.kind === "plain" && item.text.includes("\u538B\u5230")));
+  const many = segmentHighlight(Array.from({ length: 15 }, (_, i) => i + 1 + "%").join(" "));
+  ok("\u9AD8\u4EAE\u6BB5\u6570\u6709\u4E0A\u9650", many.filter((item) => item.kind !== "plain").length <= 10);
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {

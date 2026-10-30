@@ -255,3 +255,36 @@ test('音频采集走 Mock：点麦克风会调到 getUserMedia，不会碰真�
     await app.close()
   }
 })
+
+test('提示板首句高亮：结论放大，数字与专有名词成胶囊', async () => {
+  stub.setAnswer('Redis 命中率提到 98%，下单链路压到 400 毫秒。后面是补充。')
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.main.locator('[data-testid="setup-role"]').fill('后端工程师')
+    await app.main.locator('[data-testid="setup-start"]').click()
+    await expect(app.main.locator('[data-testid="setup-end"]')).toBeVisible()
+
+    const sessionId = await app.overlay.evaluate(async () => {
+      const sessions = await window.api.session.list()
+      return sessions[0].id as string
+    })
+    await app.overlay.evaluate(
+      async ({ id }) => {
+        await window.api.ai.ask({
+          requestId: 'e2e-highlight-1',
+          sessionId: id,
+          question: '订单链路为什么快'
+        })
+      },
+      { id: sessionId }
+    )
+
+    const lead = app.overlay.locator('[data-testid="overlay-answer-lead"]').first()
+    await expect(lead).toBeVisible({ timeout: 15_000 })
+    await expect(lead).toContainText('400 毫秒')
+    expect(await app.overlay.locator('.metric-pill').count()).toBeGreaterThan(0)
+    expect(await app.overlay.locator('.term-pill').count()).toBeGreaterThan(0)
+  } finally {
+    await app.close()
+  }
+})

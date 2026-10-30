@@ -41,6 +41,7 @@ import {
   PREP_HOTWORD_MAX,
   PREP_QA_MAX
 } from '../../src/shared/prepPlan'
+import { segmentHighlight, splitFirstSentence } from '../../src/shared/highlightAnswer'
 import {
   buildQuestionPrompt,
   buildSystemPrompt,
@@ -2817,6 +2818,21 @@ async function main(): Promise<void> {
   const mergedHot = mergeHotwordLines(existingHot, ['redis', 'Kafka'])
   ok('热词去重且保留注释', mergedHot.includes('# 注释') && mergedHot.includes('Kafka'))
   ok('大小写不敏感去重', mergedHot.toLowerCase().split('redis').length === 2, mergedHot)
+
+  console.log('')
+  console.log('==================== M. 提示板首句高亮 ====================')
+  const splitNormal = splitFirstSentence('把下单链路压到 400 毫秒。后面这段是补充。')
+  ok('首句单独切出', splitNormal.lead === '把下单链路压到 400 毫秒。', splitNormal.lead)
+  ok('其余内容保留', splitNormal.rest === '后面这段是补充。', splitNormal.rest)
+  const fenced = ['```python', 'print(1)', '```'].join(String.fromCharCode(10))
+  ok('代码围栏不切分', splitFirstSentence(fenced).lead === '')
+  const segments = segmentHighlight('把 400 毫秒压到 30%，Redis 命中率 98%。')
+  ok('数字指标成胶囊', segments.some((item) => item.kind === 'metric' && item.text.includes('400 毫秒')))
+  ok('百分比成胶囊', segments.some((item) => item.kind === 'metric' && item.text.includes('30%')))
+  ok('英文专有名词成胶囊', segments.some((item) => item.kind === 'term' && item.text === 'Redis'))
+  ok('普通文字不误标', segments.some((item) => item.kind === 'plain' && item.text.includes('压到')))
+  const many = segmentHighlight(Array.from({ length: 15 }, (_, i) => (i + 1) + '%').join(' '))
+  ok('高亮段数有上限', many.filter((item) => item.kind !== 'plain').length <= 10)
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

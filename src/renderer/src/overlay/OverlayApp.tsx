@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { selectActiveSession } from '@shared/sessions'
 import type { AppSettings, ConversationTurn, InterviewSession } from '@shared/types'
-import Markdown from '../components/Markdown'
+import OverlayAnswer from '../components/OverlayAnswer'
 import { applyThemeToDom, watchSystemTheme } from '../lib/theme'
 import {
   buildCommandQuestion,
@@ -1058,11 +1058,11 @@ export default function OverlayApp(): JSX.Element {
                   {turn.question}
                 </div>
                 <div style={{ fontSize: `${fontSize}px` }}>
-                  <Markdown
+                  <OverlayAnswer
+                    text={turn.answer}
+                    fontSize={fontSize}
                     onLinkBlocked={(url) => showToast(`已拦截非 http(s) 链接：${url}`)}
-                  >
-                    {turn.answer}
-                  </Markdown>
+                  />
                 </div>
               </div>
             ))}
@@ -1083,11 +1083,13 @@ export default function OverlayApp(): JSX.Element {
                     className={streaming ? 'caret' : undefined}
                     style={{ fontSize: `${fontSize}px` }}
                   >
-                    <Markdown
-                      onLinkBlocked={(url) => showToast(`已拦截非 http(s) 链接：${url}`)}
-                    >
-                      {answer}
-                    </Markdown>
+                    <OverlayAnswer
+                      text={answer}
+                      fontSize={fontSize}
+                      onLinkBlocked={(url) =>
+                        showToast(`已拦截非 http(s) 链接：${url}`)
+                      }
+                    />
                   </div>
                 ) : (
                   streaming && <div className="text-[12px] text-app-muted/70">正在生成回答…</div>

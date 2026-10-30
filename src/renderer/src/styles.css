@@ -365,3 +365,24 @@ body.resizing {
 .level-bar {
   transition: height 80ms linear;
 }
+
+/* 提示板「三秒扫视」：首句结论放大，数字与专有名词用胶囊底色 */
+.overlay-lead {
+  margin: 0 0 0.4em;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.metric-pill {
+  border-radius: 8px;
+  background: rgb(var(--app-accent) / 0.18);
+  color: rgb(var(--app-accent));
+  padding: 0 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.term-pill {
+  border-radius: 8px;
+  background: rgb(var(--app-border) / 0.14);
+  padding: 0 5px;
+}
