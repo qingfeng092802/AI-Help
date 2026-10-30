@@ -295,3 +295,21 @@ test('提示板首句高亮：结论放大，数字与专有名词成胶囊', as
     await app.close()
   }
 })
+
+test('说话人判定开关：默认关闭，切换后写回设置', async () => {
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.main.locator('[data-testid="nav-overlay"]').click()
+    const toggle = app.main.getByRole('button', { name: '切换说话人判定' })
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+
+    await toggle.click()
+    await expect.poll(() => readSettings(app.userDataDir).speakerGating).toBe(true)
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+
+    await toggle.click()
+    await expect.poll(() => readSettings(app.userDataDir).speakerGating).toBe(false)
+  } finally {
+    await app.close()
+  }
+})

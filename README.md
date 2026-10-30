@@ -19,6 +19,22 @@
 
 ---
 
+
+## 手动验证脚本
+
+发版前的人工验证脚本（都在 `_qa/manual/`，输出写到 `_qa/data/`）：
+
+```bash
+./node_modules/electron/dist/electron.exe _qa/manual/kv-cache-ab.js      # 方向 5：前缀缓存 A/B（约 6 次请求）
+./node_modules/electron/dist/electron.exe _qa/manual/real-api-smoke.js  # 一键备战 + 首句量化/胶囊
+./node_modules/electron/dist/electron.exe _qa/manual/review-ui-smoke.js # 复盘面板 + 一键入库（隔离数据）
+node _qa/manual/kb-recall.js                                            # 方向 4：20 条隐晦问题漏召率
+node _qa/manual/build-asr-samples.js && node _qa/manual/phoneme-correct.js  # 方向 1：纠错离线评估
+```
+
+前三个需要本机真实 DeepSeek Key（会产生少量 API 费用）；后两个不需要网络。
+
+
 ## 它是什么
 
 一个常驻桌面的面试辅助工具。面试进行时，它把对方说的话实时转成文字，判断这句话是不是一个问题，  
