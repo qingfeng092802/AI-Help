@@ -38,6 +38,7 @@ import { budgetWithKbMatch, buildMatchQuery, findKbMatch, warmKbCache } from '..
 import { computeFollowupDepth, decayedCharBudget, detectChallengeSignal } from '../shared/followupBudget'
 import { PREP_KB_MARK, PREP_KB_NAME, parsePrepPlan } from '../shared/prepPlan'
 import { selectActiveSession } from '../shared/sessions'
+import { detectShadowCorrection } from '../shared/phonemeCorrector'
 import {
   averageAnsweredScore,
   DEFAULT_MOCK_COUNT,
@@ -144,7 +145,8 @@ const TURN_WRITABLE_KEYS = new Set([
   'screenshotData',
   'supersededAnswers',
   'kbMatched',
-  'kbImported'
+  'kbImported',
+  'shadowCorrection'
 ])
 
 function pickWritable(
@@ -1000,6 +1002,18 @@ function registerAiHandlers(): void {
           question,
           continuation ? anchorQuestion : previousQuestion
         )
+        /**
+         * 影子纠错：只记录疑似错词，question 原文一个字都不改——
+         * 影子模式的价值是攒真机错例，任何自动替换都要等影子数据复核后再开。
+         */
+        const shadowChange = detectShadowCorrection(question)
+        const shadowCorrection = shadowChange
+          ? { original: shadowChange.from, corrected: shadowChange.to }
+          : null
+        if (shadowChange) {
+          writeDiagLog(`[shadow_correction] ${shadowChange.from} -> ${shadowChange.to}`)
+        }
+
         const kbMatch = findKbMatch(matchQuery, database.listKnowledgeBases(), activeKBIds)
         if (kbMatch) {
           writeDiagLog(
@@ -1298,7 +1312,12 @@ function registerAiHandlers(): void {
             })
             turnId = savedTurn?.id
             // 复盘报告要知道这道题有没有命中资料库
-            if (turnId) database.updateTurn(sessionId, turnId, { kbMatched: Boolean(kbMatch) })
+            if (turnId) {
+              database.updateTurn(sessionId, turnId, {
+                kbMatched: Boolean(kbMatch),
+                shadowCorrection
+              })
+            }
           }
           broadcastToAll('ai:done', { requestId, text: answer, turnId })
           return { ok: true, text: answer, turnId }

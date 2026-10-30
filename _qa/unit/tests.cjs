@@ -29567,6 +29567,73 @@ function trailingPeak(samples, now, windowMs = 2e3) {
   return peak;
 }
 
+// src/shared/phonemeCorrector.ts
+var TERM_RULES = [
+  { term: "TideShift", errors: ["take shift", "tide shift"], anchors: [] },
+  { term: "SOS2", errors: ["soas", "sos 2"], anchors: [] },
+  {
+    term: "RAG",
+    errors: ["react", "rat"],
+    anchors: ["\u68C0\u7D22", "\u5411\u91CF", "\u77E5\u8BC6\u5E93", "\u53EC\u56DE", "\u5207\u7247", "\u5927\u6A21\u578B", "\u5E7B\u89C9"]
+  },
+  { term: "LangChain", errors: ["lane chain", "lang chain"], anchors: [] },
+  { term: "LangGraph", errors: ["lane graph", "lang graph"], anchors: [] },
+  { term: "HPC", errors: ["h p c"], anchors: [] },
+  { term: "Python", errors: ["\u62CD\u68EE", "\u6D3E\u68EE"], anchors: [] },
+  { term: "TypeScript", errors: ["type script"], anchors: [] },
+  { term: "Simulink", errors: ["simu link"], anchors: [] },
+  { term: "SLURM", errors: ["slum"], anchors: [] },
+  { term: "Redis", errors: ["\u745E\u8FEA\u65AF"], anchors: [] }
+];
+function escapeReg(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function makePattern(error) {
+  if (!/[A-Za-z]/.test(error)) return null;
+  return new RegExp(`(?<![A-Za-z])${escapeReg(error).replace(/\s+/g, "\\s*")}(?![A-Za-z])`, "i");
+}
+function findCorrections(text) {
+  let remaining = String(text ?? "");
+  const changes = [];
+  for (const rule of TERM_RULES) {
+    if (remaining.toLowerCase().includes(rule.term.toLowerCase())) continue;
+    if (rule.anchors.length && !rule.anchors.some((word) => remaining.includes(word))) continue;
+    for (const error of rule.errors) {
+      const pattern = makePattern(error);
+      const hit = pattern ? pattern.exec(remaining) : remaining.includes(error) ? { index: remaining.indexOf(error), 0: error } : null;
+      if (!hit) continue;
+      const start = hit.index;
+      const length = pattern ? hit[0].length : error.length;
+      changes.push({ from: hit[0], to: rule.term });
+      remaining = remaining.slice(0, start) + rule.term + remaining.slice(start + length);
+      break;
+    }
+  }
+  return changes;
+}
+function detectShadowCorrection(text) {
+  return findCorrections(text)[0] ?? null;
+}
+function correctText(text) {
+  let output = String(text ?? "");
+  const changes = [];
+  for (const rule of TERM_RULES) {
+    if (output.toLowerCase().includes(rule.term.toLowerCase())) continue;
+    if (rule.anchors.length && !rule.anchors.some((word) => output.includes(word))) continue;
+    for (const error of rule.errors) {
+      const pattern = makePattern(error);
+      const hit = pattern ? pattern.exec(output) : output.includes(error) ? { index: output.indexOf(error), 0: error } : null;
+      if (!hit) continue;
+      const start = hit.index;
+      const length = pattern ? hit[0].length : error.length;
+      output = output.slice(0, start) + rule.term + output.slice(start + length);
+      changes.push({ from: hit[0], to: rule.term });
+      break;
+    }
+  }
+  return { text: output, changes };
+}
+
 // src/shared/promptTypes.ts
 var PUNCT2 = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g;
 var GREETING_PARTS = /^(喂+|你好|您好|大家好|早上好|下午好|晚上好|在吗|能听到吗|能听到|听得到吗|听得到|能听见吗|能听见|可以听到|开始了吗|准备好了吗|我们开始|那开始|开始吧)+$/;
@@ -31399,6 +31466,12 @@ function buildMarkdown(session, options) {
     lines.push("");
     lines.push(turn.answer.trim() || "\uFF08\u65E0\u56DE\u7B54\uFF09");
     lines.push("");
+    if (turn.shadowCorrection) {
+      lines.push(
+        `**ASR \u7591\u4F3C\u9519\u8BCD** ${turn.shadowCorrection.original} \u2192 ${turn.shadowCorrection.corrected}\uFF08\u4EC5\u8BB0\u5F55\uFF0C\u672A\u6539\u52A8\u539F\u6587\uFF09`
+      );
+      lines.push("");
+    }
     if (turn.supersededAnswers?.length) {
       lines.push("**\u4E0A\u4E00\u7248\u56DE\u7B54\uFF08\u5DF2\u88AB\u70ED\u952E\u91CD\u7B54\u8986\u76D6\uFF09**");
       lines.push("");
@@ -31492,6 +31565,12 @@ function buildText(session, options) {
     lines.push("");
     lines.push("\u3010\u56DE\u7B54\u3011");
     lines.push(turn.answer.trim() || "\uFF08\u65E0\u56DE\u7B54\uFF09");
+    if (turn.shadowCorrection) {
+      lines.push("");
+      lines.push(
+        `[ASR \u7591\u4F3C\u9519\u8BCD] ${turn.shadowCorrection.original} \u2192 ${turn.shadowCorrection.corrected}\uFF08\u4EC5\u8BB0\u5F55\uFF0C\u672A\u6539\u52A8\u539F\u6587\uFF09`
+      );
+    }
     if (turn.supersededAnswers?.length) {
       lines.push("");
       lines.push("\u3010\u4E0A\u4E00\u7248\u56DE\u7B54\uFF08\u5DF2\u88AB\u8986\u76D6\uFF09\u3011");
@@ -31547,6 +31626,7 @@ function buildJson(session, options) {
         speakerLabel: turn.speakerLabel,
         kbMatched: turn.kbMatched ?? null,
         kbImported: turn.kbImported ?? null,
+        shadowCorrection: turn.shadowCorrection ?? null,
         createdAt: turn.createdAt,
         // 只给导出目录内的相对路径，绝不把 base64 写进 JSON
         screenshot: shotRef(options.plan, turn.id)
@@ -34866,6 +34946,27 @@ async function main() {
   ok("TXT \u542B\u590D\u76D8\u6E05\u5355", reviewTxt.includes("\u3010\u590D\u76D8\u6E05\u5355\u3011"));
   const reviewJson = JSON.parse(buildExportContent(reviewSession, "json", { exportedAt: 1 }));
   ok("JSON \u542B\u547D\u4E2D\u6807\u8BB0", reviewJson.session.turns[0].kbMatched === true && reviewJson.session.turns[1].kbMatched === false);
+  console.log("");
+  console.log("==================== T. ASR \u5F71\u5B50\u7EA0\u9519 ====================");
+  const shadowText = "\u600E\u4E48\u89E3\u51B3 react \u51FA\u73B0\u5E7B\u89C9";
+  const shadow2 = detectShadowCorrection(shadowText);
+  ok("\u5F71\u5B50\u7EA0\u9519\u7ED9\u51FA\u7591\u4F3C\u9519\u8BCD", shadow2?.from === "react" && shadow2?.to === "RAG", JSON.stringify(shadow2));
+  ok("\u5F71\u5B50\u7EA0\u9519\u4E0D\u6539\u539F\u6587", shadowText === "\u600E\u4E48\u89E3\u51B3 react \u51FA\u73B0\u5E7B\u89C9");
+  ok("\u65E0\u951A\u70B9\u4E0D\u8BEF\u5224 React", detectShadowCorrection("\u4ECB\u7ECD\u4E00\u4E0B\u4F60\u7684 react \u9879\u76EE") === null);
+  ok("\u79BB\u7EBF\u7EA0\u9519\u53EF\u5E94\u7528", correctText(shadowText).text.includes("RAG"));
+  const shadowSession = {
+    ...supersededSession,
+    id: "s-shadow",
+    turns: [
+      { ...supersededSession.turns[0], id: "sh1", question: shadowText, answer: "\u5148\u8BF4\u7ED3\u8BBA\u3002", shadowCorrection: { original: "react", corrected: "RAG" } }
+    ]
+  };
+  const shadowMd = buildExportContent(shadowSession, "md", { exportedAt: 1 });
+  ok("Markdown \u5BFC\u51FA\u542B\u5F71\u5B50\u7EA0\u9519", shadowMd.includes("ASR \u7591\u4F3C\u9519\u8BCD") && shadowMd.includes("react"));
+  const shadowTxt = buildExportContent(shadowSession, "txt", { exportedAt: 1 });
+  ok("TXT \u5BFC\u51FA\u542B\u5F71\u5B50\u7EA0\u9519", shadowTxt.includes("[ASR \u7591\u4F3C\u9519\u8BCD]"));
+  const shadowJson = JSON.parse(buildExportContent(shadowSession, "json", { exportedAt: 1 }));
+  ok("JSON \u5BFC\u51FA\u542B\u5F71\u5B50\u7EA0\u9519", shadowJson.session.turns[0].shadowCorrection?.corrected === "RAG");
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {

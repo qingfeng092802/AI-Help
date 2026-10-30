@@ -71,6 +71,8 @@ export interface ConversationTurn {
   kbMatched?: boolean
   /** 复盘时是否已一键入库 */
   kbImported?: boolean
+  /** 影子模式：ASR 疑似错词（只记录，原文未改） */
+  shadowCorrection?: { original: string; corrected: string } | null
   /**
    * 被热键重答覆盖掉的旧答案（最多保留 1 条）。
    * 覆盖不新增 turn，旧版留在这里供复盘与导出对照。

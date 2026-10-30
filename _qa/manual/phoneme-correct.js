@@ -10,52 +10,17 @@ const path = require('path')
 const SAMPLES = path.resolve(__dirname, '../data/asr_samples.json')
 const OUT = path.resolve(__dirname, '../data/asr_samples_result.json')
 
-const RULES = [
-  { term: 'TideShift', errors: ['take shift', 'tide shift'], anchors: [] },
-  { term: 'SOS2', errors: ['soas', 'sos 2'], anchors: [] },
-  { term: 'RAG', errors: ['react', 'rat'], anchors: ['检索', '向量', '知识库', '召回', '切片', '大模型', '幻觉'] },
-  { term: 'LangChain', errors: ['lane chain', 'lang chain'], anchors: [] },
-  { term: 'LangGraph', errors: ['lane graph', 'lang graph'], anchors: [] },
-  { term: 'HPC', errors: ['h p c'], anchors: [] },
-  { term: 'Python', errors: ['拍森', '派森'], anchors: [] },
-  { term: 'TypeScript', errors: ['type script'], anchors: [] },
-  { term: 'Simulink', errors: ['simu link'], anchors: [] },
-  { term: 'SLURM', errors: ['slum'], anchors: [] },
-  { term: 'Redis', errors: ['瑞迪斯'], anchors: [] }
-]
-
-const escapeReg = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-function isLatin(value) {
-  return /[A-Za-z]/.test(value)
-}
-
-function makePattern(error) {
-  if (isLatin(error)) {
-    return new RegExp(`(?<![A-Za-z])${escapeReg(error).replace(/\s+/g, '\\s*')}(?![A-Za-z])`, 'i')
-  }
-  return null
-}
-
-function correct(text) {
-  let output = String(text ?? '')
-  const changes = []
-  for (const rule of RULES) {
-    if (output.toLowerCase().includes(rule.term.toLowerCase())) continue
-    if (rule.anchors.length && !rule.anchors.some((word) => output.includes(word))) continue
-    for (const error of rule.errors) {
-      const pattern = makePattern(error)
-      const hit = pattern ? pattern.exec(output) : output.includes(error) ? { index: output.indexOf(error), 0: error } : null
-      if (!hit) continue
-      const start = hit.index
-      const length = pattern ? hit[0].length : error.length
-      output = output.slice(0, start) + rule.term + output.slice(start + length)
-      changes.push({ from: hit[0], to: rule.term })
-      break
-    }
-  }
-  return { text: output, changes }
-}
+const esbuild = require(path.resolve(__dirname, '../../node_modules/esbuild'))
+const bundle = path.join(__dirname, '.phoneme.bundle.cjs')
+esbuild.buildSync({
+  entryPoints: [path.resolve(__dirname, '../../src/shared/phonemeCorrector.ts')],
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  outfile: bundle,
+  logLevel: 'error'
+})
+const { correctText: correct } = require(bundle)
 
 const samples = JSON.parse(fs.readFileSync(SAMPLES, 'utf-8')).samples
 const rows = samples.map((sample) => {
@@ -94,4 +59,5 @@ console.log('SUMMARY ' + JSON.stringify(summary, null, 2))
 for (const row of rows.filter((item) => item.changed || item.expectedError)) {
   console.log(JSON.stringify(row))
 }
+fs.rmSync(bundle, { force: true })
 fs.writeFileSync(OUT, JSON.stringify({ generatedAt: new Date().toISOString(), summary, rows }, null, 2) + '\n', 'utf-8')

@@ -43,6 +43,7 @@ import {
 } from '../../src/shared/prepPlan'
 import { segmentHighlight, splitFirstSentence } from '../../src/shared/highlightAnswer'
 import { classifyByEnergy, DEFAULT_SPEAKER_GATING, trailingPeak } from '../../src/shared/speakerGate'
+import { correctText, detectShadowCorrection } from '../../src/shared/phonemeCorrector'
 import {
   buildQuestionPrompt,
   buildSystemPrompt,
@@ -2947,6 +2948,28 @@ async function main(): Promise<void> {
   ok('TXT 含复盘清单', reviewTxt.includes('【复盘清单】'))
   const reviewJson = JSON.parse(buildExportContent(reviewSession, 'json', { exportedAt: 1 }))
   ok('JSON 含命中标记', reviewJson.session.turns[0].kbMatched === true && reviewJson.session.turns[1].kbMatched === false)
+
+  console.log('')
+  console.log('==================== T. ASR 影子纠错 ====================')
+  const shadowText = '怎么解决 react 出现幻觉'
+  const shadow = detectShadowCorrection(shadowText)
+  ok('影子纠错给出疑似错词', shadow?.from === 'react' && shadow?.to === 'RAG', JSON.stringify(shadow))
+  ok('影子纠错不改原文', shadowText === '怎么解决 react 出现幻觉')
+  ok('无锚点不误判 React', detectShadowCorrection('介绍一下你的 react 项目') === null)
+  ok('离线纠错可应用', correctText(shadowText).text.includes('RAG'))
+  const shadowSession = {
+    ...supersededSession,
+    id: 's-shadow',
+    turns: [
+      { ...supersededSession.turns[0], id: 'sh1', question: shadowText, answer: '先说结论。', shadowCorrection: { original: 'react', corrected: 'RAG' } }
+    ]
+  } as InterviewSession
+  const shadowMd = buildExportContent(shadowSession, 'md', { exportedAt: 1 })
+  ok('Markdown 导出含影子纠错', shadowMd.includes('ASR 疑似错词') && shadowMd.includes('react'))
+  const shadowTxt = buildExportContent(shadowSession, 'txt', { exportedAt: 1 })
+  ok('TXT 导出含影子纠错', shadowTxt.includes('[ASR 疑似错词]'))
+  const shadowJson = JSON.parse(buildExportContent(shadowSession, 'json', { exportedAt: 1 }))
+  ok('JSON 导出含影子纠错', shadowJson.session.turns[0].shadowCorrection?.corrected === 'RAG')
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

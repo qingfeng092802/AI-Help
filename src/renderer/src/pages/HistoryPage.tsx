@@ -387,6 +387,15 @@ export default function HistoryPage(): JSX.Element {
                         <span className="pill-success">候选人</span>
                       )}
                       {turn.score > 0 && <ScoreBadge score={turn.score} />}
+                      {turn.shadowCorrection && (
+                        <span
+                          className="pill-warning"
+                          data-testid="shadow-correction"
+                          title={`ASR 疑似将 ${turn.shadowCorrection.original} 错认为 ${turn.shadowCorrection.corrected}`}
+                        >
+                          💡 ASR 疑似错词
+                        </span>
+                      )}
                       <span className="ml-auto text-[11px] text-app-muted">
                         {new Date(turn.createdAt).toLocaleTimeString('zh-CN')}
                       </span>

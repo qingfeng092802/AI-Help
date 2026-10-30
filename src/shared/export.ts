@@ -273,6 +273,13 @@ function buildMarkdown(session: InterviewSession, options: BuildExportOptions): 
     lines.push(turn.answer.trim() || '（无回答）')
     lines.push('')
 
+    if (turn.shadowCorrection) {
+      lines.push(
+        `**ASR 疑似错词** ${turn.shadowCorrection.original} → ${turn.shadowCorrection.corrected}（仅记录，未改动原文）`
+      )
+      lines.push('')
+    }
+
     if (turn.supersededAnswers?.length) {
       lines.push('**上一版回答（已被热键重答覆盖）**')
       lines.push('')
@@ -381,6 +388,12 @@ function buildText(session: InterviewSession, options: BuildExportOptions): stri
     lines.push('')
     lines.push('【回答】')
     lines.push(turn.answer.trim() || '（无回答）')
+    if (turn.shadowCorrection) {
+      lines.push('')
+      lines.push(
+        `[ASR 疑似错词] ${turn.shadowCorrection.original} → ${turn.shadowCorrection.corrected}（仅记录，未改动原文）`
+      )
+    }
 
     if (turn.supersededAnswers?.length) {
       lines.push('')
@@ -440,6 +453,7 @@ function buildJson(session: InterviewSession, options: BuildExportOptions): stri
         speakerLabel: turn.speakerLabel,
         kbMatched: turn.kbMatched ?? null,
         kbImported: turn.kbImported ?? null,
+        shadowCorrection: turn.shadowCorrection ?? null,
         createdAt: turn.createdAt,
         // 只给导出目录内的相对路径，绝不把 base64 写进 JSON
         screenshot: shotRef(options.plan, turn.id)
