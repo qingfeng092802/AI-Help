@@ -92,12 +92,12 @@ import {
   rememberOverlaySize,
   resizeOverlayTo,
   setOverlayAlwaysOnTop,
-  isOverlayContentProtected,
+  isContentProtectionEnabled,
   isTrayReady,
   isOverlayCollapsed,
   isOverlayPinned,
   setOverlayCollapsed,
-  setOverlayContentProtection,
+  applyContentProtection,
   setOverlayOpaque,
   setOverlayRebuildHandler,
   showOverlay,
@@ -225,7 +225,7 @@ export function initServices(): void {
   // 而且点一次只关掉最新那条（更旧的还在），看起来就像「开始面试按钮消失了」。
   setOverlayOpaque(settings.get('overlayOpaque'))
   // 屏幕共享时隐藏提示板：这个开关只在被点击时生效过，重启/重建窗口后就丢了（见 windows.ts 注释）
-  setOverlayContentProtection(settings.get('hiddenFromScreenCapture'))
+  applyContentProtection(settings.get('hiddenFromScreenCapture'))
   // 置顶状态同样必须在这里还原：窗口模块里的默认值是 true，
   // 不注入的话「取消置顶」在重启后又变回置顶（用户会觉得设置没保存）
   setOverlayAlwaysOnTop(settings.get('overlayPinned'))
@@ -2164,7 +2164,7 @@ function registerWindowHandlers(): void {
   })
 
   ipcMain.handle('overlay:setContentProtection', (_event, enabled: boolean) => {
-    setOverlayContentProtection(enabled)
+    applyContentProtection(enabled)
     settings.patch({ hiddenFromScreenCapture: enabled })
     return enabled
   })
@@ -2245,7 +2245,7 @@ function registerAppHandlers(): void {
   })
 
   /** 设置页修改快捷键后，让主进程重新注册全局热键 */
-  ipcMain.handle('overlay:isContentProtected', () => isOverlayContentProtected())
+  ipcMain.handle('overlay:isContentProtected', () => isContentProtectionEnabled())
 
   /** 收起 / 展开提示板（界面按钮与 Ctrl+Enter 热键共用同一条路径） */
   ipcMain.handle('overlay:setCollapsed', (_event, collapsed: boolean) => {

@@ -29,6 +29,7 @@ import {
   isBlockedFetchHost
 } from '../../src/shared/url'
 import { buildCommandQuestion } from '../../src/shared/askCommands'
+import { shouldProtectContent } from '../../src/shared/stealth'
 import {
   buildQuestionPrompt,
   buildSystemPrompt,
@@ -2665,6 +2666,12 @@ async function main(): Promise<void> {
     '两档指令不同',
     regenerateQuestion !== buildCommandQuestion('expand', '项目里最难的地方是什么')
   )
+
+  console.log('\n==================== H. 屏幕共享隐身策略 ====================')
+  ok('默认开启保护', shouldProtectContent(true, undefined))
+  ok('设置关闭时不保护', !shouldProtectContent(false, undefined))
+  ok('IA_SCREENSHOT_MODE=1 豁免', !shouldProtectContent(true, '1'))
+  ok('豁免只认 1', shouldProtectContent(true, '0'))
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

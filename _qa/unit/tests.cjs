@@ -29169,6 +29169,11 @@ function buildCommandQuestion(action, question) {
 ${suffix}`;
 }
 
+// src/shared/stealth.ts
+function shouldProtectContent(setting, screenshotMode) {
+  return setting && screenshotMode !== "1";
+}
+
 // src/shared/promptTypes.ts
 var PUNCT = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g;
 var GREETING_PARTS = /^(喂+|你好|您好|大家好|早上好|下午好|晚上好|在吗|能听到吗|能听到|听得到吗|听得到|能听见吗|能听见|可以听到|开始了吗|准备好了吗|我们开始|那开始|开始吧)+$/;
@@ -33390,6 +33395,11 @@ async function main() {
     "\u4E24\u6863\u6307\u4EE4\u4E0D\u540C",
     regenerateQuestion !== buildCommandQuestion("expand", "\u9879\u76EE\u91CC\u6700\u96BE\u7684\u5730\u65B9\u662F\u4EC0\u4E48")
   );
+  console.log("\n==================== H. \u5C4F\u5E55\u5171\u4EAB\u9690\u8EAB\u7B56\u7565 ====================");
+  ok("\u9ED8\u8BA4\u5F00\u542F\u4FDD\u62A4", shouldProtectContent(true, void 0));
+  ok("\u8BBE\u7F6E\u5173\u95ED\u65F6\u4E0D\u4FDD\u62A4", !shouldProtectContent(false, void 0));
+  ok("IA_SCREENSHOT_MODE=1 \u8C41\u514D", !shouldProtectContent(true, "1"));
+  ok("\u8C41\u514D\u53EA\u8BA4 1", shouldProtectContent(true, "0"));
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {

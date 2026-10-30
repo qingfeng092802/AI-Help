@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, nativeImage, screen, shell, Tray } from 'electron'
 import { join } from 'path'
 import { isAllowedExternalUrl } from '../shared/url'
+import { SCREENSHOT_MODE_ENV, shouldProtectContent } from '../shared/stealth'
 
 /**
  * 窗口管理。
@@ -133,6 +134,9 @@ export function createMainWindow(): BrowserWindow {
 
   // 外链交给系统浏览器（白名单），窗口层统一收口：拒绝新窗口 + 拦截外部导航
   hardenWindow(mainWindow, { openExternal: true })
+
+  // 主窗口同样要进隐身范围：共享屏幕时整个应用都不该出现在画面里
+  mainWindow.setContentProtection(contentProtection)
 
   /**
    * 关窗 = 隐藏到托盘（不再退出）。
@@ -379,7 +383,7 @@ export function createOverlayWindow(): BrowserWindow {
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
 
   // 内容保护只作用于「当前窗口」，必须在创建时就应用，否则重启/重建后丢失
-  overlayWindow.setContentProtection(overlayContentProtection)
+  overlayWindow.setContentProtection(contentProtection)
 
   // 窗口层收口：提示板渲染的是模型回答，中键点链接不能弹出远程窗口
   hardenWindow(overlayWindow, { openExternal: false })
@@ -560,26 +564,25 @@ export function resizeOverlayTo(width: number, height: number): void {
  * Electron 的 `setContentProtection` 在 Windows 上对应 WDA_EXCLUDEFROMCAPTURE，
  * 效果与原版 macOS 的 `sharingType = .none` 一致。
  */
-let overlayContentProtection = false
+let contentProtection = false
 
 /**
- * 屏幕共享时隐藏。
- * Electron 的 `setContentProtection` 在 Windows 上对应 WDA_EXCLUDEFROMCAPTURE，
- * 效果与原版 macOS 的 `sharingType = .none` 一致。
+ * 屏幕共享时隐藏（主窗口 + 提示板）。
  *
- * 注意：这个 API **只作用于调用时的那个窗口**。所以除了「开关被点」之外，
- * 还必须在**窗口创建时**应用一次 —— 否则设置虽然持久化了、开关看起来也是开的，
- * 但只要重启应用或重建提示板窗口，保护就悄悄失效了，屏幕共享里照样能看到提示板。
+ * Electron 的 `setContentProtection` 在 Windows 上对应 WDA_EXCLUDEFROMCAPTURE，
+ * 且**只作用于调用时的那个窗口**——除了「开关被点」，还必须在**窗口创建时**应用一次，
+ * 否则重启或重建窗口后保护会悄悄失效。
+ * `IA_SCREENSHOT_MODE=1` 时强制关闭，给自动化取证/本地录屏留豁免。
  */
-export function setOverlayContentProtection(enabled: boolean): void {
-  overlayContentProtection = enabled
-  const window = getOverlayWindow()
-  window?.setContentProtection(enabled)
+export function applyContentProtection(enabled: boolean): void {
+  contentProtection = shouldProtectContent(enabled, process.env[SCREENSHOT_MODE_ENV])
+  getMainWindow()?.setContentProtection(contentProtection)
+  getOverlayWindow()?.setContentProtection(contentProtection)
 }
 
-/** 当前是否启用了屏幕共享隐藏（Electron 33 没有 isContentProtected()，这里用状态镜像） */
-export function isOverlayContentProtected(): boolean {
-  return overlayContentProtection
+/** 当前是否启用了屏幕共享隐藏（Electron 没有 isContentProtected()，这里用状态镜像） */
+export function isContentProtectionEnabled(): boolean {
+  return contentProtection
 }
 
 /** 切换提示板是否始终置顶 */
