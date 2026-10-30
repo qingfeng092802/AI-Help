@@ -356,3 +356,54 @@ fatal: not a git repository (or any of the parent directories): .git
 ---
 
 > 本报告由软件工坊 AI 协作生成，关键决策请由工程负责人复核。
+
+---
+
+## 10. 修复后状态（2026-10-30 收尾，主理人自测）
+
+> 本节在全检之后追加，记录 13 项 P0 与发布工程问题的**修复结果与复测数字**。上文（§1–§9）保持原样，不改写当时的结论。
+
+### 结论变更
+
+**🔴 No-Go → 🟡 条件 Go → 结论：可以发。** 阻断项 2 条全部关闭：
+
+| 原阻断项 | 状态 | 证据 |
+| --- | --- | --- |
+| ①安装包落后源码 58 个文件 | ✅ 关闭 | `npm run dist` 重新出包，`out/` 与 `src/` 同步；产物 2 个（安装版 92.1MB / 免安装版 91.9MB） |
+| ②`dist/` 缺 portable 产物 | ✅ 关闭 | `InterviewAssistant-1.0.20-portable.exe` 已产出（91.9MB） |
+
+### 复测数字
+
+| 项 | 全检时 | 修复后 |
+| --- | --- | --- |
+| 单元测试 | 605 / 605 | **630 / 630**（+25 条 SSRF 用例） |
+| e2e（四项口径） | 149 / 149 | **149 / 149**（main 25 / filler-guard 34 / mock 63 / export 27） |
+| `npm run typecheck` | 0 error | 0 error |
+| `npm run build` | 通过 | 通过 |
+| 打包冒烟 | ❌ 无法执行 | ✅ 通过（主页面加载 `index.html` + `diag.log` 写出） |
+| exe 图标 | 无（Electron 默认） | `RT_GROUP_ICON 1 组 / RT_ICON 7 张`，版本 1.0.20 |
+| 生产 CSP | `script-src 'self' 'unsafe-inline'` | `script-src 'self';` / `connect-src 'self';` |
+| `window.open` 探针 | `returned-window-proxy`，新增 1 个 webContents | `returned-null`，新增 0 个 |
+| SSRF PoC | 200（含 302 跳内网） | 拒绝 |
+
+### 两条诊断更正（留档，不删）
+
+1. **Playwright 3 个失败**：原判「工具链注入 `ELECTRON_RUN_AS_NODE`」→ 实为**残留进程占单实例锁**，清掉后 3/3 通过（6.3s）。
+2. **打包冒烟「进程存活但无可见窗口」**：原疑「新包有问题」→ 实为**冒烟脚本自身缺陷**。两层原因：①Git Bash 下 `SystemRoot`/`ComSpec`/`PATH` 不在 `os.environ`，过滤后子进程没有系统根目录；②把「首次启动写 `settings.json`」当必要条件，而 `SettingsStore.load()` 缺失时只回默认值不落盘 —— 该条件恒为假。CDP 决定性证据：同一份产物 `visibilityState=visible`、DOM 7000+ 字符、视口 1180×800。冒烟已改为按「主页面加载 + `diag.log` 写出」判定。
+
+### 仍未验证 / 建议发布前人工确认
+
+- **「双击后窗口出现在桌面上」仍需人工看一眼**。本次所有自动化都在工具沙箱内拉起进程，OS 级窗口枚举在该环境下不可靠（见上），CDP 能证明界面渲染完成，但「用户桌面上看得见」这件事只能由人确认。建议发布前手动双击一次 `dist/win-unpacked/InterviewAssistant.exe`。
+- **数据向后兼容（1.0.20 → 1.0.19 降级）** 仍未验证，回滚仍有丢数据风险。
+- **`sandbox: true` 可行性** 仍未实测。
+- **真实模型链路**（`IA_ALLOW_REAL_API=1` 的用例）仍未跑。
+- **无代码签名 / 无自动更新**：分发风险，`docs/使用说明.txt` 已披露。
+
+### 本次新增/修改的工程文件
+
+- `scripts/pack-win.js`：改调 `electron-builder/cli.js`（原来 `npx.cmd` 在本机不存在，脚本从没真正跑起来）；带图标优先、失败降级；渲染使用说明；核对产物是否齐全。
+- `scripts/check-icon.js`：补真正的 PE 资源目录遍历（原注释声称检查图标，实际只查版本号）。
+- `scripts/make-icon.py`：生成 `build/icon.ico`（7 个尺寸 16–256）。
+- `docs/使用说明.txt`：新建主副本，`{{VERSION}}` / `{{BUILD_DATE}}` 由打包脚本渲染；修正热键（原文写的 `Ctrl+←/↓/→` 在代码里不存在，真实是 `Alt+Shift+M/S/X`）。
+- `_qa/smoke-packaged.py`：补齐系统环境变量、改用 CDP 判定、加残留实例预检。
+- `.gitignore` + `git init` + tag `v1.0.20`（215 个文件，无 `node_modules`、无密钥与真实数据）。
