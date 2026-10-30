@@ -547,6 +547,8 @@ function registerAskCommandShortcuts(): void {
   for (const [accelerator, action] of ASK_COMMAND_SHORTCUTS) {
     try {
       const ok = globalShortcut.register(accelerator, () => {
+        // 物理按键没法自动断言，留一行日志：真按下去时 diag.log 里能看到
+        writeDiagLog(`[hotkey] ${action} accelerator=${accelerator}`)
         const window = getOverlayWindow()
         if (!window) return
         if (!window.isVisible()) showOverlay()
