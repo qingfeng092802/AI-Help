@@ -1,5 +1,6 @@
 import { buildWhisperPrompt } from '../../shared/hotwords'
 import { classifyUtterance } from '../../shared/utterances'
+import { classifyByEnergy, type EnergySpeaker } from '../../shared/speakerGate'
 import type {
   ASRProvider,
   AsrStatusEvent,
@@ -108,6 +109,9 @@ export class AsrManager {
   private noiseFloor = 0
   private level = 0
   private speaking = false
+  /** 说话人门控 v0：麦克风明显高于系统回环时静默；关闭后完全退回内容门槛 */
+  private speakerGating = true
+  private energy: { micDb: number; systemDb: number; at: number } | null = null
 
   constructor(events: AsrManagerEvents) {
     this.events = events
@@ -115,6 +119,15 @@ export class AsrManager {
 
   get isRunning(): boolean {
     return this.running
+  }
+
+  setSpeakerGating(enabled: boolean): void {
+    this.speakerGating = enabled
+  }
+
+  /** 渲染端每 250ms 推一次双路电平；超过 3 秒的旧数据不参与判定 */
+  setEnergySnapshot(snapshot: { micDb: number; systemDb: number }): void {
+    this.energy = { ...snapshot, at: Date.now() }
   }
 
   /**
@@ -153,6 +166,19 @@ export class AsrManager {
       this.events.onDropped?.(text, verdict.reason)
       return
     }
+
+    /**
+     * 说话人门控（v0）：只做「是不是候选人自己在说」的二元判断。
+     * 外放/蓝牙下两路都高，差值小 → unknown → 照常走内容门槛。
+     */
+    if (this.speakerGating && this.energy && Date.now() - this.energy.at < 3000) {
+      const speaker: EnergySpeaker = classifyByEnergy(this.energy.micDb, this.energy.systemDb)
+      if (speaker === 'candidate') {
+        this.events.onDropped?.(text, '候选人说话')
+        return
+      }
+    }
+
     this.events.onUtterance(text)
   }
 

@@ -22,6 +22,8 @@ export function defaultSettings(): AppSettings {
     // 默认避开常见软件的占用；留空字符串表示不注册
     asrShortcuts: { microphone: 'Alt+Shift+M', system: 'Alt+Shift+S', mute: 'Alt+Shift+X' },
     hiddenFromScreenCapture: false,
+    // 说话人判定 v0：麦克风明显高于系统回环时，认为候选人在自己说话，不触发模型
+    speakerGating: true,
     overlayOpaque: false,
     // 置顶是默认行为（原版也是），但用户可以关掉，关掉之后必须记住
     overlayPinned: true,

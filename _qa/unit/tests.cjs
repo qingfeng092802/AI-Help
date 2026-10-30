@@ -29539,6 +29539,20 @@ function segmentHighlight(text, maxPills = 10) {
   return segments;
 }
 
+// src/shared/speakerGate.ts
+var SPEAKER_MARGIN_DB = 10;
+var MIN_ACTIVE_DB = -60;
+function classifyByEnergy(micDb, systemDb) {
+  if (!Number.isFinite(micDb) || !Number.isFinite(systemDb)) return "unknown";
+  const micActive = micDb >= MIN_ACTIVE_DB;
+  const systemActive = systemDb >= MIN_ACTIVE_DB;
+  if (!micActive && !systemActive) return "unknown";
+  const diff = micDb - systemDb;
+  if (micActive && diff >= SPEAKER_MARGIN_DB) return "candidate";
+  if (systemActive && -diff >= SPEAKER_MARGIN_DB) return "interviewer";
+  return "unknown";
+}
+
 // src/shared/promptTypes.ts
 var PUNCT2 = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g;
 var GREETING_PARTS = /^(喂+|你好|您好|大家好|早上好|下午好|晚上好|在吗|能听到吗|能听到|听得到吗|听得到|能听见吗|能听见|可以听到|开始了吗|准备好了吗|我们开始|那开始|开始吧)+$/;
@@ -33742,6 +33756,15 @@ async function main() {
   ok("\u8BF4\u4E0D\u901A\uFF1A\u89E6\u53D1", detectChallengeSignal("\u8FD9\u5957\u65B9\u6848\u8BF4\u4E0D\u901A"));
   ok("\u4E3A\u4EC0\u4E48\u9009\u8FD9\u4E2A\u65B9\u6848\uFF1A\u4E0D\u89E6\u53D1", !detectChallengeSignal("\u4E3A\u4EC0\u4E48\u9009\u8FD9\u4E2A\u65B9\u6848"));
   ok("\u518D\u60F3\u60F3\uFF1A\u89E6\u53D1", detectChallengeSignal("\u518D\u60F3\u60F3\uFF0C\u8FD8\u6709\u522B\u7684\u65B9\u5F0F\u5417"));
+  console.log("");
+  console.log("==================== O. \u53CC\u8DEF\u80FD\u91CF\u8BF4\u8BDD\u4EBA\u5224\u5B9A ====================");
+  ok("\u9EA6\u514B\u98CE\u660E\u663E\u9AD8\u4E8E\u7CFB\u7EDF \u2192 candidate", classifyByEnergy(-20, -50) === "candidate");
+  ok("\u7CFB\u7EDF\u660E\u663E\u9AD8\u4E8E\u9EA6\u514B\u98CE \u2192 interviewer", classifyByEnergy(-50, -20) === "interviewer");
+  ok("\u4E24\u8DEF\u63A5\u8FD1 \u2192 unknown\uFF08\u5916\u653E/\u84DD\u7259\uFF09", classifyByEnergy(-20, -15) === "unknown");
+  ok("\u4E24\u8DEF\u90FD\u5B89\u9759 \u2192 unknown", classifyByEnergy(-80, -85) === "unknown");
+  ok("\u7F3A\u4E00\u8DEF\u6570\u636E \u2192 unknown", classifyByEnergy(Number.NEGATIVE_INFINITY, -30) === "unknown");
+  ok("\u5DEE\u503C\u6070\u4E3A 10dB \u2192 candidate", classifyByEnergy(-30, -40) === "candidate");
+  ok("\u7CFB\u7EDF\u6070\u597D\u9AD8 10dB \u2192 interviewer", classifyByEnergy(-40, -30) === "interviewer");
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {

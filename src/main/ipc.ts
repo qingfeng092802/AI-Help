@@ -272,6 +272,7 @@ export function initServices(): void {
     // 提示板据此显示「丢弃(语气词)：嗯」，用户能看见过滤确实生效了。
     onDropped: (text, reason) => broadcastToAll('asr:dropped', { text, reason })
   })
+  asr.setSpeakerGating(settings.get('speakerGating'))
 
   /**
    * 提示板窗口被重建前（切兼容模式 / 收起成圆环）必须先停掉识别。
@@ -2213,6 +2214,17 @@ function registerAsrHandlers(): void {
     const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer)
     asr.pushAudio(buffer)
   })
+
+  /**
+   * 双路电平（v0）：渲染端每 250ms 推一次，只用于「谁在说」的二元判断。
+   * 不做双 ASR——这里只收电平，不收音频。
+   */
+  ipcMain.on('asr:pushEnergy', (_event, payload: { micDb?: number; systemDb?: number }) => {
+    const micDb = Number(payload?.micDb)
+    const systemDb = Number(payload?.systemDb)
+    if (!Number.isFinite(micDb) || !Number.isFinite(systemDb)) return
+    asr.setEnergySnapshot({ micDb, systemDb })
+  })
 }
 
 /* ------------------------------ 截图 ------------------------------ */
@@ -2366,6 +2378,13 @@ function registerAppHandlers(): void {
 
   /** 设置页修改快捷键后，让主进程重新注册全局热键 */
   ipcMain.handle('overlay:isContentProtected', () => isContentProtectionEnabled())
+
+  ipcMain.handle('overlay:setSpeakerGating', (_event, enabled: boolean) => {
+    const next = Boolean(enabled)
+    asr.setSpeakerGating(next)
+    settings.patch({ speakerGating: next })
+    return next
+  })
 
   /** 收起 / 展开提示板（界面按钮与 Ctrl+Enter 热键共用同一条路径） */
   ipcMain.handle('overlay:setCollapsed', (_event, collapsed: boolean) => {

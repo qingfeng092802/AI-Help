@@ -42,6 +42,7 @@ import {
   PREP_QA_MAX
 } from '../../src/shared/prepPlan'
 import { segmentHighlight, splitFirstSentence } from '../../src/shared/highlightAnswer'
+import { classifyByEnergy } from '../../src/shared/speakerGate'
 import {
   buildQuestionPrompt,
   buildSystemPrompt,
@@ -2845,6 +2846,16 @@ async function main(): Promise<void> {
   ok('说不通：触发', detectChallengeSignal('这套方案说不通'))
   ok('为什么选这个方案：不触发', !detectChallengeSignal('为什么选这个方案'))
   ok('再想想：触发', detectChallengeSignal('再想想，还有别的方式吗'))
+
+  console.log('')
+  console.log('==================== O. 双路能量说话人判定 ====================')
+  ok('麦克风明显高于系统 → candidate', classifyByEnergy(-20, -50) === 'candidate')
+  ok('系统明显高于麦克风 → interviewer', classifyByEnergy(-50, -20) === 'interviewer')
+  ok('两路接近 → unknown（外放/蓝牙）', classifyByEnergy(-20, -15) === 'unknown')
+  ok('两路都安静 → unknown', classifyByEnergy(-80, -85) === 'unknown')
+  ok('缺一路数据 → unknown', classifyByEnergy(Number.NEGATIVE_INFINITY, -30) === 'unknown')
+  ok('差值恰为 10dB → candidate', classifyByEnergy(-30, -40) === 'candidate')
+  ok('系统恰好高 10dB → interviewer', classifyByEnergy(-40, -30) === 'interviewer')
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

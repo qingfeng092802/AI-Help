@@ -190,6 +190,8 @@ export interface AppSettings {
   asrShortcuts: { microphone: string; system: string; mute: string }
   /** 悬浮板 */
   hiddenFromScreenCapture: boolean
+  /** 戴耳机场景下按双路能量忽略候选人自己的声音（v0，默认开） */
+  speakerGating: boolean
   /**
    * 提示板兼容模式：关闭透明窗口，改用普通不透明窗口。
    *

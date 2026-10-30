@@ -32,6 +32,17 @@ function floatToPCM16(input: Float32Array): Int16Array {
   return output
 }
 
+/** 从分析器读一帧并换算成 dBFS；全是 0 时返回 -Infinity（未知） */
+function dbFromAnalyser(analyser: AnalyserNode): number {
+  const data = new Float32Array(analyser.fftSize)
+  analyser.getFloatTimeDomainData(data)
+  let sum = 0
+  for (let i = 0; i < data.length; i += 1) sum += data[i] * data[i]
+  const rms = Math.sqrt(sum / data.length)
+  if (!rms) return Number.NEGATIVE_INFINITY
+  return Math.max(-100, 20 * Math.log10(rms))
+}
+
 export interface AudioCaptureState {
   source: CaptureSource
   running: boolean
@@ -60,23 +71,44 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
   const processorRef = useRef<ScriptProcessorNode | null>(null)
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null)
   const sinkRef = useRef<GainNode | null>(null)
+  /**
+   * 说话人判定 v0：另一路音频只用来测电平，不进 ASR。
+   * 主路是麦克风时补系统回环，主路是系统回环时补麦克风。
+   */
+  const otherStreamRef = useRef<MediaStream | null>(null)
+  const otherSourceRef = useRef<MediaStreamAudioSourceNode | null>(null)
+  const primaryAnalyserRef = useRef<AnalyserNode | null>(null)
+  const otherAnalyserRef = useRef<AnalyserNode | null>(null)
+  const energyTimerRef = useRef<number | null>(null)
   const errorRef = useRef(onError)
   errorRef.current = onError
 
   const teardown = useCallback((): void => {
+    if (energyTimerRef.current !== null) {
+      window.clearInterval(energyTimerRef.current)
+      energyTimerRef.current = null
+    }
     try {
       processorRef.current?.disconnect()
       sourceRef.current?.disconnect()
       sinkRef.current?.disconnect()
+      otherSourceRef.current?.disconnect()
+      primaryAnalyserRef.current?.disconnect()
+      otherAnalyserRef.current?.disconnect()
     } catch {
       /* ignore */
     }
     processorRef.current = null
     sourceRef.current = null
     sinkRef.current = null
+    otherSourceRef.current = null
+    primaryAnalyserRef.current = null
+    otherAnalyserRef.current = null
 
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
+    otherStreamRef.current?.getTracks().forEach((track) => track.stop())
+    otherStreamRef.current = null
 
     void contextRef.current?.close().catch(() => undefined)
     contextRef.current = null
@@ -139,6 +171,56 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
 
       const mediaSource = context.createMediaStreamSource(stream)
       sourceRef.current = mediaSource
+
+      const primaryAnalyser = context.createAnalyser()
+      primaryAnalyser.fftSize = 1024
+      mediaSource.connect(primaryAnalyser)
+      primaryAnalyserRef.current = primaryAnalyser
+
+      /**
+       * 说话人判定 v0：同时拿另一路只测电平。
+       * 拿不到就留空 → 判定为 unknown → 完全退回原来的内容门槛，不影响主链路。
+       */
+      try {
+        if (nextSource === 'system') {
+          otherStreamRef.current = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+          })
+        } else {
+          const displayStream = await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: true
+          })
+          displayStream.getVideoTracks().forEach((track) => {
+            track.stop()
+            displayStream.removeTrack(track)
+          })
+          otherStreamRef.current =
+            displayStream.getAudioTracks().length > 0 ? displayStream : null
+        }
+        if (otherStreamRef.current) {
+          const otherSource = context.createMediaStreamSource(otherStreamRef.current)
+          const otherAnalyser = context.createAnalyser()
+          otherAnalyser.fftSize = 1024
+          otherSource.connect(otherAnalyser)
+          otherSourceRef.current = otherSource
+          otherAnalyserRef.current = otherAnalyser
+        }
+      } catch {
+        otherStreamRef.current = null
+      }
+
+      energyTimerRef.current = window.setInterval(() => {
+        const primaryDb = primaryAnalyserRef.current
+          ? dbFromAnalyser(primaryAnalyserRef.current)
+          : Number.NEGATIVE_INFINITY
+        const otherDb = otherAnalyserRef.current
+          ? dbFromAnalyser(otherAnalyserRef.current)
+          : Number.NEGATIVE_INFINITY
+        const micDb = nextSource === 'microphone' ? primaryDb : otherDb
+        const systemDb = nextSource === 'system' ? primaryDb : otherDb
+        window.api.asr.pushEnergy({ micDb, systemDb })
+      }, 250)
 
       const processor = context.createScriptProcessor(4096, 1, 1)
       processorRef.current = processor

@@ -136,7 +136,10 @@ const api = {
     stop: () => invoke('asr:stop'),
     testConnection: (provider: string) => invoke('asr:testConnection', provider),
     /** 推送 16k / 单声道 / PCM16 音频（ArrayBuffer，走 send 不阻塞） */
-    pushAudio: (buffer: ArrayBuffer) => ipcRenderer.send('asr:pushAudio', buffer)
+    pushAudio: (buffer: ArrayBuffer) => ipcRenderer.send('asr:pushAudio', buffer),
+    /** 双路电平（v0），只用于说话人判定 */
+    pushEnergy: (payload: { micDb: number; systemDb: number }) =>
+      ipcRenderer.send('asr:pushEnergy', payload)
   },
 
   /* ------------------------------ 截图 ------------------------------ */
@@ -158,6 +161,7 @@ const api = {
     // 和 `move`（坐标无边界校验，零调用方）—— 均已删除。
     resizeTo: (width: number, height: number) => invoke('overlay:resizeTo', width, height),
     setContentProtection: (enabled: boolean) => invoke('overlay:setContentProtection', enabled),
+    setSpeakerGating: (enabled: boolean) => invoke('overlay:setSpeakerGating', enabled),
     applyRenderMode: () => invoke('overlay:applyRenderMode'),
     /** 收起成小圆环 / 展开（Ctrl+Enter 走同一条路径） */
     setCollapsed: (collapsed: boolean) => invoke('overlay:setCollapsed', collapsed),

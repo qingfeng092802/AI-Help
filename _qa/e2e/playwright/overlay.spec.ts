@@ -224,9 +224,12 @@ test('音频采集走 Mock：点麦克风会调到 getUserMedia，不会碰真�
 
     await app.overlay.locator('[data-testid="overlay-source-microphone"]').click()
 
-    // Mock 被调用 = 采集链路真的走到了 navigator.mediaDevices
+    // 双路电平：主路麦克风 + 另一路系统回环（只测能量，不进 ASR）
     await expect
       .poll(async () => (await app.mediaCalls()).getUserMedia, { timeout: 10_000 })
+      .toBe(1)
+    await expect
+      .poll(async () => (await app.mediaCalls()).getDisplayMedia, { timeout: 10_000 })
       .toBe(1)
 
     // 采集起来了才会把麦克风按钮标成当前源
@@ -235,11 +238,15 @@ test('音频采集走 Mock：点麦克风会调到 getUserMedia，不会碰真�
       'true'
     )
 
-    // 系统音频那条分支走 getDisplayMedia，且必须有音频轨
+    // 系统音频那条分支走 getDisplayMedia，且必须有音频轨；
+    // 另一路补麦克风（第二次 getUserMedia）
     await app.overlay.locator('[data-testid="overlay-source-system"]').click()
     await expect
       .poll(async () => (await app.mediaCalls()).getDisplayMedia, { timeout: 10_000 })
-      .toBe(1)
+      .toBe(2)
+    await expect
+      .poll(async () => (await app.mediaCalls()).getUserMedia, { timeout: 10_000 })
+      .toBe(2)
     await expect(app.overlay.locator('[data-testid="overlay-source-system"]')).toHaveAttribute(
       'data-active',
       'true'

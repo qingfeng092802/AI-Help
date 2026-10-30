@@ -30,6 +30,13 @@ export default function OverlayPage(): JSX.Element {
     showToast(next ? '提示板已从屏幕捕获中排除' : '提示板恢复可见', 'success')
   }
 
+  const toggleSpeakerGating = async (): Promise<void> => {
+    const next = !settings.speakerGating
+    await window.api.overlay.setSpeakerGating(next)
+    await reloadSettings()
+    showToast(next ? '已开启说话人判定' : '已关闭说话人判定', 'success')
+  }
+
   const toggleOpaque = async (): Promise<void> => {
     const next = !settings.overlayOpaque
     const updated = await window.api.settings.patch({ overlayOpaque: next })
@@ -78,6 +85,30 @@ export default function OverlayPage(): JSX.Element {
             />
             <span className="text-xs text-app-muted">
               {settings.hiddenFromScreenCapture ? '已开启（共享时看不到）' : '已关闭（共享时可见）'}
+            </span>
+          </div>
+        </Field>
+      </Section>
+
+
+      <Section
+        title="说话人判定"
+        description="戴耳机时，用双路能量忽略你自己说话的声音（v0）"
+      >
+        <Field
+          label="忽略候选人自己说话"
+          hint="麦克风明显高于系统回环时，认为这句是你在说，不触发模型；外放或蓝牙下两路都高，会自动退回原来的内容门槛。"
+        >
+          <div className="flex items-center gap-3">
+            <Toggle
+              on={settings.speakerGating}
+              onChange={() => void toggleSpeakerGating()}
+              label="切换说话人判定"
+            />
+            <span className="text-xs text-app-muted">
+              {settings.speakerGating
+                ? '已开启（自己的话不触发）'
+                : '已关闭（所有转写都按问题处理）'}
             </span>
           </div>
         </Field>
