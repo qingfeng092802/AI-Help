@@ -36,6 +36,12 @@ import {
   detectChallengeSignal
 } from '../../src/shared/followupBudget'
 import {
+  mergeHotwordLines,
+  parsePrepPlan,
+  PREP_HOTWORD_MAX,
+  PREP_QA_MAX
+} from '../../src/shared/prepPlan'
+import {
   buildQuestionPrompt,
   buildSystemPrompt,
   isAlgorithmQuestion,
@@ -2795,6 +2801,22 @@ async function main(): Promise<void> {
   ok('衰减不低于 40 字', decayedCharBudget(50, 2, false) === 40)
   ok('质疑信号命中', detectChallengeSignal('你这个不对吧'))
   ok('普通问题不误判质疑', !detectChallengeSignal('项目难点是什么'))
+
+  console.log('')
+  console.log('==================== L. 一键备战解析 ====================')
+  const prepPlan = parsePrepPlan('{"hotwords":["Redis","LangChain"],"qa":[{"question":"缓存雪崩怎么防","answer":"过期打散、互斥回源、逻辑过期。"}]}')
+  ok('解析热词与押题', prepPlan.hotwords.length === 2 && prepPlan.qa.length === 1)
+  ok('解析带围栏的 JSON', parsePrepPlan('```json{"hotwords":["Kafka"],"qa":[]}```').hotwords[0] === 'Kafka')
+  let prepErr = ''
+  try { parsePrepPlan('这不是 JSON') } catch (e) { prepErr = (e as Error).message }
+  ok('非 JSON 给出可读错误', prepErr.includes('JSON'), prepErr)
+  const bigPlan = parsePrepPlan(JSON.stringify({ hotwords: Array.from({ length: 40 }, (_, i) => 'w' + i), qa: Array.from({ length: 20 }, (_, i) => ({ question: 'q' + i, answer: 'a' + i })) }))
+  ok('热词按上限截断', bigPlan.hotwords.length === PREP_HOTWORD_MAX)
+  ok('押题按上限截断', bigPlan.qa.length === PREP_QA_MAX)
+  const existingHot = ['# 注释', 'Redis'].join(String.fromCharCode(10))
+  const mergedHot = mergeHotwordLines(existingHot, ['redis', 'Kafka'])
+  ok('热词去重且保留注释', mergedHot.includes('# 注释') && mergedHot.includes('Kafka'))
+  ok('大小写不敏感去重', mergedHot.toLowerCase().split('redis').length === 2, mergedHot)
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

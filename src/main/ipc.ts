@@ -36,6 +36,7 @@ import {
 } from '../shared/promptTypes'
 import { budgetWithKbMatch, buildMatchQuery, findKbMatch, warmKbCache } from '../shared/kbMatch'
 import { computeFollowupDepth, decayedCharBudget, detectChallengeSignal } from '../shared/followupBudget'
+import { PREP_KB_MARK, PREP_KB_NAME, parsePrepPlan } from '../shared/prepPlan'
 import {
   averageAnsweredScore,
   DEFAULT_MOCK_COUNT,
@@ -1440,6 +1441,86 @@ function registerAiHandlers(): void {
       }
       return { title, summary }
     }
+  )
+
+  /**
+   * 一键备战：按 JD + 勾选的知识库生成热词与押题。
+   * 押题写进固定名字的知识库，并标注「AI 推测，非资料原文」；
+   * 同名的已有条目跳过，不覆盖用户资料。
+   */
+  ipcMain.handle(
+    'ai:prepPlan',
+    mutatingAsync(
+      DATA_CHANGED,
+      async (
+        _event,
+        payload: { role?: string; jd?: string; company?: string; kbIds?: string[] }
+      ) => {
+        const role = String(payload?.role ?? '').trim()
+        const jd = String(payload?.jd ?? '').trim()
+        const company = String(payload?.company ?? '').trim()
+        if (!role && !jd) throw new Error('请先填写目标岗位或 JD')
+
+        const kbIds = Array.isArray(payload?.kbIds)
+          ? payload.kbIds.filter((id) => typeof id === 'string')
+          : []
+        const digest = database
+          .listKnowledgeBases()
+          .filter((kb) => kbIds.includes(kb.id))
+          .map(
+            (kb) =>
+              `【${kb.name}】` +
+              kb.entries
+                .slice(0, 30)
+                .map((entry) => entry.title || entry.content.slice(0, 30))
+                .join('、')
+          )
+          .join('\n')
+          .slice(0, 4000)
+
+        const systemPrompt = [
+          '你是面试准备助手。根据岗位、JD 与已有资料，输出**严格的 JSON**，不要解释、不要 Markdown 围栏。',
+          '结构：{"hotwords":["中英术语"],"qa":[{"question":"高概率面试问题","answer":"可直接口述的中文答案"}]}',
+          'hotwords 最多 30 条，挑 JD 里的核心技术名词、工具、指标，中英对照写成 中文=English；',
+          'qa 最多 12 条，答案 150-300 字，只基于已有资料和 JD，不要编造项目或数字。'
+        ].join('\n')
+        const userPrompt = [
+          `岗位：${role || '（未填）'}`,
+          `JD：${jd.slice(0, 4000) || '（未填）'}`,
+          `公司：${company || '（未填）'}`,
+          digest ? `已有资料标题：\n${digest}` : '',
+          '只输出 JSON。'
+        ]
+          .filter(Boolean)
+          .join('\n\n')
+
+        let raw = ''
+        await streamResponse(currentAPIConfig(), systemPrompt, userPrompt, 1800, {
+          onToken: (token) => {
+            raw += token
+          }
+        })
+        const plan = parsePrepPlan(raw)
+
+        let kb = database.listKnowledgeBases().find((item) => item.name === PREP_KB_NAME)
+        if (!kb) {
+          kb = database.createKnowledgeBase(PREP_KB_NAME, '一键备战生成的押题，内容为 AI 推测，不是资料原文')
+        }
+        const titles = new Set(kb.entries.map((entry) => entry.title.trim()))
+        let added = 0
+        for (const item of plan.qa) {
+          if (titles.has(item.question)) continue
+          database.addEntry(kb.id, {
+            title: item.question,
+            content: `${PREP_KB_MARK}\n${item.answer}`,
+            source: 'ai-prep'
+          })
+          titles.add(item.question)
+          added += 1
+        }
+        return { ok: true, hotwords: plan.hotwords, added, kbId: kb.id, kbName: kb.name }
+      }
+    )
   )
 }
 

@@ -3,6 +3,7 @@ import { useAppStore } from '../lib/store'
 import { selectActiveSession } from '@shared/sessions'
 import { buildInterviewContext } from '../lib/context'
 import Markdown from '../components/Markdown'
+import { mergeHotwordLines } from '@shared/prepPlan'
 
 export default function SetupPage(): JSX.Element {
   const draft = useAppStore((state) => state.draft)
@@ -22,12 +23,49 @@ export default function SetupPage(): JSX.Element {
 
   const [researching, setResearching] = useState(false)
   const [starting, setStarting] = useState(false)
+  const [prepping, setPrepping] = useState(false)
+  const [prepHotwords, setPrepHotwords] = useState('')
+  const [prepAdded, setPrepAdded] = useState(0)
 
   const toggleKB = (id: string): void => {
     const next = draft.activeKBIds.includes(id)
       ? draft.activeKBIds.filter((item) => item !== id)
       : [...draft.activeKBIds, id]
     patchDraft({ activeKBIds: next })
+  }
+
+
+  /** 一键备战：按 JD + 勾选的知识库生成热词与押题 */
+  const generatePrepPlan = async (): Promise<void> => {
+    if (!draft.role.trim() && !draft.jd.trim()) {
+      showToast('请先填写目标岗位或 JD', 'error')
+      return
+    }
+    setPrepping(true)
+    try {
+      const result = await window.api.ai.prepPlan({
+        role: draft.role,
+        jd: draft.jd,
+        company: draft.companyName,
+        kbIds: draft.activeKBIds
+      })
+      setPrepHotwords(result.hotwords.join('\n'))
+      setPrepAdded(result.added)
+      await useAppStore.getState().reloadKnowledgeBases()
+      showToast(`已生成 ${result.hotwords.length} 个热词、${result.added} 条押题`)
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '生成失败', 'error')
+    } finally {
+      setPrepping(false)
+    }
+  }
+
+  const applyPrepHotwords = async (): Promise<void> => {
+    const current = useAppStore.getState().settings?.hotwords ?? ''
+    const next = mergeHotwordLines(current, prepHotwords.split(String.fromCharCode(10)))
+    const updated = await window.api.settings.patch({ hotwords: next })
+    useAppStore.getState().applySettings(updated)
+    showToast('热词已写入设置')
   }
 
   const generateResearch = async (): Promise<void> => {
@@ -140,6 +178,49 @@ export default function SetupPage(): JSX.Element {
             onChange={(event) => patchDraft({ jd: event.target.value })}
           />
         </div>
+      </section>
+
+
+      {/* 一键备战 */}
+      <section className="card mb-4">
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold">一键备战</h2>
+          <button
+            type="button"
+            className="btn-secondary h-9 px-3.5 text-xs"
+            data-testid="setup-prep-plan"
+            disabled={prepping}
+            onClick={() => void generatePrepPlan()}
+          >
+            {prepping ? '正在生成…' : '一键生成本场配置'}
+          </button>
+        </div>
+        <p className="text-xs leading-relaxed text-app-muted">
+          扫描 JD 与勾选的知识库，生成约 30 个热词和一份押题。押题写入「本场押题（AI 推测）」知识库，
+          内容标注为 AI 推测，不覆盖已有资料。
+        </p>
+        {prepHotwords && (
+          <div className="mt-3">
+            <label className="label">热词（可编辑后写入设置）</label>
+            <textarea
+              className="input min-h-[120px] font-normal"
+              data-testid="setup-prep-hotwords"
+              value={prepHotwords}
+              onChange={(event) => setPrepHotwords(event.target.value)}
+            />
+            <div className="mt-2 flex items-center gap-3">
+              <button
+                type="button"
+                className="btn-primary h-9 px-3.5 text-xs"
+                data-testid="setup-prep-apply"
+                onClick={() => void applyPrepHotwords()}
+              >
+                写入热词表
+              </button>
+              <span className="text-xs text-app-muted">已加入知识库 {prepAdded} 条（AI 推测）</span>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 公司信息 */}

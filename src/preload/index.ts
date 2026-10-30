@@ -46,7 +46,9 @@ const api = {
       saveTurn?: boolean
     }) => invoke('ai:askScreenshot', payload),
     researchCompany: (payload: { companyName?: string; url?: string }) =>
-      invoke('ai:researchCompany', payload)
+      invoke('ai:researchCompany', payload),
+    prepPlan: (payload: { role?: string; jd?: string; company?: string; kbIds?: string[] }) =>
+      invoke('ai:prepPlan', payload)
   },
 
   /* ------------------------------ 知识库 ------------------------------ */

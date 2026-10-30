@@ -29458,6 +29458,46 @@ function decayedCharBudget(base, depth, challenged) {
   return Math.min(base, Math.max(40, Math.round(base * multiplier)));
 }
 
+// src/shared/prepPlan.ts
+var PREP_HOTWORD_MAX = 30;
+var PREP_QA_MAX = 12;
+function parsePrepPlan(raw) {
+  const cleaned = String(raw ?? "").replace(/```(?:json)?/gi, "").trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE\u53EF\u89E3\u6790\u7684 JSON");
+  let parsed;
+  try {
+    parsed = JSON.parse(cleaned.slice(start, end + 1));
+  } catch {
+    throw new Error("\u6A21\u578B\u8FD4\u56DE\u7684 JSON \u89E3\u6790\u5931\u8D25");
+  }
+  const obj = parsed;
+  const hotwords = Array.isArray(obj.hotwords) ? obj.hotwords.map((word) => String(word ?? "").trim()).filter(Boolean).slice(0, PREP_HOTWORD_MAX) : [];
+  const qa = Array.isArray(obj.qa) ? obj.qa.map((item) => {
+    const record = item;
+    return {
+      question: String(record?.question ?? "").trim(),
+      answer: String(record?.answer ?? "").trim()
+    };
+  }).filter((item) => item.question && item.answer).slice(0, PREP_QA_MAX) : [];
+  if (hotwords.length === 0 && qa.length === 0) throw new Error("\u6A21\u578B\u6CA1\u6709\u7ED9\u51FA\u70ED\u8BCD\u6216\u62BC\u9898");
+  return { hotwords, qa };
+}
+function mergeHotwordLines(existing, generated, limit) {
+  const seen = new Set(parseHotwords(existing).map((word) => word.toLowerCase()));
+  const extra = [];
+  for (const raw of generated) {
+    const word = String(raw ?? "").trim();
+    const key = word.toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    extra.push(word);
+  }
+  const merged = [String(existing ?? "").trim(), ...extra].filter(Boolean).join("\n");
+  return trimHotwordsToBudget(merged, limit);
+}
+
 // src/shared/promptTypes.ts
 var PUNCT2 = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g;
 var GREETING_PARTS = /^(喂+|你好|您好|大家好|早上好|下午好|晚上好|在吗|能听到吗|能听到|听得到吗|听得到|能听见吗|能听见|可以听到|开始了吗|准备好了吗|我们开始|那开始|开始吧)+$/;
@@ -33617,6 +33657,25 @@ async function main() {
   ok("\u8870\u51CF\u4E0D\u4F4E\u4E8E 40 \u5B57", decayedCharBudget(50, 2, false) === 40);
   ok("\u8D28\u7591\u4FE1\u53F7\u547D\u4E2D", detectChallengeSignal("\u4F60\u8FD9\u4E2A\u4E0D\u5BF9\u5427"));
   ok("\u666E\u901A\u95EE\u9898\u4E0D\u8BEF\u5224\u8D28\u7591", !detectChallengeSignal("\u9879\u76EE\u96BE\u70B9\u662F\u4EC0\u4E48"));
+  console.log("");
+  console.log("==================== L. \u4E00\u952E\u5907\u6218\u89E3\u6790 ====================");
+  const prepPlan = parsePrepPlan('{"hotwords":["Redis","LangChain"],"qa":[{"question":"\u7F13\u5B58\u96EA\u5D29\u600E\u4E48\u9632","answer":"\u8FC7\u671F\u6253\u6563\u3001\u4E92\u65A5\u56DE\u6E90\u3001\u903B\u8F91\u8FC7\u671F\u3002"}]}');
+  ok("\u89E3\u6790\u70ED\u8BCD\u4E0E\u62BC\u9898", prepPlan.hotwords.length === 2 && prepPlan.qa.length === 1);
+  ok("\u89E3\u6790\u5E26\u56F4\u680F\u7684 JSON", parsePrepPlan('```json{"hotwords":["Kafka"],"qa":[]}```').hotwords[0] === "Kafka");
+  let prepErr = "";
+  try {
+    parsePrepPlan("\u8FD9\u4E0D\u662F JSON");
+  } catch (e) {
+    prepErr = e.message;
+  }
+  ok("\u975E JSON \u7ED9\u51FA\u53EF\u8BFB\u9519\u8BEF", prepErr.includes("JSON"), prepErr);
+  const bigPlan = parsePrepPlan(JSON.stringify({ hotwords: Array.from({ length: 40 }, (_, i) => "w" + i), qa: Array.from({ length: 20 }, (_, i) => ({ question: "q" + i, answer: "a" + i })) }));
+  ok("\u70ED\u8BCD\u6309\u4E0A\u9650\u622A\u65AD", bigPlan.hotwords.length === PREP_HOTWORD_MAX);
+  ok("\u62BC\u9898\u6309\u4E0A\u9650\u622A\u65AD", bigPlan.qa.length === PREP_QA_MAX);
+  const existingHot = ["# \u6CE8\u91CA", "Redis"].join(String.fromCharCode(10));
+  const mergedHot = mergeHotwordLines(existingHot, ["redis", "Kafka"]);
+  ok("\u70ED\u8BCD\u53BB\u91CD\u4E14\u4FDD\u7559\u6CE8\u91CA", mergedHot.includes("# \u6CE8\u91CA") && mergedHot.includes("Kafka"));
+  ok("\u5927\u5C0F\u5199\u4E0D\u654F\u611F\u53BB\u91CD", mergedHot.toLowerCase().split("redis").length === 2, mergedHot);
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {
