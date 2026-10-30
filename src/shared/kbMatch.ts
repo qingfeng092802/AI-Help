@@ -14,6 +14,7 @@
  * 宁可漏判（退回原来的行为），也不要误判（把无关条目塞给模型、把每道题都拉长）。
  */
 
+import MiniSearch from 'minisearch'
 import type { KnowledgeBase, KnowledgeEntry } from './types'
 import { KB_ALIAS_MAX } from './kbLimits'
 
@@ -62,7 +63,11 @@ export interface KbMatch {
    *   日志里全是 `via=alias` → 标题起得不对，用户全靠别名救
    *   一条 `via=alias` 都没有 → 别名要么没配，要么配的和标题一样
    */
-  via: 'title' | 'alias' | 'content'
+  via: 'title' | 'alias' | 'content' | 'bm25'
+  /** 命中来源：精确匹配或 BM25 兜底（实验性开关） */
+  matchSource: 'exact' | 'bm25'
+  /** BM25 分数（仅诊断用） */
+  score?: number
 }
 
 /** 内部用：多命中排序时带上覆盖率分数，不对外暴露 */
@@ -486,7 +491,8 @@ export function resetKbCache(): void {
 export function findKbMatch(
   question: string,
   knowledgeBases: KnowledgeBase[],
-  activeIds: string[]
+  activeIds: string[],
+  options: { enableBM25?: boolean } = {}
 ): KbMatch | null {
   const rawQuery = normalize(question)
   if (rawQuery.length < KB_MATCH_MIN_QUERY) return null
@@ -598,7 +604,7 @@ export function findKbMatch(
         const score = Math.max(forwardCoverage, reverseCoverage)
         // 同一条目既命中标题又命中别名时，留分高的那个（别名可能配得比标题准）
         if (!bestHit || score > bestHit.score) {
-          bestHit = { ...base, via: candidate.via, score }
+          bestHit = { ...base, via: candidate.via, score, matchSource: 'exact' }
         }
       }
       if (bestHit) {
@@ -614,13 +620,23 @@ export function findKbMatch(
         rawQuery.length >= KB_MATCH_MIN_SUBSTRING &&
         cached.normalized.includes(rawQuery)
       ) {
-        contentHits.push({ ...base, via: 'content', score: 0 })
+        contentHits.push({ ...base, via: 'content', score: 0, matchSource: 'exact' })
       }
     }
   }
 
   const pool = titleHits.length > 0 ? titleHits : contentHits
-  if (pool.length === 0) return null
+  if (pool.length === 0) {
+    /**
+     * 实验性兜底：精确通道全空时才走 BM25（默认关闭）。
+     * 默认关闭时行为必须与 1.0.26 完全一致——这是灰度的前提。
+     */
+    if (options.enableBM25) {
+      const fallback = findBm25Match(question, knowledgeBases, activeIds)
+      if (fallback) return fallback
+    }
+    return null
+  }
   /**
    * 先比覆盖率，再比字数。
    *
@@ -653,3 +669,134 @@ export function budgetWithKbMatch(baseBudget: number, entryChars: number): numbe
 
 /** 命中知识库后的字数硬顶 */
 export const KB_MAX_BUDGET = 800
+
+/* ------------------------------ BM25 兜底（实验性） ------------------------------ */
+
+/** BM25 命中最低分：低于它的结果宁可不召回，避免把无关条目塞进提示词 */
+export const BM25_MIN_SCORE = 8
+
+interface Bm25Doc {
+  id: string
+  kbId: string
+  kbName: string
+  entryId: string
+  entryTitle: string
+  entryChars: number
+  title: string
+  aliases: string
+  content: string
+}
+
+/**
+ * 中文分词：优先 Intl.Segmenter；老环境退化为「拉丁词 + CJK 二元组」。
+ * 必须兼容，因为 Electron/Node 版本跨度大，而兜底检索不能因此崩。
+ */
+export function segmentForSearch(text: string): string[] {
+  const value = String(text ?? '')
+  const tokens: string[] = []
+  const SegmenterCtor = (Intl as unknown as {
+    Segmenter?: new (
+      locale: string,
+      options: { granularity: 'word' }
+    ) => { segment: (input: string) => Iterable<{ segment: string; isWordLike?: boolean }> }
+  }).Segmenter
+
+  if (SegmenterCtor) {
+    const segmenter = new SegmenterCtor('zh-CN', { granularity: 'word' })
+    for (const part of segmenter.segment(value)) {
+      if (part.isWordLike === false) continue
+      const token = part.segment.trim().toLowerCase()
+      if (token) tokens.push(token)
+    }
+    return tokens
+  }
+
+  const latin = /[A-Za-z][A-Za-z0-9+#._-]*/g
+  for (const match of value.match(latin) ?? []) tokens.push(match.toLowerCase())
+  const cjk = new RegExp('[\u4e00-\u9fa5]+', 'g')
+  for (const match of value.match(cjk) ?? []) {
+    for (let index = 0; index < match.length; index += 1) {
+      tokens.push(match.slice(index, index + 2))
+    }
+  }
+  return tokens
+}
+
+let bm25Cache: { key: string; mini: MiniSearch<Bm25Doc>; docs: Map<string, Bm25Doc> } | null = null
+
+function bm25Signature(knowledgeBases: KnowledgeBase[]): string {
+  return knowledgeBases
+    .map((kb) => `${kb.id}:${kb.updatedAt}:${kb.entries.length}`)
+    .join('|')
+}
+
+function getBm25Index(knowledgeBases: KnowledgeBase[]): {
+  mini: MiniSearch<Bm25Doc>
+  docs: Map<string, Bm25Doc>
+} | null {
+  const selected = knowledgeBases.filter((kb) => kb.entries.length > 0)
+  if (selected.length === 0) return null
+  const key = bm25Signature(selected)
+  if (bm25Cache && bm25Cache.key === key) return bm25Cache
+
+  const mini = new MiniSearch<Bm25Doc>({
+    fields: ['title', 'aliases', 'content'],
+    storeFields: [],
+    tokenize: (text) => segmentForSearch(text)
+  })
+  const docs = new Map<string, Bm25Doc>()
+  const all: Bm25Doc[] = []
+  for (const kb of selected) {
+    for (const entry of kb.entries) {
+      if (!entry.isEnabled) continue
+      const content = String(entry.content ?? '')
+      if (!content.trim()) continue
+      const doc: Bm25Doc = {
+        id: `${kb.id}::${entry.id}`,
+        kbId: kb.id,
+        kbName: kb.name,
+        entryId: entry.id,
+        entryTitle: effectiveEntryTitle(entry.title, content),
+        entryChars: countChars(content),
+        title: String(entry.title ?? ''),
+        aliases: normalizeAliases(entry.aliases).join(' '),
+        content
+      }
+      docs.set(doc.id, doc)
+      all.push(doc)
+    }
+  }
+  if (all.length === 0) return null
+  mini.addAll(all)
+  bm25Cache = { key, mini, docs }
+  return bm25Cache
+}
+
+function findBm25Match(
+  query: string,
+  knowledgeBases: KnowledgeBase[],
+  activeIds: string[]
+): KbMatch | null {
+  const selected = knowledgeBases.filter((kb) => activeIds.includes(kb.id))
+  const index = getBm25Index(selected)
+  if (!index) return null
+
+  const hits = index.mini.search(query, {
+    boost: { title: 2, aliases: 1.5 },
+    combineWith: 'OR'
+  })
+  const top = hits[0]
+  if (!top || top.score < BM25_MIN_SCORE) return null
+  const doc = index.docs.get(String(top.id))
+  if (!doc) return null
+  return {
+    kbId: doc.kbId,
+    kbName: doc.kbName,
+    entryId: doc.entryId,
+    entryTitle: doc.entryTitle,
+    entryChars: doc.entryChars,
+    via: 'bm25',
+    matchSource: 'bm25',
+    score: top.score
+  }
+}

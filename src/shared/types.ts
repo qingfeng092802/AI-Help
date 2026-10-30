@@ -198,8 +198,10 @@ export interface AppSettings {
   asrShortcuts: { microphone: string; system: string; mute: string }
   /** 悬浮板 */
   hiddenFromScreenCapture: boolean
-  /** 戴耳机场景下按双路能量忽略候选人自己的声音（v0，默认开） */
+  /** 戴耳机场景下按双路能量忽略候选人自己的声音（v0，默认关闭） */
   speakerGating: boolean
+  /** 实验性：精确匹配未命中时用 BM25 兜底（默认关闭） */
+  enableBM25: boolean
   /**
    * 提示板兼容模式：关闭透明窗口，改用普通不透明窗口。
    *

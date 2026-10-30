@@ -5,48 +5,360 @@
     "createdAt": 1,
     "updatedAt": 1,
     "entries": [
-      { "id": "cache-breakdown", "title": "缓存击穿", "aliases": ["热点 key 失效", "热点数据过期"], "content": "缓存击穿指某个热点 key 过期瞬间，大量请求同时打到数据库。处理方式：互斥锁回源（只放一个请求重建）、逻辑过期（后台异步刷新）、热点数据永不过期并主动更新。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "cache-avalanche", "title": "缓存雪崩", "aliases": ["大量 key 同时失效", "缓存大面积失效"], "content": "缓存雪崩是大量 key 在同一时间失效，或缓存服务整体不可用，导致数据库被打穿。处理方式：过期时间加随机抖动、多级缓存、限流降级、缓存集群高可用。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "distributed-tx", "title": "分布式事务", "aliases": ["跨库事务", "两个服务写不同库"], "content": "分布式事务用于跨服务、跨数据库的一致性。常见方案：2PC/XA、TCC、Saga、本地消息表 + 最终一致、事务消息。按一致性要求和可用性取舍。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "idempotency", "title": "接口幂等", "aliases": ["重复请求处理", "回调重复"], "content": "幂等指同一请求执行多次结果相同。实现：唯一业务键 + 唯一索引、幂等表、Redis SETNX 去重、状态机限制重复流转。回调类接口必须做幂等。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "mq-peak", "title": "消息队列削峰", "aliases": ["流量削峰", "异步排队处理"], "content": "削峰填谷：把突发流量先写入消息队列，消费者按自身能力匀速处理，避免数据库和下游被瞬时打满。要处理积压、重复消费和消息丢失。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "distributed-lock", "title": "分布式锁", "aliases": ["多实例互斥", "抢同一个资源"], "content": "分布式锁保证多个实例中只有一个能操作共享资源。实现：Redis SET NX PX + 唯一 value + Lua 释放、Redisson 看门狗续期；强一致场景用 ZooKeeper/etcd。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "oversell", "title": "库存超卖", "aliases": ["并发下单卖超", "库存扣减并发"], "content": "超卖控制：数据库乐观锁（version/CAS）、Redis 预扣库存 + 异步落库、本地消息表补偿、定时对账。核心是扣减原子性与失败回滚。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "replica-lag", "title": "读写分离延迟", "aliases": ["主从延迟", "写完立刻读不到"], "content": "主从复制有延迟，写完立刻读从库可能读到旧数据。处理：写后短时间读主、会话粘滞、半同步复制、按业务容忍度做补偿。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "sharding", "title": "分库分表", "aliases": ["单表太大拆分", "水平拆分"], "content": "分库分表解决单表数据量和写入压力。按用户 ID/订单 ID 取模或范围拆分；跨分片查询用冗余表、ES 异构索引或广播查询；注意分布式 ID 与扩容迁移。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "index-miss", "title": "索引失效", "aliases": ["建了索引还全表扫", "索引没走"], "content": "索引失效常见原因：函数或隐式转换、左模糊、联合索引不满足最左前缀、OR 条件部分无索引、区分度低、统计信息过期。用 EXPLAIN 看执行计划。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "slow-query", "title": "慢查询定位", "aliases": ["接口变慢排查", "SQL 执行慢"], "content": "定位慢查询：慢日志、EXPLAIN、profiling、连接池指标、APM 链路。区分是数据库执行慢、锁等待、网络还是应用层序列化。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "connection-pool", "title": "连接池打满", "aliases": ["数据库连接数耗尽", "连接池配置"], "content": "连接池打满常见于慢 SQL、事务过长、连接泄漏。排查：池使用率、等待队列、活跃连接来源；缓解：缩短事务、加超时、限流、扩容读副本。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "circuit-breaker", "title": "服务熔断", "aliases": ["下游超时保护", "熔断降级"], "content": "当下游错误率或延迟超过阈值，熔断器打开快速失败，避免线程被拖死；半开状态试探恢复。配合降级返回兜底数据。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "rate-limit", "title": "限流", "aliases": ["控制请求量", "流量控制"], "content": "限流算法：计数器、滑动窗口、漏桶、令牌桶。网关层做全局限流，服务层做接口级限流；超限返回 429 或排队。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "canary", "title": "灰度发布", "aliases": ["按比例放量", "金丝雀发布"], "content": "灰度发布按用户、流量比例或白名单把新版本先放给一小部分人；配合监控指标和一键回滚。常见实现：网关权重、服务网格、配置中心开关。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "tracing", "title": "链路追踪", "aliases": ["调用链排查", "trace 定位耗时"], "content": "链路追踪用 traceId 串起跨服务调用，记录每段耗时、状态与日志。OpenTelemetry 采集，Jaeger/SkyWalking 展示；用于定位慢在哪一跳。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "idempotent-key", "title": "幂等键设计", "aliases": ["重复提交识别", "订单去重"], "content": "幂等键通常用业务唯一标识（订单号 + 操作类型），落库唯一索引兜底；客户端生成请求 ID，服务端先用 SETNX 占位，成功后返回同一结果。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "eventual-consistency", "title": "最终一致性", "aliases": ["异步补偿对账", "数据最后一致"], "content": "最终一致性通过本地消息表、事务消息、定时对账与补偿任务让数据在有限时间内一致；要处理重复、乱序和失败重试。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "hot-key", "title": "热点 key", "aliases": ["单 key 压力大", "热点数据分散"], "content": "热点 key 会打满单个分片。处理：本地缓存、key 加随机后缀拆分成多个子 key、读写分离、限流；同时监控 top key 访问量。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 },
-      { "id": "hot-cold", "title": "冷热数据分离", "aliases": ["历史数据归档", "在线库瘦身"], "content": "把很少访问的历史数据迁到归档库/对象存储，在线库只保留热数据；查询时按时间路由，必要时异步回源。", "isEnabled": true, "createdAt": 1, "updatedAt": 1 }
+      {
+        "id": "cache-breakdown",
+        "title": "缓存击穿",
+        "aliases": [
+          "热点 key 失效",
+          "热点数据过期"
+        ],
+        "content": "缓存击穿指某个热点 key 过期瞬间，大量请求同时打到数据库。处理方式：互斥锁回源（只放一个请求重建）、逻辑过期（后台异步刷新）、热点数据永不过期并主动更新。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "cache-avalanche",
+        "title": "缓存雪崩",
+        "aliases": [
+          "大量 key 同时失效",
+          "缓存大面积失效"
+        ],
+        "content": "缓存雪崩是大量 key 在同一时间失效，或缓存服务整体不可用，导致数据库被打穿。处理方式：过期时间加随机抖动、多级缓存、限流降级、缓存集群高可用。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "distributed-tx",
+        "title": "分布式事务",
+        "aliases": [
+          "跨库事务",
+          "两个服务写不同库"
+        ],
+        "content": "分布式事务用于跨服务、跨数据库的一致性。常见方案：2PC/XA、TCC、Saga、本地消息表 + 最终一致、事务消息。按一致性要求和可用性取舍。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "idempotency",
+        "title": "接口幂等",
+        "aliases": [
+          "重复请求处理",
+          "回调重复"
+        ],
+        "content": "幂等指同一请求执行多次结果相同。实现：唯一业务键 + 唯一索引、幂等表、Redis SETNX 去重、状态机限制重复流转。回调类接口必须做幂等。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "mq-peak",
+        "title": "消息队列削峰",
+        "aliases": [
+          "流量削峰",
+          "异步排队处理"
+        ],
+        "content": "削峰填谷：把突发流量先写入消息队列，消费者按自身能力匀速处理，避免数据库和下游被瞬时打满。要处理积压、重复消费和消息丢失。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "distributed-lock",
+        "title": "分布式锁",
+        "aliases": [
+          "多实例互斥",
+          "抢同一个资源"
+        ],
+        "content": "分布式锁保证多个实例中只有一个能操作共享资源。实现：Redis SET NX PX + 唯一 value + Lua 释放、Redisson 看门狗续期；强一致场景用 ZooKeeper/etcd。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "oversell",
+        "title": "库存超卖",
+        "aliases": [
+          "并发下单卖超",
+          "库存扣减并发"
+        ],
+        "content": "超卖控制：数据库乐观锁（version/CAS）、Redis 预扣库存 + 异步落库、本地消息表补偿、定时对账。核心是扣减原子性与失败回滚。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "replica-lag",
+        "title": "读写分离延迟",
+        "aliases": [
+          "主从延迟",
+          "写完立刻读不到"
+        ],
+        "content": "主从复制有延迟，写完立刻读从库可能读到旧数据。处理：写后短时间读主、会话粘滞、半同步复制、按业务容忍度做补偿。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "sharding",
+        "title": "分库分表",
+        "aliases": [
+          "单表太大拆分",
+          "水平拆分"
+        ],
+        "content": "分库分表解决单表数据量和写入压力。按用户 ID/订单 ID 取模或范围拆分；跨分片查询用冗余表、ES 异构索引或广播查询；注意分布式 ID 与扩容迁移。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "index-miss",
+        "title": "索引失效",
+        "aliases": [
+          "建了索引还全表扫",
+          "索引没走"
+        ],
+        "content": "索引失效常见原因：函数或隐式转换、左模糊、联合索引不满足最左前缀、OR 条件部分无索引、区分度低、统计信息过期。用 EXPLAIN 看执行计划。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "slow-query",
+        "title": "慢查询定位",
+        "aliases": [
+          "接口变慢排查",
+          "SQL 执行慢"
+        ],
+        "content": "定位慢查询：慢日志、EXPLAIN、profiling、连接池指标、APM 链路。区分是数据库执行慢、锁等待、网络还是应用层序列化。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "connection-pool",
+        "title": "连接池打满",
+        "aliases": [
+          "数据库连接数耗尽",
+          "连接池配置"
+        ],
+        "content": "连接池打满常见于慢 SQL、事务过长、连接泄漏。排查：池使用率、等待队列、活跃连接来源；缓解：缩短事务、加超时、限流、扩容读副本。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "circuit-breaker",
+        "title": "服务熔断",
+        "aliases": [
+          "下游超时保护",
+          "熔断降级"
+        ],
+        "content": "当下游错误率或延迟超过阈值，熔断器打开快速失败，避免线程被拖死；半开状态试探恢复。配合降级返回兜底数据。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "rate-limit",
+        "title": "限流",
+        "aliases": [
+          "控制请求量",
+          "流量控制"
+        ],
+        "content": "限流算法：计数器、滑动窗口、漏桶、令牌桶。网关层做全局限流，服务层做接口级限流；超限返回 429 或排队。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "canary",
+        "title": "灰度发布",
+        "aliases": [
+          "按比例放量",
+          "金丝雀发布"
+        ],
+        "content": "灰度发布按用户、流量比例或白名单把新版本先放给一小部分人；配合监控指标和一键回滚。常见实现：网关权重、服务网格、配置中心开关。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "tracing",
+        "title": "链路追踪",
+        "aliases": [
+          "调用链排查",
+          "trace 定位耗时"
+        ],
+        "content": "链路追踪用 traceId 串起跨服务调用，记录每段耗时、状态与日志。OpenTelemetry 采集，Jaeger/SkyWalking 展示；用于定位慢在哪一跳。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "idempotent-key",
+        "title": "幂等键设计",
+        "aliases": [
+          "重复提交识别",
+          "订单去重"
+        ],
+        "content": "幂等键通常用业务唯一标识（订单号 + 操作类型），落库唯一索引兜底；客户端生成请求 ID，服务端先用 SETNX 占位，成功后返回同一结果。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "eventual-consistency",
+        "title": "最终一致性",
+        "aliases": [
+          "异步补偿对账",
+          "数据最后一致"
+        ],
+        "content": "最终一致性通过本地消息表、事务消息、定时对账与补偿任务让数据在有限时间内一致；要处理重复、乱序和失败重试。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "hot-key",
+        "title": "热点 key",
+        "aliases": [
+          "单 key 压力大",
+          "热点数据分散"
+        ],
+        "content": "热点 key 会打满单个分片。处理：本地缓存、key 加随机后缀拆分成多个子 key、读写分离、限流；同时监控 top key 访问量。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      },
+      {
+        "id": "hot-cold",
+        "title": "冷热数据分离",
+        "aliases": [
+          "历史数据归档",
+          "在线库瘦身"
+        ],
+        "content": "把很少访问的历史数据迁到归档库/对象存储，在线库只保留热数据；查询时按时间路由，必要时异步回源。",
+        "isEnabled": true,
+        "createdAt": 1,
+        "updatedAt": 1
+      }
     ]
   },
   "questions": [
-    { "id": 1, "question": "热点 key 过期那一瞬间，很多请求直接压到数据库，你们怎么处理？", "expectedId": "cache-breakdown" },
-    { "id": 2, "question": "大面积的 key 一起失效，怎么避免数据库被打穿？", "expectedId": "cache-avalanche" },
-    { "id": 3, "question": "两个服务写不同的库，怎么保证一起成功或一起失败？", "expectedId": "distributed-tx" },
-    { "id": 4, "question": "回调重复到达，怎么保证只处理一次？", "expectedId": "idempotency" },
-    { "id": 5, "question": "流量突增的时候怎么把请求先堆住、慢慢处理？", "expectedId": "mq-peak" },
-    { "id": 6, "question": "多个实例抢同一个资源，怎么保证只有一个在干？", "expectedId": "distributed-lock" },
-    { "id": 7, "question": "并发下单的时候怎么保证不会卖超？", "expectedId": "oversell" },
-    { "id": 8, "question": "写完立刻读，从库还没同步怎么办？", "expectedId": "replica-lag" },
-    { "id": 9, "question": "单表太大，怎么拆？拆完跨表查询怎么办？", "expectedId": "sharding" },
-    { "id": 10, "question": "明明建了索引，为什么查询还是全表扫？", "expectedId": "index-miss" },
-    { "id": 11, "question": "接口突然变慢，怎么定位是不是数据库的问题？", "expectedId": "slow-query" },
-    { "id": 12, "question": "数据库连接数被打满，怎么排查和缓解？", "expectedId": "connection-pool" },
-    { "id": 13, "question": "下游一直超时，怎么防止拖垮自己？", "expectedId": "circuit-breaker" },
-    { "id": 14, "question": "突发流量把系统打挂，怎么控制进入的请求量？", "expectedId": "rate-limit" },
-    { "id": 15, "question": "新版本只让一部分用户先用，怎么做？", "expectedId": "canary" },
-    { "id": 16, "question": "一个请求经过很多服务，怎么知道慢在哪一段？", "expectedId": "tracing" },
-    { "id": 17, "question": "同一个订单重复提交，怎么识别是同一笔？", "expectedId": "idempotent-key" },
-    { "id": 18, "question": "下单和扣库存不在一个事务里，怎么保证最后数据是对的？", "expectedId": "eventual-consistency" },
-    { "id": 19, "question": "单个 key 访问量特别大，怎么分散压力？", "expectedId": "hot-key" },
-    { "id": 20, "question": "历史数据很多但很少查，怎么让在线查询更快？", "expectedId": "hot-cold" }
+    {
+      "id": 1,
+      "question": "热点 key 过期那一瞬间，很多请求直接压到数据库，你们怎么处理？",
+      "expectedId": "cache-breakdown"
+    },
+    {
+      "id": 2,
+      "question": "大面积的 key 一起失效，怎么避免数据库被打穿？",
+      "expectedId": "cache-avalanche"
+    },
+    {
+      "id": 3,
+      "question": "两个服务写不同的库，怎么保证一起成功或一起失败？",
+      "expectedId": "distributed-tx"
+    },
+    {
+      "id": 4,
+      "question": "回调重复到达，怎么保证只处理一次？",
+      "expectedId": "idempotency"
+    },
+    {
+      "id": 5,
+      "question": "流量突增的时候怎么把请求先堆住、慢慢处理？",
+      "expectedId": "mq-peak"
+    },
+    {
+      "id": 6,
+      "question": "多个实例抢同一个资源，怎么保证只有一个在干？",
+      "expectedId": "distributed-lock"
+    },
+    {
+      "id": 7,
+      "question": "并发下单的时候怎么保证不会卖超？",
+      "expectedId": "oversell"
+    },
+    {
+      "id": 8,
+      "question": "写完立刻读，从库还没同步怎么办？",
+      "expectedId": "replica-lag"
+    },
+    {
+      "id": 9,
+      "question": "单表太大，怎么拆？拆完跨表查询怎么办？",
+      "expectedId": "sharding"
+    },
+    {
+      "id": 10,
+      "question": "明明建了索引，为什么查询还是全表扫？",
+      "expectedId": "index-miss"
+    },
+    {
+      "id": 11,
+      "question": "接口突然变慢，怎么定位是不是数据库的问题？",
+      "expectedId": "slow-query"
+    },
+    {
+      "id": 12,
+      "question": "数据库连接数被打满，怎么排查和缓解？",
+      "expectedId": "connection-pool"
+    },
+    {
+      "id": 13,
+      "question": "下游一直超时，怎么防止拖垮自己？",
+      "expectedId": "circuit-breaker"
+    },
+    {
+      "id": 14,
+      "question": "突发流量把系统打挂，怎么控制进入的请求量？",
+      "expectedId": "rate-limit"
+    },
+    {
+      "id": 15,
+      "question": "新版本只让一部分用户先用，怎么做？",
+      "expectedId": "canary"
+    },
+    {
+      "id": 16,
+      "question": "一个请求经过很多服务，怎么知道慢在哪一段？",
+      "expectedId": "tracing"
+    },
+    {
+      "id": 17,
+      "question": "同一个订单重复提交，怎么识别是同一笔？",
+      "expectedId": "idempotent-key"
+    },
+    {
+      "id": 18,
+      "question": "下单和扣库存不在一个事务里，怎么保证最后数据是对的？",
+      "expectedId": "eventual-consistency"
+    },
+    {
+      "id": 19,
+      "question": "单个 key 访问量特别大，怎么分散压力？",
+      "expectedId": "hot-key"
+    },
+    {
+      "id": 20,
+      "question": "历史数据很多但很少查，怎么让在线查询更快？",
+      "expectedId": "hot-cold"
+    }
+  ],
+  "negatives": [
+    "你平时有什么爱好？",
+    "为什么想离开现在的公司？",
+    "你期望的薪资是多少？",
+    "能接受加班吗？",
+    "你最大的缺点是什么？",
+    "你平时怎么学习新技术？",
+    "介绍一下你最喜欢的电影",
+    "你怎么看待远程办公？",
+    "你未来三年的规划是什么？",
+    "你还有什么想问我们的？"
   ]
 }

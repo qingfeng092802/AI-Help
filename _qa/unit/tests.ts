@@ -90,6 +90,7 @@ import {
   isFollowUpQuestion,
   normalizeAliases,
   resetKbCache,
+  segmentForSearch,
   warmKbCache
 } from '../../src/shared/kbMatch'
 import { KB_ENTRY_CHAR_LIMIT, KB_MAX_ENTRIES_PER_REQUEST } from '../../src/shared/kbLimits'
@@ -2970,6 +2971,33 @@ async function main(): Promise<void> {
   ok('TXT 导出含影子纠错', shadowTxt.includes('[ASR 疑似错词]'))
   const shadowJson = JSON.parse(buildExportContent(shadowSession, 'json', { exportedAt: 1 }))
   ok('JSON 导出含影子纠错', shadowJson.session.turns[0].shadowCorrection?.corrected === 'RAG')
+
+  console.log('')
+  console.log('==================== U. BM25 灰度兜底 ====================')
+  const bmKb: KnowledgeBase[] = [
+    {
+      id: 'kb-bm',
+      name: 'BM',
+      desc: '',
+      createdAt: 1,
+      updatedAt: 1,
+      entries: [
+        { id: 'e-av', title: '缓存雪崩', aliases: [], content: '大量 key 同时失效会导致数据库被打穿，处理方式是过期时间打散、限流降级。', isEnabled: true, createdAt: 1, updatedAt: 1 }
+      ]
+    }
+  ]
+  const missQ = '大面积的 key 一起失效，怎么避免数据库被打穿？'
+  ok('开关关闭时行为不变（仍漏召）', findKbMatch(missQ, bmKb, ['kb-bm']) === null)
+  const bmHit = findKbMatch(missQ, bmKb, ['kb-bm'], { enableBM25: true })
+  ok('开关开启时兜底召回', bmHit?.entryId === 'e-av' && bmHit?.matchSource === 'bm25', JSON.stringify(bmHit))
+  ok('无关问题不误召回', findKbMatch('你平时有什么爱好？', bmKb, ['kb-bm'], { enableBM25: true }) === null)
+  const exactHitBm = findKbMatch('缓存雪崩怎么防', bmKb, ['kb-bm'], { enableBM25: true })
+  ok('精确命中优先于 BM25', exactHitBm?.matchSource === 'exact', JSON.stringify(exactHitBm))
+  const savedSegmenter = (Intl as unknown as { Segmenter?: unknown }).Segmenter
+  ;(Intl as unknown as { Segmenter?: unknown }).Segmenter = undefined
+  const fallbackTokens = segmentForSearch('缓存雪崩 Redis')
+  ;(Intl as unknown as { Segmenter?: unknown }).Segmenter = savedSegmenter
+  ok('无 Intl.Segmenter 时退化为二元组', fallbackTokens.includes('缓存') && fallbackTokens.includes('redis'), JSON.stringify(fallbackTokens))
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

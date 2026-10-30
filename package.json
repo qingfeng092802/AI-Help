@@ -21,6 +21,7 @@
     "check:icon": "node scripts/check-icon.js dist/win-unpacked/InterviewAssistant.exe"
   },
   "dependencies": {
+    "minisearch": "^7.2.0",
     "pdfjs-dist": "^4.9.155",
     "ws": "^8.18.0"
   },

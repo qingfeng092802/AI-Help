@@ -1014,10 +1014,12 @@ function registerAiHandlers(): void {
           writeDiagLog(`[shadow_correction] ${shadowChange.from} -> ${shadowChange.to}`)
         }
 
-        const kbMatch = findKbMatch(matchQuery, database.listKnowledgeBases(), activeKBIds)
+        const kbMatch = findKbMatch(matchQuery, database.listKnowledgeBases(), activeKBIds, {
+          enableBM25: settings.get('enableBM25')
+        })
         if (kbMatch) {
           writeDiagLog(
-            `[kb_match] ${kbMatch.via} kb=${kbMatch.kbName} entry=${kbMatch.entryTitle}` +
+            `[kb_match] via=${kbMatch.via} src=${kbMatch.matchSource} kb=${kbMatch.kbName} entry=${kbMatch.entryTitle}` +
               ` chars=${kbMatch.entryChars}${matchQuery === question ? '' : ' ctx=yes'}`
           )
         }

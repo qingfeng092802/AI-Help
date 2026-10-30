@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Toggle } from '../components/SettingsSection'
 import {
   applyHotwordBudget,
   estimateHotwordTokens,
@@ -112,6 +113,13 @@ export default function SettingsPage(): JSX.Element {
   const reloadSettings = useAppStore((state) => state.reloadSettings)
   const applySettings = useAppStore((state) => state.applySettings)
   const showToast = useAppStore((state) => state.showToast)
+
+  const toggleBM25 = async (): Promise<void> => {
+    const next = !settings?.enableBM25
+    const updated = await window.api.settings.patch({ enableBM25: next })
+    if (updated) applySettings(updated)
+    showToast(next ? '已开启 BM25 深度混合检索（实验性）' : '已关闭 BM25 深度混合检索', 'success')
+  }
 
   const [apiKeyInput, setApiKeyInput] = useState('')
   const [searchKeyInput, setSearchKeyInput] = useState('')
@@ -1104,6 +1112,24 @@ export default function SettingsPage(): JSX.Element {
       </Section>
 
       {/* 关于 */}
+      <Section title="高级" description="实验性检索能力，默认关闭">
+        <Field
+          label="启用深度混合检索（BM25）"
+          hint="启用深度混合检索（BM25）。当常规匹配找不到资料时，通过模糊分词尝试召回。可能会引入少量无关条目。"
+        >
+          <div className="flex items-center gap-3">
+            <Toggle
+              on={Boolean(settings?.enableBM25)}
+              onChange={() => void toggleBM25()}
+              label="切换深度混合检索"
+            />
+            <span className="text-xs text-app-muted">
+              {settings?.enableBM25 ? '已开启（实验性）' : '已关闭（默认）'}
+            </span>
+          </div>
+        </Field>
+      </Section>
+
       <Section title="关于">
         <p className="text-xs leading-relaxed text-app-muted">
           InterviewAssistant · v{version || '—'}

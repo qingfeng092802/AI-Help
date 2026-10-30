@@ -25,6 +25,8 @@ export function defaultSettings(): AppSettings {
     hiddenFromScreenCapture: false,
     // 实验性：部分环境系统回环电平读不到会误拦截，默认关闭
     speakerGating: DEFAULT_SPEAKER_GATING,
+    // 实验性：BM25 兜底检索，默认关闭
+    enableBM25: false,
     overlayOpaque: false,
     // 置顶是默认行为（原版也是），但用户可以关掉，关掉之后必须记住
     overlayPinned: true,
