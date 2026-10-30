@@ -32156,6 +32156,10 @@ var AsrManager = class {
     }
     if (this.speakerGating && this.energy && Date.now() - this.energy.at < 3e3) {
       const speaker = classifyByEnergy(this.energy.micDb, this.energy.systemDb);
+      this.events.onSpeaker?.(speaker, text, {
+        micDb: this.energy.micDb,
+        systemDb: this.energy.systemDb
+      });
       if (speaker === "candidate") {
         this.events.onCandidate?.(text);
         this.events.onDropped?.(text, "\u5019\u9009\u4EBA\u8BF4\u8BDD");
@@ -34682,6 +34686,10 @@ async function main() {
   ok("\u8D28\u7591\u9762\u538B\u5230 140 \u5B57", decayedCharBudget(1e3, 1, true) === 140);
   ok("\u8D28\u7591\u4E0D\u62AC\u9AD8\u539F\u9884\u7B97", decayedCharBudget(100, 0, true) === 100);
   ok("\u8870\u51CF\u4E0D\u4F4E\u4E8E 40 \u5B57", decayedCharBudget(50, 2, false) === 40);
+  ok("\u9879\u76EE\u7C7B\u4E8C\u6B21\u8FFD\u95EE 1000\u2192500", decayedCharBudget(1e3, 1, false) === 500);
+  ok("\u9879\u76EE\u7C7B\u4E09\u6B21\u8FFD\u95EE 1000\u2192300", decayedCharBudget(1e3, 2, false) === 300);
+  ok("\u901A\u7528\u7C7B\u4E8C\u6B21\u8FFD\u95EE 200\u2192100", decayedCharBudget(200, 1, false) === 100);
+  ok("\u901A\u7528\u7C7B\u4E09\u6B21\u8FFD\u95EE 200\u219260", decayedCharBudget(200, 2, false) === 60);
   ok("\u8D28\u7591\u4FE1\u53F7\u547D\u4E2D", detectChallengeSignal("\u4F60\u8FD9\u4E2A\u4E0D\u5BF9\u5427"));
   ok("\u666E\u901A\u95EE\u9898\u4E0D\u8BEF\u5224\u8D28\u7591", !detectChallengeSignal("\u9879\u76EE\u96BE\u70B9\u662F\u4EC0\u4E48"));
   console.log("");

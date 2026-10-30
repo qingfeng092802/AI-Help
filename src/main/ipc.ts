@@ -276,6 +276,11 @@ export function initServices(): void {
      * 候选人自述：主路麦克风时 ASR 会识到候选人自己的话，这里静默留档（不触发模型）。
      * 主路系统音频时候选人没有 ASR 文本，这条回调自然收不到东西。
      */
+    onSpeaker: (speaker, text, db) => {
+      writeDiagLog(
+        `[speaker] label=${speaker} micDb=${db.micDb.toFixed(1)} systemDb=${db.systemDb.toFixed(1)} text=${text.slice(0, 24)}`
+      )
+    },
     onCandidate: (text) => {
       const active = selectActiveSession(database.listSessions())
       if (!active) return

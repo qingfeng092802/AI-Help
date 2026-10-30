@@ -27,6 +27,8 @@ export interface AsrManagerEvents {
   onDropped?: (text: string, reason: string) => void
   /** 被说话人判定为候选人的转写：静默留档，不触发模型 */
   onCandidate?: (text: string) => void
+  /** 每次判定都回报一次（真机验收靠它取证） */
+  onSpeaker?: (speaker: EnergySpeaker, text: string, db: { micDb: number; systemDb: number }) => void
 }
 
 const SAMPLE_RATE = 16_000
@@ -175,6 +177,10 @@ export class AsrManager {
      */
     if (this.speakerGating && this.energy && Date.now() - this.energy.at < 3000) {
       const speaker: EnergySpeaker = classifyByEnergy(this.energy.micDb, this.energy.systemDb)
+      this.events.onSpeaker?.(speaker, text, {
+        micDb: this.energy.micDb,
+        systemDb: this.energy.systemDb
+      })
       if (speaker === 'candidate') {
         this.events.onCandidate?.(text)
         this.events.onDropped?.(text, '候选人说话')

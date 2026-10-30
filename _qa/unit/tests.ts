@@ -2804,6 +2804,10 @@ async function main(): Promise<void> {
   ok('质疑面压到 140 字', decayedCharBudget(1000, 1, true) === 140)
   ok('质疑不抬高原预算', decayedCharBudget(100, 0, true) === 100)
   ok('衰减不低于 40 字', decayedCharBudget(50, 2, false) === 40)
+  ok('项目类二次追问 1000→500', decayedCharBudget(1000, 1, false) === 500)
+  ok('项目类三次追问 1000→300', decayedCharBudget(1000, 2, false) === 300)
+  ok('通用类二次追问 200→100', decayedCharBudget(200, 1, false) === 100)
+  ok('通用类三次追问 200→60', decayedCharBudget(200, 2, false) === 60)
   ok('质疑信号命中', detectChallengeSignal('你这个不对吧'))
   ok('普通问题不误判质疑', !detectChallengeSignal('项目难点是什么'))
 
