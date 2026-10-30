@@ -579,7 +579,19 @@ export function buildSystemPrompt(params: {
    * 就是因为放在开头）。后置还有个副作用：动态内容在前，LENGTH 行变化不再破坏
    * 前缀缓存 —— DeepSeek 实测同一多轮会话从 0 命中提升到 128 tokens。
    */
-  const parts: string[] = [`${ROLE_AND_FORMAT}\n\n${typeBlock}${FOLLOW_UP_HANDLING}`]
+  /**
+   * 首句必须带可量化的结论：提示板的首句高亮会把数字渲染成胶囊，
+   * 首句全是形容词时高亮就退化成普通加粗（真实输出里多次出现）。
+   * 寒暄/确认类不适用（20 字上限，要求数字只会逼模型编）。
+   */
+  const firstSentenceRule =
+    questionType === 'greeting' || questionType === 'confirm'
+      ? ''
+      : '\n\nFIRST SENTENCE RULE: the first sentence must be the core conclusion AND must contain at least one quantified detail (30%, 200ms, 2个, 3人, 400 毫秒). Only use a number that the facts support; if no number is supported, use the most concrete specific fact available — never invent a metric.'
+
+  const parts: string[] = [
+    `${ROLE_AND_FORMAT}\n\n${typeBlock}${FOLLOW_UP_HANDLING}${firstSentenceRule}`
+  ]
 
   if (context.trim()) {
     parts.push(

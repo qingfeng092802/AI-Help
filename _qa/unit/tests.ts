@@ -369,6 +369,10 @@ async function main(): Promise<void> {
   )
   ok('追问附录不随参数变化（空库也有）', buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [] }).includes('FOLLOW-UP HANDLING'))
   const lengthAtEnd = buildSystemPrompt({ context: '背景', knowledgeBases: kb, activeIDs: ['kb1'], recentTurns: turns })
+  const metricPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'technical' })
+  ok('首句量化要求出现在技术题', metricPrompt.includes('FIRST SENTENCE RULE'))
+  const metricGreetingPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'greeting' })
+  ok('寒暄题不加首句量化要求', !metricGreetingPrompt.includes('FIRST SENTENCE RULE'))
   ok('LENGTH 行在动态内容之后', lengthAtEnd.lastIndexOf('- HARD LENGTH CAP:') > lengthAtEnd.lastIndexOf('Selected Knowledge Bases'), String(lengthAtEnd.lastIndexOf('- HARD LENGTH CAP:')))
   ok('历史格式未被附录破坏', withHistory.includes('Interviewer: Q4') && withHistory.includes('My previous answer: A4'))
 
