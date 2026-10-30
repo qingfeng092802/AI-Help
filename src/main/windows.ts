@@ -282,12 +282,23 @@ function applyOverlayBounds(bounds: Electron.Rectangle, target: { width: number;
 }
 
 export function setOverlayCollapsed(collapsed: boolean): boolean {
-  overlayCollapsed = collapsed
   const current = getOverlayWindow()
-  if (!current) return collapsed
+  const bounds = current?.getBounds()
+
+  /**
+   * 收起前先记住**实际 bounds**，展开时按它恢复。
+   * 启动时注入的 rememberedSize 来自设置里的「请求尺寸」，高分屏下窗口实际
+   * bounds 会差几个像素（本机 175% 缩放：请求 620 → 实际 624）——按请求值
+   * 恢复就会让每次收展都缩掉几像素。
+   */
+  if (current && bounds && collapsed && !overlayCollapsed) {
+    rememberOverlaySize(bounds.width, bounds.height)
+  }
+
+  overlayCollapsed = collapsed
+  if (!current || !bounds) return collapsed
 
   const target = collapsed ? OVERLAY_COLLAPSED : rememberedSize ?? OVERLAY_EXPANDED
-  const bounds = current.getBounds()
 
   // 兼容模式下「收起成圆环」必须换透明窗口，否则圆环外是深色方块
   const wantRingMode = collapsed && overlayOpaque

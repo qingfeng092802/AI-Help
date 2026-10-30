@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { selectActiveSession } from '@shared/sessions'
-import type { ConversationTurn, InterviewSession } from '@shared/types'
+import type { AppSettings, ConversationTurn, InterviewSession } from '@shared/types'
 import Markdown from '../components/Markdown'
+import { applyThemeToDom, watchSystemTheme } from '../lib/theme'
 import { FRAGMENT_MERGE_MS, isImmediateQuestion, MAX_PENDING_MS } from '@shared/utterances'
 import { useAudioCapture } from './useAudioCapture'
 
@@ -450,24 +451,31 @@ export default function OverlayApp(): JSX.Element {
 
   /* ------------------------------ 副作用 ------------------------------ */
 
+  /** 提示板自己的窗口不会走主窗口那套 store，主题要在这里单独应用一次 */
+  const themeRef = useRef<AppSettings['theme']>('dark')
+  const applySettingsToView = useCallback((settings: AppSettings): void => {
+    themeRef.current = settings.theme
+    applyThemeToDom(settings.theme)
+    setFontSize(settings.overlayFontSize)
+    setOpacity(settings.overlayOpacity)
+  }, [])
+
   useEffect(() => {
     void refreshSession()
-    void window.api.settings.get().then((settings) => {
-      setFontSize(settings.overlayFontSize)
-      setOpacity(settings.overlayOpacity)
-    })
-  }, [refreshSession])
+    void window.api.settings.get().then(applySettingsToView)
+  }, [refreshSession, applySettingsToView])
 
-  /* 设置页改了字号/透明度后同步过来 */
+  /* 设置页改了字号/透明度/主题后同步过来 */
   useEffect(() => {
     window.api.on('settings:changed', () => {
-      void window.api.settings.get().then((settings) => {
-        setFontSize(settings.overlayFontSize)
-        setOpacity(settings.overlayOpacity)
-      })
+      void window.api.settings.get().then(applySettingsToView)
     })
-    return () => window.api.off('settings:changed')
-  }, [])
+    const unwatchTheme = watchSystemTheme(() => themeRef.current)
+    return () => {
+      window.api.off('settings:changed')
+      unwatchTheme()
+    }
+  }, [applySettingsToView])
 
   useEffect(() => {
     window.api.on('asr:status', (payload) => {

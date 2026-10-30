@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { AppSettings, InterviewSession, KnowledgeBase, KnowledgeEntry } from '@shared/types'
+import { applyThemeToDom, watchSystemTheme } from './theme'
 
 export type PageKey = 'setup' | 'mock' | 'knowledge' | 'overlay' | 'history' | 'settings'
 
@@ -82,15 +83,6 @@ interface AppState {
   applySettings: (next: AppSettings) => void
   applyKnowledgeBase: (kb: KnowledgeBase) => void
   applyEntry: (kbId: string, entry: KnowledgeEntry) => void
-}
-
-/** 把主题变量写到 <html> 上 */
-function applyThemeToDom(theme: AppSettings['theme']): void {
-  const root = document.documentElement
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-  const dark = theme === 'dark' || (theme === 'system' && prefersDark)
-  root.classList.toggle('theme-dark', dark)
-  root.classList.toggle('theme-light', !dark)
 }
 
 const DRAFT_KEY = 'interview-assistant-draft'
@@ -233,9 +225,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 }))
 
 // 系统主题变化时，如果设置为「跟随系统」则同步刷新
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-  const { settings, applyTheme } = useAppStore.getState()
-  if (settings?.theme === 'system') applyTheme()
-})
+watchSystemTheme(() => useAppStore.getState().settings?.theme)
 
 export { EMPTY_DRAFT }
