@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.4-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.6-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-832%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-855%20passing-brightgreen">
 </p>
 
 ![历史记录：每场面试的问答与评分](docs/images/history.png)
@@ -128,6 +128,15 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 | `Alt+Shift+M` / `S` / `X` | 麦克风 / 系统音频 / 静音 |
 
 提示板页有「屏幕共享时隐藏提示板」开关（默认关闭）。开启后，主窗口和提示板都会设置内容保护（Windows 上对应 `WDA_EXCLUDEFROMCAPTURE`），对 Zoom / Teams / 腾讯会议这类系统级画面捕获有效；手机拍屏、外接采集卡不在防护范围内。
+
+## 2.0.6 修复
+
+- 设计/技术/概念题先给这一类系统的通用最佳实践，简历只作末尾一句例子；题目点名 Youtu-Agent、claude-plugins 等新技术时，主体必须是该技术，不能用自己的旧项目套壳。
+- 多问必答：题目有多个问号、斜杠并列或括号维度清单时，用户消息里直接给出 `1. 接口 / 2. 前端 / ...` 分项骨架，每项独立编号并带动作 + 验收依据；design 多分项预算按分项数放宽（3 项 420 字、5 项 460 字），不再把最后一项截掉。
+- 禁止独占性夸大：不再出现「完全是我一个人独立完成」「没有团队」「就是我一个人从设计到实现」，严格按简历角色描述。
+- 嵌套新项目先解析机制；细节不足时用「我推测它的核心机制是……」，禁止一句话带过。
+- 修复「学员反馈没听懂」被当成面试官质疑、把 design 预算压到 140 字的问题；转述/引号内的反馈不再触发质疑预算。
+- 真实冒烟：Q1 76、Q5 83（137→422 字，1/2/3 覆盖没听懂/跑不通/迭代依据）、Q11 86（478 字，五项齐全）、Q16 79、Q18 92（无排他表述）；5 题均分 83.2。
 
 ## 2.0.4 修复
 
@@ -251,7 +260,7 @@ NESER STORES      -> vector store
 
 | 判据 | 范围 / 方法 | 读数 | 日期 |
 | --- | --- | --- | --- |
-| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 832 / 832 | 2026-10-31 |
+| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 855 / 855 | 2026-10-31 |
 | UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 24 / 24 | 2026-10-31 |
 | 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |

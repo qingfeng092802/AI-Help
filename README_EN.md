@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.4-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.6-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-832%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-855%20passing-brightgreen">
 </p>
 
 ![History: questions, answers and scores for every session](docs/images/history.png)
@@ -128,6 +128,15 @@ The overlay is shown with `showInactive()`: clicking it does not push the interv
 | `Alt+Shift+M` / `S` / `X` | Microphone / system audio / mute |
 
 The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
+
+## Fixes in 2.0.6
+
+- Design/technical/concept answers now start from the general best practice for that class of system; the resume appears only as a final example. When the question names a new technology (Youtu-Agent, claude-plugins, etc.), that technology must be the subject — never an old project used as a shell.
+- Multi-part coverage: when a question contains several question marks, slash-separated items or a parenthesized dimension list, the user message now carries an explicit `1. interface / 2. frontend / ...` skeleton, and every item gets its own numbered action plus acceptance check; multi-part design budgets scale with the item count (420 chars for 3 items, 460 for 5), so the last item is no longer trimmed away.
+- No exclusive overclaims: "I did the whole thing alone", "there was no team" and similar claims are banned; the answer must follow the role stated in the resume.
+- Nested new projects are parsed before the design: when details are unavailable, the answer says "my inference is that its core mechanism is ..." instead of dismissing it in one line.
+- Fixed "students said they did not understand" being misread as an interviewer challenge, which had capped the design budget at 140 characters; reported or quoted feedback no longer triggers the challenge budget.
+- Real smoke: Q1 76, Q5 83 (137→422 chars; points 1/2/3 cover did-not-understand / cannot-run / iteration basis), Q11 86 (478 chars, all five items), Q16 79, Q18 92 (no exclusive claims); five-question average 83.2.
 
 ## Fixes in 2.0.4
 
@@ -251,7 +260,7 @@ One term per line, `Chinese=English` or `Chinese | English`; the paired form reg
 
 | Check | Scope / method | Reading | Date |
 | --- | --- | --- | --- |
-| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 832 / 832 | 2026-10-31 |
+| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 855 / 855 | 2026-10-31 |
 | UI e2e | Playwright driving real Electron, AI via a local stub | 24 / 24 | 2026-10-31 |
 | Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |
