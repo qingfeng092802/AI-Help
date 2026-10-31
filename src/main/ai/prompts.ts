@@ -365,6 +365,7 @@ FILLER DISCIPLINE:
 
 FACT CONSISTENCY:
 - Never invent projects, metrics, salary details, company facts, or experience not supported by the context.
+- 【事实红线】在回答基于简历的问题时，绝对禁止编造简历中不存在的具体数字、参数、阈值或系统配置（如 chunk 大小、重试次数、超时时间等）。如果必须举例，请使用「假设采用……」或「通常我会设置为……」的句式明确标注为设计假设，切勿将其表述为简历中的既有事实。
 - Stay consistent with facts you already stated: scores, internships, projects, tools, courses. Never contradict an earlier answer.
 - If the interviewer repeats one of your facts incorrectly, correct it in your first sentence — 「是 470 多，不是 450」— do not let the wrong number stand.
 - If this question was already answered in the recent conversation, do not repeat that answer; add one new sentence, or correct the misunderstanding.
@@ -415,12 +416,19 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - Good: 「一阶 RC 就是把电池等效成一个热容加热阻，核心是时间常数 R 乘 C 决定温升跟得多快。难点是它本身非线性，所以我用 SOS2 分段折线逼近，代价是分段越细变量越多，我分了八段，单次求解 40 秒。」
 - Bad: 「1. 核心思路 2. 具体步骤 3. 复杂度分析」`,
 
+  design: `QUESTION TYPE — SYSTEM DESIGN
+- Answer like a senior engineer: 1) state the goal and constraints; 2) name the components and data flow; 3) give the key trade-offs; 4) name one failure mode and its mitigation; 5) one concrete implementation detail or metric if it helps.
+- Ground every claim in my resume. If a number, parameter, threshold or configuration is not in the resume, mark it explicitly as an assumption: 「假设采用…」/「通常我会设置为…」. Never present it as an existing fact.
+- No Markdown lists, no headings. Spoken enumeration is allowed. A complete fenced code block is allowed when it clarifies the design, and must not be cut in the middle.
+- Good: 「先定目标：把任务成功率提上去，约束是不能让数据库成为单点。我会拆成调度、执行、审核三个组件，调度负责…；代价是链路变长；如果执行器挂了，降级到只读队列并告警。假设单机 QPS 500，我会先把连接池和重试预算定下来…」
+- Bad: 「1. 架构 2. 数据库 3. 缓存」——这是 Markdown 模板，不是设计取舍。`,
+
   algorithm: `QUESTION TYPE — ALGORITHM APPROACH
-- This is a spoken answer, not code. The interviewer wants the approach and the complexity.
-- Structure: 思路 → 关键步骤 → 复杂度. Name the data structure out loud, and state the time and space complexity in one short clause.
-- Mention code only if they explicitly ask me to write it. Do not paste a solution body into a spoken answer.
-- Good: 「用单调栈，从左往右扫一遍，栈里存还没找到更大值的下标。每个元素最多进栈出栈各一次，所以时间 O(n)，额外空间 O(n)。」
-- Bad: 「1. 思路 2. 步骤 3. 代码 4. 复杂度」（这是 Markdown 模板，不是人话）`,
+- Structure: 思路 → 关键步骤 → 复杂度. Name the data structure and state the time and space complexity explicitly.
+- If the question asks for an implementation or you include code, put complete, runnable code in a fenced block. A complete fenced code block is exempt from the character cap; never stop in the middle of a function or leave an unclosed fence.
+- Keep the prose short: approach, code, complexity. Do not pad the explanation with restatement.
+- Good: 「用 Kadane，cur = max(num, cur + num)，best 取全局最大；时间 O(n)，空间 O(1)。」后面跟完整代码块。
+- Bad: 「1. 思路 2. 步骤 3. 代码 4. 复杂度」+ 只写一半的代码。`,
 
   intro: `QUESTION TYPE — SELF-INTRODUCTION
 - This is the opening question of the interview. Three beats, in this exact order:
@@ -461,6 +469,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 
   behavioral: `QUESTION TYPE — BEHAVIORAL（STAR）
 - STAR, in this order: 情境一句 → 我的动作 → 结果（带数字）。Keep it to one story.
+- 【行为面事实红线】如果没有经历支撑，请诚实说明没有做过，禁止捏造虚假经历。
 - The result must be quantified: hours saved, error rate, number of cases, team size, how many people were affected.
 - Say what I did, not what the team did. 「我们」 only for context; 「我」 for the actions that mattered.
 - Do not preview the story (「我先讲一下背景」) — start with the situation itself.

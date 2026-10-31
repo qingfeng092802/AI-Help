@@ -19,6 +19,7 @@ export type QuestionType =
   | 'duplicate'
   | 'fact'
   | 'technical'
+  | 'design'
   | 'algorithm'
   | 'intro'
   | 'project'
@@ -33,6 +34,7 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   duplicate: '重复提问',
   fact: '事实/是非',
   technical: '技术原理',
+  design: '系统设计',
   algorithm: '算法思路',
   intro: '自我介绍',
   project: '项目介绍',
@@ -104,13 +106,27 @@ const ALGORITHM =
   /(手撕|写个|写一个|代码实现|实现一下|给出代码|写出代码|时间复杂度|空间复杂度|leetcode|coding|这道题|这题|算法题|编程题|给个思路|讲讲思路)/
 
 /**
+ * 系统设计信号。
+ *
+ * 2026-10-31：真实简历 23 题里，架构/权限/限流/分表/缓存一致性这类问题
+ * 全被归到 technical/general 的 200 字预算，答案只能停在摘要层。
+ * design 独立成类后给 400 字，并允许代码块突破上限。
+ *
+ * 刻意不收裸「缓存」「数据库」「索引」「一致性」：它们太泛，
+ * 「Redis 缓存雪崩怎么防」这类原理题应该继续走 technical。
+ * 只收能明确指向方案设计的组合词。
+ */
+const DESIGN =
+  /(系统设计|方案设计|整体架构|架构设计|技术选型|选型|权限隔离|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|记忆设计|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由)/i
+
+/**
  * 行为面信号：冲突、失败、团队、动机、自我评价。
  *
  * **项目讲述已从这里拆走**（见 `PROJECT`）。行为面要的是 STAR 故事，
  * 项目介绍要的是完整技术叙事，两者结构和篇幅差五倍，混在一起必然有一头走形。
  */
 const BEHAVIORAL =
-  /(冲突|失败|团队|最难|挑战|压力|缺点|优点|不足|离职|辞职|职业规划|加班|领导|同事|沟通|协作|承担责任|犯错|复盘|最有成就|成就|遗憾|为什么离开|换工作|抗压|跨部门|独立完成|带人|管理经验|遇到的最大困难)/
+  /(冲突|失败|团队|最难|挑战|压力|缺点|优点|不足|短板|离职|辞职|职业规划|加班|领导|同事|沟通|协作|承担责任|犯错|复盘|最有成就|成就|遗憾|为什么离开|换工作|抗压|跨部门|独立完成|带人|管理经验|遇到的最大困难)/
 
 /**
  * 项目介绍：单独成类，**唯一允许长篇大论的题型**。
@@ -206,6 +222,7 @@ export function classifyQuestionType(input: QuestionTypeInput): QuestionType {
   if (GREETING_PARTS.test(core)) return 'greeting'
   if (CONFIRM_PARTS.test(core)) return 'confirm'
   if (ALGORITHM.test(core)) return 'algorithm'
+  if (DESIGN.test(core)) return 'design'
   if (TECHNICAL.test(core)) return 'technical'
   if (FACT.test(core)) return 'fact'
   if (INTRO.test(core)) return 'intro'
@@ -331,9 +348,10 @@ export interface QuestionBudget {
  *
  *   寒暄 / 确认          ≤20 字     （5 秒内）
  *   简单事实 / 是非题     30–60 字   （10–15 秒）  → 取上限 60
- *   技术原理解释        100–150 字  （30 秒左右）  → 取上限 150（已改为 180，见下）
+ *   技术原理解释        100–150 字  （30 秒左右）  → 取上限 150（已改为 200，见下）
+ *   系统设计            ≤400 字     （90 秒左右）  → 2026-10-31 新增独立题型
  *   行为面（STAR）      150–200 字  （45 秒左右）  → 取上限 200
- *   算法题思路          150–250 字  （1 分钟内）   → 取上限 250
+ *   算法题（含代码）    ≤800 字     （代码块豁免）  → 2026-10-31 从 250 上调
  *   简短自我介绍        200–250 字  （60 秒左右）
  *   标准自我介绍        300–350 字  （90 秒左右）  → intro 取上限 350，
  *                                                   提示词里按「简短/标准」分档
@@ -385,7 +403,10 @@ export const QUESTION_BUDGETS: Record<QuestionType, QuestionBudget> = {
   duplicate: { maxChars: 80, minTokens: 200 },
   fact: { maxChars: 60, minTokens: 200 },
   technical: { maxChars: 200, minTokens: 500 },
-  algorithm: { maxChars: 250, minTokens: 650 },
+  /** 系统设计：400 字，够讲清组件/取舍/失败模式，但不至于变成论文 */
+  design: { maxChars: 400, minTokens: 1000 },
+  /** 算法：800 字 + 1800 tokens，给完整代码块留出空间 */
+  algorithm: { maxChars: 800, minTokens: 1800 },
   intro: { maxChars: 350, minTokens: 900 },
   project: { maxChars: 1000, minTokens: 2500 },
   company: { maxChars: 200, minTokens: 550 },
@@ -444,6 +465,18 @@ function fillByClause(sentence: string, budget: number): string {
 }
 
 /**
+ * 回答里只要出现代码围栏，就不做字数/收尾裁剪。
+ *
+ * 2026-10-31 真实简历测试：Q5 的 Python 代码停在 `from typing import TypedDict`，
+ * Q23 的代码停在 `if not nums`，都是 trim 在代码块中间切的。代码被切一半
+ * 比答案超字数更糟：面试官无法判断候选人到底会不会写。token 上限已经在
+ * algorithm/design 两档上调，这里直接放行整段。
+ */
+function containsCodeFence(text: string): boolean {
+  return String(text ?? '').includes('```')
+}
+
+/**
  * 按句截断到字数上限。
  *
  * 为什么需要硬截断：真实测试（2026-10-19，DeepSeek）里，提示词写了
@@ -452,6 +485,7 @@ function fillByClause(sentence: string, budget: number): string {
  * 中文 tokenizer 比「1 字 2 token」的估计省得多。
  *
  * 规则：
+ *  - 只要出现代码围栏，整段放行（见 `containsCodeFence`）；
  *  - 按 `。！？；!?;\n` 切句，优先保留完整句；
  *  - 剩下的位置连一整句都放不下、而当前内容又不足预算六成时，按分句补满
  *    （见 `fillByClause`），末尾补句号；
@@ -472,6 +506,8 @@ export function trimToCharBudget(text: string, maxChars: number): TrimResult {
   const source = String(text ?? '').trim()
   if (!source || maxChars <= 0) return { text: source, trimmed: false }
   if (countAnswerChars(source) <= maxChars) return { text: source, trimmed: false }
+  /** 代码块优先于字数：只要出现围栏就整段放行 */
+  if (containsCodeFence(source)) return { text: source, trimmed: false }
 
   const sentences = source
     .split(/(?<=[。！？；!?;\n])/)
@@ -516,6 +552,11 @@ export function trimToCharBudget(text: string, maxChars: number): TrimResult {
 export function tidyAnswerTail(text: string): TrimResult {
   const source = String(text ?? '').trim()
   if (!source) return { text: source, trimmed: false }
+  /**
+   * 代码块收尾可能是 ```，不是标点；继续按「最后一个停顿点」切会把
+   * 代码和结束围栏一起切掉。只要出现围栏就整段放行。
+   */
+  if (containsCodeFence(source)) return { text: source, trimmed: false }
   /** 正常收尾：句末标点，允许再跟一个收尾引号/括号 */
   if (/[。！？!?…；;]["'”’』」）)]?$/.test(source)) {
     return { text: source, trimmed: false }
@@ -567,8 +608,10 @@ export const LENGTH_INSTRUCTIONS: Record<QuestionType, string> = {
     '- HARD LENGTH CAP: ≤60 Chinese characters (one sentence, two at most). Lead with the answer itself — 「是」/「不是」/「能实习六个月」— then one clause of qualification only if it changes the answer. A yes/no question is not an invitation to tell a story.',
   technical:
     '- HARD LENGTH CAP: ≤200 Chinese characters (about five to six spoken sentences, roughly 40 seconds). Aim for 180-190, never past 200. Mechanism, then one trade-off, then a checkable detail — a tool, a parameter, or a number. Stop when the mechanism is clear; do not pad the extra room with restatement.',
+  design:
+    '- HARD LENGTH CAP: ≤400 Chinese characters (about 90 seconds) when the answer is prose. Structure: goal and constraints → components / data flow → key trade-offs → one failure mode and mitigation. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption («假设采用…» / «通常我会设置为…»); never present it as an existing fact.',
   algorithm:
-    '- HARD LENGTH CAP: ≤250 Chinese characters (about six to seven spoken sentences, roughly 60 seconds). 思路 → 关键步骤 → 复杂度. Name the data structure and the complexity out loud; that is what the interviewer is listening for. Do not paste code unless asked.',
+    '- HARD LENGTH CAP: ≤800 Chinese characters (roughly 2–3 minutes of speech). Structure: 思路 → 关键步骤 → 复杂度. If the question asks for an implementation or you include code, put complete runnable code in a fenced block; a complete fenced code block is exempt from the character cap and must not be trimmed. State time and space complexity.',
   intro:
     '- HARD LENGTH CAP: ≤350 Chinese characters (about nine to ten spoken sentences, roughly 90 seconds). If the interviewer asks for a 简短 / 简单 version, stop at 250 characters (about 60 seconds). Three beats, each getting a full sentence or two: what I am now → ONE hardest piece of evidence with a number or a tool name → why it fits this role. FLOOR: under 200 characters means a beat was skipped, usually the evidence one — do not stop there. Do not open a list you cannot finish: "我做过两个项目，第一个是…" with no second project reads worse than naming one and telling it properly — in an introduction, one piece of evidence told fully beats two announced and abandoned. Every claim needs a fact behind it; a self-introduction made of adjectives is a failed answer.',
   project:

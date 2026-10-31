@@ -65,6 +65,9 @@ test('点「开始面试」后：会话落库、提示板出现并进入「当�
 
   await main.locator('[data-testid="setup-role"]').fill('仿真与 AI 应用助理工程师')
   await main.locator('[data-testid="setup-jd"]').fill('储能系统建模、MILP 调度、AI 应用落地。')
+  await main
+    .locator('[data-testid="setup-resume"]')
+    .fill('张三，2026 届本科；Trinity 多 Agent 评测，做了 1,108 条 Mock 用例。')
   await main.locator('[data-testid="setup-start"]').click()
 
   // 主窗口：按钮从「开始面试」变成「结束面试」
@@ -81,6 +84,8 @@ test('点「开始面试」后：会话落库、提示板出现并进入「当�
   const session = dbOrNull()!.sessions[0]
   expect(session.title).toContain('仿真与 AI 应用助理工程师')
   expect(session.turns).toHaveLength(0)
+  expect(session.context).toContain('候选人简历')
+  expect(session.context).toContain('Trinity 多 Agent 评测')
 })
 
 test('提问 → 命中知识库 → 答案由 Stub 返回 → 落库并渲染到悬浮窗', async () => {

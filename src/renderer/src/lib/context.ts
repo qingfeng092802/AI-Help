@@ -17,6 +17,11 @@ export function buildInterviewContext(draft: SetupDraft): string {
   const parts: string[] = []
   if (draft.role.trim()) parts.push(`目标岗位：${draft.role.trim()}`)
   if (draft.jd.trim()) parts.push(`岗位描述（JD）：\n${draft.jd.trim()}`)
+  /**
+   * 简历和 JD 同级注入：`ai:ask` 只读 session.context，
+   * 这里不拼的话，准备页填的简历只够「一键生成自我介绍」用，实时题一个字都拿不到。
+   */
+  if (draft.resume.trim()) parts.push(`候选人简历：\n${draft.resume.trim()}`)
   if (draft.companyName.trim()) parts.push(`公司名称：${draft.companyName.trim()}`)
   if (draft.companyUrl.trim()) parts.push(`公司官网：${draft.companyUrl.trim()}`)
   if (draft.companyNotes.trim()) parts.push(`公司备注：\n${draft.companyNotes.trim()}`)

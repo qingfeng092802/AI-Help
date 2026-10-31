@@ -1320,11 +1320,11 @@ async function main(): Promise<void> {
     '事实题分支禁止讲故事',
     QUESTION_TYPE_BLOCKS.fact.includes('do not turn it into a story')
   )
-  // 算法题给的是思路，不是代码
+  // 算法题要求复杂度；代码块完整时允许超字数
   ok(
-    '算法题分支要求口述复杂度',
+    '算法题分支要求复杂度并允许完整代码',
     QUESTION_TYPE_BLOCKS.algorithm.includes('complexity') &&
-      QUESTION_TYPE_BLOCKS.algorithm.includes('not code')
+      QUESTION_TYPE_BLOCKS.algorithm.includes('complete, runnable code')
   )
 
   /* ---------- I-5. 每种题型都拼进对应分支 ---------- */
@@ -1333,6 +1333,7 @@ async function main(): Promise<void> {
     intro: 'SELF-INTRODUCTION',
     project: 'PROJECT WALKTHROUGH',
     fact: 'FACT / YES-NO',
+    design: 'SYSTEM DESIGN',
     algorithm: 'ALGORITHM APPROACH',
     technical: 'TECHNICAL PRINCIPLE'
   }
@@ -2604,6 +2605,7 @@ async function main(): Promise<void> {
   const baseDraft = {
     role: 'AI 应用开发工程师',
     jd: '要求熟悉 LLM 应用开发',
+    resume: '三年 AI 应用开发，做过 RAG 与多 Agent 评测。',
     companyName: '赋范空间',
     companyUrl: '',
     companyNotes: '',
@@ -2614,6 +2616,14 @@ async function main(): Promise<void> {
   ok('空壳摘要不进 context', !dirtyContext.includes('公司调研摘要'))
   ok('空壳摘要正文不进 context', !dirtyContext.includes('资料未提及'))
   ok('岗位与公司名照旧保留', dirtyContext.includes('目标岗位') && dirtyContext.includes('赋范空间'))
+  ok(
+    '候选人简历与 JD 同级进入 context',
+    dirtyContext.includes('候选人简历') && dirtyContext.includes('多 Agent 评测')
+  )
+  ok(
+    '空简历不产生空段',
+    !buildInterviewContext({ ...baseDraft, resume: '   ' }).includes('候选人简历')
+  )
   const cleanContext = buildInterviewContext({
     ...baseDraft,
     research: '公司主做 AI 应用培训，公开课是主要产品线。'
@@ -3252,6 +3262,110 @@ kind: interview-tips
     '注入链路：未命中时保持原 LENGTH 结尾',
     noTipPrompt.trimEnd().endsWith(LENGTH_INSTRUCTIONS.behavioral),
     noTipPrompt.slice(-80)
+  )
+
+  console.log('')
+  console.log('==================== W. 2.0.2 修复 ====================')
+  ok(
+    '算法题预算提升到 800 字',
+    QUESTION_BUDGETS.algorithm.maxChars === 800 &&
+      QUESTION_BUDGETS.algorithm.minTokens >= QUESTION_BUDGETS.algorithm.maxChars * 2
+  )
+  ok(
+    '系统设计预算 400 字',
+    QUESTION_BUDGETS.design.maxChars === 400 &&
+      QUESTION_BUDGETS.design.minTokens >= QUESTION_BUDGETS.design.maxChars * 2
+  )
+  ok('算法 LENGTH 行同步 800', LENGTH_INSTRUCTIONS.algorithm.includes('≤800'))
+  ok('设计 LENGTH 行同步 400', LENGTH_INSTRUCTIONS.design.includes('≤400'))
+
+  ok(
+    '系统设计题被判 design',
+    classifyQuestionType({
+      text: '如果要把 SQLite 迁到 MySQL，核心表和索引怎么设计？',
+      isDuplicate: false,
+      hasScreenshot: false
+    }) === 'design'
+  )
+  ok(
+    'LangGraph 路由题被判 design',
+    classifyQuestionType({
+      text: '用 LangGraph 编排时节点、边和路由怎么设计？',
+      isDuplicate: false,
+      hasScreenshot: false
+    }) === 'design'
+  )
+  ok(
+    'Chunk/Overlap 题被判 design',
+    classifyQuestionType({
+      text: 'Trinity 的 Chunk 和 Overlap 怎么选？',
+      isDuplicate: false,
+      hasScreenshot: false
+    }) === 'design'
+  )
+  ok(
+    '技术原理题仍判 technical',
+    classifyQuestionType({
+      text: 'Redis 缓存雪崩怎么防？',
+      isDuplicate: false,
+      hasScreenshot: false
+    }) === 'technical'
+  )
+  ok(
+    '缺点题仍判 behavioral',
+    classifyQuestionType({
+      text: '你最大的缺点是什么？',
+      isDuplicate: false,
+      hasScreenshot: false
+    }) === 'behavioral'
+  )
+  ok(
+    '短板题仍判 behavioral',
+    classifyQuestionType({
+      text: '你项目最大的短板是什么？',
+      isDuplicate: false,
+      hasScreenshot: false
+    }) === 'behavioral'
+  )
+
+  const codeAnswer =
+    '先给思路。\n```python\ndef max_subarray_sum(nums):\n    return max(nums)\n```\n复杂度 O(n)。'
+  const codeTrim = trimToCharBudget(codeAnswer, 20)
+  ok('代码块免字数裁剪', codeTrim.text === codeAnswer && codeTrim.trimmed === false)
+  const unclosedCode = '思路如下。\n```python\ndef max_subarray_sum(nums):\n    return max(nums)'
+  ok(
+    '未闭合代码块也不在 trim 里二次切断',
+    trimToCharBudget(unclosedCode, 20).text === unclosedCode
+  )
+  const codeTidy = tidyAnswerTail('说明。\n```ts\nconst a = 1\n```')
+  ok('代码块免收尾裁剪', codeTidy.text.includes('```') && codeTidy.text.endsWith('```'))
+  ok('无代码仍走原收尾逻辑', tidyAnswerTail('第一句话已经完整写在这里。第二句没写完').text === '第一句话已经完整写在这里。')
+
+  const redLinePrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [] })
+  ok(
+    '全局事实红线存在',
+    redLinePrompt.includes('【事实红线】') &&
+      redLinePrompt.includes('假设采用') &&
+      redLinePrompt.includes('通常我会')
+  )
+  const designPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'design'
+  })
+  ok('design 题型块存在', designPrompt.includes('QUESTION TYPE — SYSTEM DESIGN'))
+  ok('design 提示词带 400 字上限', designPrompt.includes('≤400'))
+  const behavioralPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'behavioral'
+  })
+  ok(
+    '行为面诚实规则存在',
+    behavioralPrompt.includes('【行为面事实红线】') &&
+      behavioralPrompt.includes('禁止捏造虚假经历')
   )
 
   console.log('\n==================== 汇总 ====================')
