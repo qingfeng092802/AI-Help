@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.7-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.8-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-875%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-907%20passing-brightgreen">
 </p>
 
 ![历史记录：每场面试的问答与评分](docs/images/history.png)
@@ -128,6 +128,14 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 | `Alt+Shift+M` / `S` / `X` | 麦克风 / 系统音频 / 静音 |
 
 提示板页有「屏幕共享时隐藏提示板」开关（默认关闭）。开启后，主窗口和提示板都会设置内容保护（Windows 上对应 `WDA_EXCLUDEFROMCAPTURE`），对 Zoom / Teams / 腾讯会议这类系统级画面捕获有效；手机拍屏、外接采集卡不在防护范围内。
+
+## 2.0.8 修复
+
+- System Prompt 按 KV Cache 前缀重排：`ROLE → 背景 → 知识库 → FOLLOW-UP` 固定在前，历史、题型、长度和命中答案后置；单测断言前缀逐字一致。
+- 删除重复的 `SYSTEM DESIGN (HYBRID)`，design 不再硬编码 Trinity/LangGraph；所有 prompt 禁止问号，多分项题不再与八股模板冲突。
+- 首句规则按题型分型：经历题首句给真实结果数字，知识/设计题首句给定义或结论；代码语言从简历/JD 推断；评分建议改用真实数据占位符；自我介绍统一三段式。
+- 同一 10 道热点题、每版两跑：2.0.7 均分 77.65，2.0.8 均分 80.05（+2.40）；Q4 40→82、Q1 70.5→89，但 Q7/Q10 回退，生成波动明显。
+- 单测 907 / 907，e2e 24 / 24；完整对比见 `docs/PROMPT-COMPARISON-2.0.7-vs-2.0.8.md`。
 
 ## 2.0.7 修复
 
@@ -269,7 +277,7 @@ NESER STORES      -> vector store
 
 | 判据 | 范围 / 方法 | 读数 | 日期 |
 | --- | --- | --- | --- |
-| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 875 / 875 | 2026-10-31 |
+| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 907 / 907 | 2026-10-31 |
 | UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 24 / 24 | 2026-10-31 |
 | 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |

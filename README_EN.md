@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.7-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.8-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-875%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-907%20passing-brightgreen">
 </p>
 
 ![History: questions, answers and scores for every session](docs/images/history.png)
@@ -128,6 +128,14 @@ The overlay is shown with `showInactive()`: clicking it does not push the interv
 | `Alt+Shift+M` / `S` / `X` | Microphone / system audio / mute |
 
 The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
+
+## Fixes in 2.0.8
+
+- Reordered the system prompt around a stable KV-cache prefix: `ROLE → background → knowledge bases → FOLLOW-UP` stays fixed; history, question type, length and answer-source sections move after it. Unit tests assert the prefix is byte-identical across question types and history.
+- Removed the duplicate `SYSTEM DESIGN (HYBRID)` section and the hardcoded Trinity/LangGraph wording. All prompts now ban question marks, and multi-part questions no longer inherit the conflicting baguwen template.
+- First-sentence rules are now type-aware: experience answers start with a real result metric, knowledge/design answers start with a definition or conclusion. Code language is inferred from the resume/JD; suggested answers use real-data placeholders; self-introduction is three sections.
+- Same 10 hot-topic questions, two runs per version: 2.0.7 averaged 77.65, 2.0.8 averaged 80.05 (+2.40). Q4 improved 40→82 and Q1 70.5→89, while Q7/Q10 regressed and run-to-run variance is high.
+- Unit tests 907 / 907, e2e 24 / 24; full comparison in `docs/PROMPT-COMPARISON-2.0.7-vs-2.0.8.md`.
 
 ## Fixes in 2.0.7
 
@@ -269,7 +277,7 @@ One term per line, `Chinese=English` or `Chinese | English`; the paired form reg
 
 | Check | Scope / method | Reading | Date |
 | --- | --- | --- | --- |
-| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 875 / 875 | 2026-10-31 |
+| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 907 / 907 | 2026-10-31 |
 | UI e2e | Playwright driving real Electron, AI via a local stub | 24 / 24 | 2026-10-31 |
 | Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |

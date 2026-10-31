@@ -1,6 +1,6 @@
 # 更新日志
 
-**当前版本 2.0.7**（2026-10-31）
+**当前版本 2.0.8**（2026-10-31）
 
 这份文档记录**每一个版本改了什么、为什么改、改完的实测数字**。写法统一成四段：
 
@@ -17,6 +17,7 @@
 
 | 版本 | 日期 | 主题 | 单测 |
 | --- | --- | --- | --- |
+| [2.0.8](#208--kv-cache-重排--指令去重--首句分型) | 10-31 | KV Cache 重排 + 指令去重 + 首句分型 | 907 |
 | [2.0.7](#207--动作类问题防腰斩) | 10-31 | 动作类问题防腰斩 + 分项点名 + 结尾反问拦截 | 875 |
 | [2.0.6](#206--客观直答与多问必答) | 10-31 | 客观直答 + 多问必答 + 独占性夸大修复 | 855 |
 | [2.0.4](#204--开源新技术高情商兜底) | 10-31 | 开源新技术三步兜底 | 832 |
@@ -52,6 +53,51 @@
 | [1.0.2](#102--知识库保真度第一轮) | 10-20 | 答的和库里存的不一样 | 367 |
 | [1.0.1](#101--题型扩到-11-种项目题-1000-字) | 10-19 | 题型与预算重定 | 348 |
 | [1.0.0](#100--首个可分发版本) | 10-19 | 提示词分层 + 转写过滤 + 导出 | 303 |
+
+---
+
+## 2.0.8 · KV Cache 重排 + 指令去重 + 首句分型
+
+**2026-10-31**
+
+### 起因
+
+审查 2.0.7 导出的 `PROMPTS-EXPORT.md` 后发现四类底层问题：动态历史和题型块插在知识库前面，破坏 DeepSeek 的前缀缓存；`SYSTEM DESIGN (HYBRID)` 与 `QUESTION TYPE — SYSTEM DESIGN` 重复；`ROLE_AND_FORMAT` 允许一次反问、`CLARIFYING SAFELY` 又给出问号例句，和底部「禁止结尾反问」自相矛盾；`buildQuestionPrompt` 的多分项题仍会先拼八股模板的「no markdown or bullet points」，与后面的 `1. 2. 3.` 打架。另有首句数字一刀切、python 写死、design 硬编码 Trinity/LangGraph、评分建议编造「大概三成」、自我介绍四段与三段不一致等问题。
+
+### 改动
+
+- **KV Cache 前缀重排**：`buildSystemPrompt` 改为 `ROLE → 背景 → 知识库 → FOLLOW-UP` 四段固定前缀；`Recent Interview Conversation → 题型块 + 绑定 + 首句规则 + LENGTH → 行为面资料 → Answer Source` 全部后置。单测断言同一 context/KB 下不同题型、不同历史的前缀逐字一致。
+- **删除重复绑定**：彻底移除 `SYSTEM DESIGN (HYBRID)`；design 只保留 `QUESTION TYPE — SYSTEM DESIGN`，并泛化为 `my resume projects or existing tech stack`，不再硬编码 Trinity/LangGraph。
+- **问号清零**：`ROLE_AND_FORMAT` 和 `CLARIFYING SAFELY` 改为陈述句锚定，禁止任何中英文问号；全部题型系统提示词和两次十题答案扫描均为 0 个问号。
+- **多分项分支**：`buildQuestionPrompt` 在 `algorithm` 之后、`isBaguwen` 之前增加 multi-part 模板，不再拼「no markdown or bullet points」。
+- **首句分型**：project/behavioral/intro/duplicate 要求首句带真实结果数字（不是「三个角色」这类结构数量）；technical/concept/design/company/fit/general 要求首句给定义或结论，数字放后半段但必须有具体数字/工具/基准；其余题型不挂首句规则。
+- **动态代码语言**：新增 `detectPrimaryCodeLanguage`，从简历/JD/会话背景推断 TypeScript、Python、Java、Go 等；`ipc` 不再写死 python。
+- **评分建议占位符**：`suggestedAnswer` 遇到未知数据改为 `[具体比例，例如 30%]` / `[具体耗时]`，禁止「大概三成」这类假数据。
+- **自我介绍三段式**：system 与 user 统一为「身份背景 → 一个最硬的数据证据 → 与岗位的匹配」，删除「个人性格」。
+- **热点项目识别**：补充 openJiuwen、hyperframes、openrig、security-audit-skill、hallmark、impeccable、VoiceStudio、claude-plugins-official。
+- **测试**：新增 KV 顺序、无 HYBRID、无问号、首句分型、动态语言、三段式自我介绍、占位符等断言；单测 907 / 907，e2e 24 / 24。
+
+### 实测
+
+同一份真实简历、无知识库、同一 10 道热点题，每版跑 2 次，用软件自带四维评分：
+
+| 版本 | 两跑均分 |
+| --- | --- |
+| 2.0.7 | 77.65 |
+| 2.0.8 | 80.05（+2.40） |
+
+逐题均值：Q1 70.5→89.0、Q2 83.0→86.0、Q3 79.5→86.0、Q4 40.0→82.0、Q5 85.0→70.0、Q6 83.0→85.0、Q7 82.5→66.5、Q8 83.0→75.0、Q9 82.0→81.0、Q10 88.0→80.0。
+
+结论：新版有方向性收益，但不是全面稳定提升。Q4 的多问拆解和 design 分类收益最大；Q7/Q10 稳定回退，Q5/Q1 单跑波动大（Q5 58/82，Q1 100/78）。完整明细见 `docs/PROMPT-COMPARISON-2.0.7-vs-2.0.8.md`。
+
+首句验证：概念题 Q6 首句无阿拉伯数字；结果导向经历题首句包含 `0.9952 / 3.66 / 9.23 / 2,383`。但架构型项目题 Q1 仍会先答架构，首句没有结果指标。
+
+### 残留
+
+- KV 只验证了前缀顺序和逐字一致，没有测量真实 DeepSeek 的 cache hit 率。
+- Q7 Youtu-Agent 仍常停在第二条判断标准，Q10 VoiceStudio 仍偏流程概述，公开课教学表达不足。
+- 架构型项目题会优先回答「整体架构是什么」，首句数字规则被题目第一问覆盖。
+- 生成随机性较大，单次高低分不能直接当作版本结论。
 
 ---
 
