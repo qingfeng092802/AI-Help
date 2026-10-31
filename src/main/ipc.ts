@@ -1627,10 +1627,25 @@ function registerAiHandlers(): void {
         resume,
         jd
       })
-      const text = (await callAIModel(currentAPIConfig(), system, user, 900)).trim()
+      let text = (await callAIModel(currentAPIConfig(), system, user, 900)).trim()
+      let chars = countAnswerChars(text)
+      /**
+       * 真实冒烟里同一提示词出现过 276 字和 335 字两版；335 字已经不像 1 分钟口播。
+       * 超过 300 字才重试一次，并要求保留四段结构；重试仍超长就保留结果，不无限循环。
+       */
+      if (chars > 300) {
+        const retryUser =
+          `${user}\n\n上一版 ${chars} 字，超过 280 字上限。` +
+          '请压缩到 220–280 字，保留教育背景、相关经历、岗位匹配、个人性格四个部分，不要删掉任何一段，只输出正文。'
+        const retryText = (await callAIModel(currentAPIConfig(), system, retryUser, 900)).trim()
+        if (retryText) {
+          text = retryText
+          chars = countAnswerChars(text)
+        }
+      }
       if (!text) throw new AIError('模型返回为空，请稍后重试。')
-      writeDiagLog(`[preset_intro] chars=${countAnswerChars(text)}`)
-      return { ok: true, text, chars: countAnswerChars(text) }
+      writeDiagLog(`[preset_intro] chars=${chars}`)
+      return { ok: true, text, chars }
     }
   )
 }

@@ -31538,7 +31538,7 @@ function parsePresetMarkdown(raw, fileName) {
   if (!kind) return null;
   const fallbackName = kind === "self-intro" ? "\u81EA\u6211\u4ECB\u7ECD\u65B9\u6CD5\u8BBA" : "\u9762\u8BD5\u907F\u5751\u6307\u5357";
   const fallbackId = kind === "self-intro" ? SELF_INTRO_PRESET_ID : INTERVIEW_TIPS_PRESET_ID;
-  const name = String(meta.name ?? "").trim() || fallbackName;
+  const name = String(meta.title ?? meta.name ?? "").trim() || fallbackName;
   const desc = String(meta.desc ?? "").trim();
   const id = String(meta.id ?? "").trim() || fallbackId;
   const content = body.trim();
@@ -32233,13 +32233,14 @@ The character cap for this question has been raised to fit it.`
   parts.push(lengthLine);
   if (presetTip?.content.trim()) {
     const title = String(presetTip.title ?? "").replace(/\s+/g, " ").trim() || "Interview playbook";
+    const needsHamburger = /汉堡|没准备过/.test(title);
     parts.push(
       `
 --- Built-in Interview Playbook: ${title} ---
-This is built-in methodology for the current HR/behavioral question. Use it to choose the structure and avoid the pitfalls it lists. Do not read it aloud, do not mention it, and never let it override facts from my own background.
+This is built-in methodology for the current HR/behavioral question. Use it to choose the structure and avoid the pitfalls it lists. When it conflicts with the default structure for this question type, this playbook wins. Do not read it aloud, do not mention it, and never let it override facts from my own background.
 
 ${presetTip.content}
----`
+` + (needsHamburger ? "\nSTRUCTURE CHECK: the answer must contain a stance sentence, a causal sentence (\u56E0\u4E3A / \u4E4B\u6240\u4EE5), and a boundary sentence (\u4F46\u662F / \u4E0D\u8FC7 / \u5982\u679C).\n" : "") + "---"
     );
     parts.push("- Reminder: the LENGTH constraint above still applies.");
   }
@@ -32248,7 +32249,8 @@ ${presetTip.content}
 function buildSelfIntroPrompt(params) {
   const system = [
     "\u4F60\u662F\u6B63\u5728\u53C2\u52A0\u9762\u8BD5\u7684\u5019\u9009\u4EBA\u3002\u8BF7\u7528\u7B2C\u4E00\u4EBA\u79F0\u3001\u53E3\u8BED\u5316\u4E2D\u6587\u5199\u4E00\u6BB5\u81EA\u6211\u4ECB\u7ECD\u3002",
-    "- LENGTH: about 250 Chinese characters.",
+    "- LENGTH: 220\u2013280 Chinese characters (target about 250); never exceed 280.",
+    "- \u5FC5\u987B\u6309\u3010\u65B9\u6CD5\u8BBA\u6307\u5BFC\u3011\u7684\u300C\u6807\u51C6\u7ED3\u6784\u6A21\u677F\u300D\u8986\u76D6\u56DB\u6BB5\uFF1A\u6559\u80B2\u80CC\u666F \u2192 \u76F8\u5173\u7ECF\u5386 \u2192 \u5C97\u4F4D\u5339\u914D \u2192 \u4E2A\u4EBA\u6027\u683C\uFF1B\u4E0D\u8981\u9057\u6F0F\u4EFB\u4F55\u4E00\u6BB5\u3002",
     "- \u53EA\u4F7F\u7528\u3010\u5019\u9009\u4EBA\u7B80\u5386\u3011\u4E2D\u51FA\u73B0\u7684\u4E8B\u5B9E\uFF1B\u7981\u6B62\u7F16\u9020\u516C\u53F8\u3001\u9879\u76EE\u3001\u6570\u5B57\u3001\u65F6\u95F4\u6216\u5956\u9879\u3002",
     "- \u4E25\u683C\u9075\u5FAA\u3010\u65B9\u6CD5\u8BBA\u6307\u5BFC\u3011\u7684\u7ED3\u6784\u4E0E\u53D6\u820D\uFF1B\u4E0D\u8981\u8F93\u51FA\u6807\u9898\u3001\u7F16\u53F7\u3001Markdown \u6216\u89E3\u91CA\u3002",
     "- \u4E0D\u8981\u63D0\u5230\u8FD9\u4EFD\u65B9\u6CD5\u8BBA\uFF0C\u4E5F\u4E0D\u8981\u89E3\u91CA\u4F60\u662F\u600E\u4E48\u5199\u7684\u3002"
@@ -37251,6 +37253,31 @@ ${"\u5F88\u957F\u7684\u5185\u5BB9\u3002".repeat(300)}`,
     repoPresets.presets.length === 2 && repoPresets.presets.some((preset) => preset.kind === "self-intro") && repoPresets.presets.some((preset) => preset.kind === "interview-tips"),
     JSON.stringify(repoPresets.presets.map((preset) => ({ kind: preset.kind, ready: preset.ready })))
   );
+  const repoIntro = repoPresets.presets.find((preset) => preset.kind === "self-intro");
+  const repoTips = repoPresets.presets.find((preset) => preset.kind === "interview-tips");
+  ok(
+    "\u5185\u7F6E\u8D44\u6599\uFF1A\u5B9A\u7A3F\u8D44\u6599 ready \u4E14\u4F7F\u7528 title",
+    repoIntro?.ready === true && repoIntro.name === "\u81EA\u6211\u4ECB\u7ECD\u65B9\u6CD5\u8BBA\u4E0E\u6A21\u677F" && repoTips?.ready === true && repoTips.name === "\u9762\u8BD5\u95EE\u9898\u5E94\u5BF9\u4E0E\u53CD\u95EE\u6307\u5357",
+    JSON.stringify({
+      intro: { name: repoIntro?.name, ready: repoIntro?.ready },
+      tips: { name: repoTips?.name, ready: repoTips?.ready }
+    })
+  );
+  ok(
+    "\u5185\u7F6E\u8D44\u6599\uFF1A\u5B9A\u7A3F\u907F\u5751\u8D44\u6599\u53EF\u6309\u7F3A\u70B9\u547D\u4E2D",
+    selectInterviewTip(repoTips, "\u4F60\u6700\u5927\u7684\u7F3A\u70B9\u662F\u4EC0\u4E48")?.title.includes("\u6C49\u5821\u4E09\u6B65\u6CD5") === true,
+    JSON.stringify(selectInterviewTip(repoTips, "\u4F60\u6700\u5927\u7684\u7F3A\u70B9\u662F\u4EC0\u4E48"))
+  );
+  const titlePreset = parsePresetMarkdown(
+    `---
+id: preset_x
+title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
+---
+## \u7ED3\u6784
+\u4E00\u6BB5\u6B63\u6587\u3002`,
+    "01_self_intro.md"
+  );
+  ok("\u5185\u7F6E\u8D44\u6599\uFF1Atitle \u4F5C\u4E3A\u540D\u79F0", titlePreset?.name === "\u81EA\u5B9A\u4E49\u8D44\u6599\u540D", titlePreset?.name);
   const introPrompt = buildSelfIntroPrompt({
     methodology: introPreset.content,
     resume: "\u5F20\u4E09\uFF0C2026 \u5C4A\u672C\u79D1\uFF0C\u505A\u8FC7\u8BA2\u5355\u7CFB\u7EDF\u9884\u6263\u5E93\u5B58\uFF0CQPS \u4ECE 800 \u63D0\u5230 1500\u3002",
@@ -37262,7 +37289,11 @@ ${"\u5F88\u957F\u7684\u5185\u5BB9\u3002".repeat(300)}`,
   );
   ok(
     "\u81EA\u6211\u4ECB\u7ECD\uFF1Asystem \u8981\u6C42 250 \u5B57\u4E14\u7981\u6B62\u7F16\u9020",
-    introPrompt.system.includes("about 250 Chinese characters") && introPrompt.system.includes("\u7981\u6B62\u7F16\u9020")
+    introPrompt.system.includes("220\u2013280") && introPrompt.system.includes("never exceed 280") && introPrompt.system.includes("\u7981\u6B62\u7F16\u9020")
+  );
+  ok(
+    "\u81EA\u6211\u4ECB\u7ECD\uFF1Asystem \u8981\u6C42\u56DB\u6BB5\u7ED3\u6784",
+    introPrompt.system.includes("\u6559\u80B2\u80CC\u666F") && introPrompt.system.includes("\u4E2A\u4EBA\u6027\u683C")
   );
   ok(
     "\u81EA\u6211\u4ECB\u7ECD\uFF1A\u6A21\u677F\u6807\u9898\u4E0E\u7528\u6237\u7ED9\u5B9A\u4E00\u81F4",
@@ -37280,6 +37311,24 @@ ${"\u5F88\u957F\u7684\u5185\u5BB9\u3002".repeat(300)}`,
   ok(
     "\u6CE8\u5165\u94FE\u8DEF\uFF1A\u907F\u5751\u6BB5\u843D\u51FA\u73B0\u5728\u63D0\u793A\u8BCD\u91CC",
     tipPrompt.includes("Built-in Interview Playbook") && tipPrompt.includes("\u79BB\u804C\u539F\u56E0")
+  );
+  ok(
+    "\u6CE8\u5165\u94FE\u8DEF\uFF1A\u8D44\u6599\u7ED3\u6784\u4F18\u5148\u4E8E\u9ED8\u8BA4\u9898\u578B\u7ED3\u6784",
+    tipPrompt.includes("this playbook wins")
+  );
+  const hamburgerPrompt = buildSystemPrompt({
+    context: "",
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: "behavioral",
+    presetTip: {
+      title: "\u5E94\u5BF9\u6CA1\u51C6\u5907\u8FC7\u7684\u95EE\u9898\uFF1A\u6C49\u5821\u4E09\u6B65\u6CD5",
+      content: "\u4EAE\u6001\u5EA6 \u2192 \u56E0\u4E3A \u2192 \u4F46\u662F"
+    }
+  });
+  ok(
+    "\u6CE8\u5165\u94FE\u8DEF\uFF1A\u6C49\u5821\u4E09\u6B65\u6CD5\u8981\u6C42\u663E\u5F0F\u4E09\u6BB5",
+    hamburgerPrompt.includes("STRUCTURE CHECK") && hamburgerPrompt.includes("\u56E0\u4E3A / \u4E4B\u6240\u4EE5") && hamburgerPrompt.includes("\u4F46\u662F / \u4E0D\u8FC7 / \u5982\u679C")
   );
   ok(
     "\u6CE8\u5165\u94FE\u8DEF\uFF1A\u907F\u5751\u6BB5\u843D\u5728 LENGTH \u4E4B\u540E",

@@ -3150,6 +3150,29 @@ kind: interview-tips
       repoPresets.presets.some((preset) => preset.kind === 'interview-tips'),
     JSON.stringify(repoPresets.presets.map((preset) => ({ kind: preset.kind, ready: preset.ready })))
   )
+  const repoIntro = repoPresets.presets.find((preset) => preset.kind === 'self-intro')
+  const repoTips = repoPresets.presets.find((preset) => preset.kind === 'interview-tips')
+  ok(
+    '内置资料：定稿资料 ready 且使用 title',
+    repoIntro?.ready === true &&
+      repoIntro.name === '自我介绍方法论与模板' &&
+      repoTips?.ready === true &&
+      repoTips.name === '面试问题应对与反问指南',
+    JSON.stringify({
+      intro: { name: repoIntro?.name, ready: repoIntro?.ready },
+      tips: { name: repoTips?.name, ready: repoTips?.ready }
+    })
+  )
+  ok(
+    '内置资料：定稿避坑资料可按缺点命中',
+    selectInterviewTip(repoTips, '你最大的缺点是什么')?.title.includes('汉堡三步法') === true,
+    JSON.stringify(selectInterviewTip(repoTips, '你最大的缺点是什么'))
+  )
+  const titlePreset = parsePresetMarkdown(
+    `---\nid: preset_x\ntitle: 自定义资料名\n---\n## 结构\n一段正文。`,
+    '01_self_intro.md'
+  )
+  ok('内置资料：title 作为名称', titlePreset?.name === '自定义资料名', titlePreset?.name)
 
   const introPrompt = buildSelfIntroPrompt({
     methodology: introPreset!.content,
@@ -3164,8 +3187,13 @@ kind: interview-tips
   )
   ok(
     '自我介绍：system 要求 250 字且禁止编造',
-    introPrompt.system.includes('about 250 Chinese characters') &&
+    introPrompt.system.includes('220–280') &&
+      introPrompt.system.includes('never exceed 280') &&
       introPrompt.system.includes('禁止编造')
+  )
+  ok(
+    '自我介绍：system 要求四段结构',
+    introPrompt.system.includes('教育背景') && introPrompt.system.includes('个人性格')
   )
   ok(
     '自我介绍：模板标题与用户给定一致',
@@ -3184,6 +3212,26 @@ kind: interview-tips
   ok(
     '注入链路：避坑段落出现在提示词里',
     tipPrompt.includes('Built-in Interview Playbook') && tipPrompt.includes('离职原因')
+  )
+  ok(
+    '注入链路：资料结构优先于默认题型结构',
+    tipPrompt.includes('this playbook wins')
+  )
+  const hamburgerPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'behavioral',
+    presetTip: {
+      title: '应对没准备过的问题：汉堡三步法',
+      content: '亮态度 → 因为 → 但是'
+    }
+  })
+  ok(
+    '注入链路：汉堡三步法要求显式三段',
+    hamburgerPrompt.includes('STRUCTURE CHECK') &&
+      hamburgerPrompt.includes('因为 / 之所以') &&
+      hamburgerPrompt.includes('但是 / 不过 / 如果')
   )
   ok(
     '注入链路：避坑段落在 LENGTH 之后',

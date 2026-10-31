@@ -95,3 +95,29 @@ test('内置资料出现在准备页，可单独勾选', async () => {
   await intro.click()
   await expect(intro).toHaveAttribute('data-active', 'true')
 })
+
+test('一键生成自我介绍：读取勾选资料并显示结果', async () => {
+  const { main } = app
+  const introText =
+    '面试官您好，我是张三，2026 届能源与动力工程本科。最近一段实习负责储能调度，把月度电费降低 12%；这段经历和岗位要求的数据分析高度匹配；我做事细心、结果导向。'
+  stub.setAnswer(introText)
+
+  await main.locator('[data-testid="setup-role"]').fill('后端工程师')
+  await main.locator('[data-testid="setup-jd"]').fill('负责订单系统，要求熟悉数据分析与高并发。')
+  await main
+    .locator('[data-testid="setup-resume"]')
+    .fill('张三，2026 届本科；储能调度实习，月度电费降低 12%。')
+
+  const preset = main.locator('[data-testid="setup-preset-self-intro"]')
+  if ((await preset.getAttribute('data-active')) !== 'true') await preset.click()
+
+  await main.locator('[data-testid="setup-generate-intro"]').click()
+  const result = main.locator('[data-testid="setup-intro-result"]')
+  await expect(result).toBeVisible({ timeout: 20_000 })
+  await expect(result).toHaveValue(introText)
+
+  const body = JSON.stringify(stub.requests.at(-1)?.body ?? {})
+  expect(body).toContain('【方法论指导】')
+  expect(body).toContain('【候选人简历】')
+  expect(body).toContain('【岗位JD】')
+})

@@ -663,11 +663,17 @@ export function buildSystemPrompt(params: {
    */
   if (presetTip?.content.trim()) {
     const title = String(presetTip.title ?? '').replace(/\s+/g, ' ').trim() || 'Interview playbook'
+    const needsHamburger = /汉堡|没准备过/.test(title)
     parts.push(
       `\n--- Built-in Interview Playbook: ${title} ---\n` +
         `This is built-in methodology for the current HR/behavioral question. Use it to choose the structure and avoid the pitfalls it lists. ` +
+        `When it conflicts with the default structure for this question type, this playbook wins. ` +
         `Do not read it aloud, do not mention it, and never let it override facts from my own background.\n\n` +
-        `${presetTip.content}\n---`
+        `${presetTip.content}\n` +
+        (needsHamburger
+          ? '\nSTRUCTURE CHECK: the answer must contain a stance sentence, a causal sentence (因为 / 之所以), and a boundary sentence (但是 / 不过 / 如果).\n'
+          : '') +
+        '---'
     )
     // 资料插在 LENGTH 后面，末尾再提醒一次，避免模型把后面的资料当成最终约束
     parts.push('- Reminder: the LENGTH constraint above still applies.')
@@ -689,7 +695,8 @@ export function buildSelfIntroPrompt(params: {
 }): { system: string; user: string } {
   const system = [
     '你是正在参加面试的候选人。请用第一人称、口语化中文写一段自我介绍。',
-    '- LENGTH: about 250 Chinese characters.',
+    '- LENGTH: 220–280 Chinese characters (target about 250); never exceed 280.',
+    '- 必须按【方法论指导】的「标准结构模板」覆盖四段：教育背景 → 相关经历 → 岗位匹配 → 个人性格；不要遗漏任何一段。',
     '- 只使用【候选人简历】中出现的事实；禁止编造公司、项目、数字、时间或奖项。',
     '- 严格遵循【方法论指导】的结构与取舍；不要输出标题、编号、Markdown 或解释。',
     '- 不要提到这份方法论，也不要解释你是怎么写的。'

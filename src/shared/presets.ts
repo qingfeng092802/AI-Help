@@ -168,7 +168,8 @@ export function parsePresetMarkdown(raw: string, fileName: string): PresetKnowle
 
   const fallbackName = kind === 'self-intro' ? '自我介绍方法论' : '面试避坑指南'
   const fallbackId = kind === 'self-intro' ? SELF_INTRO_PRESET_ID : INTERVIEW_TIPS_PRESET_ID
-  const name = String(meta.name ?? '').trim() || fallbackName
+  // 定稿资料的 front matter 用 title；旧骨架用 name。两个都认，避免换文件后 UI 退回默认名。
+  const name = String(meta.title ?? meta.name ?? '').trim() || fallbackName
   const desc = String(meta.desc ?? '').trim()
   const id = String(meta.id ?? '').trim() || fallbackId
   const content = body.trim()
