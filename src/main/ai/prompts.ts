@@ -4,7 +4,9 @@ import type { QuestionType } from '../../shared/promptTypes'
 import type { PresetTip } from '../../shared/presets'
 import {
   charBudgetForParts,
+  detectNamedTechs,
   extractExplicitParts,
+  hasParentheticalPartList,
   LENGTH_INSTRUCTIONS,
   QUESTION_BUDGETS
 } from '../../shared/promptTypes'
@@ -393,7 +395,11 @@ MULTI-PART COVERAGE (hard rule):
 - If the question contains multiple question marks, comma-separated requirements, or a parenthetical list of dimensions, NEVER answer only one. Use a numbered 1. 2. 3. structure and answer every item in order.
 - This is mandatory: the first line of the answer must start with 「1.」, and every required item gets its own 「1.」 / 「2.」 / 「3.」 line. Do not collapse the answer into prose.
 - If one item is uncertain, still write 「关于XX，我的思路是……」 rather than skipping it.
-- This numbered-list exception overrides the earlier no-list rule for this case.`
+- This numbered-list exception overrides the earlier no-list rule for this case.
+
+【严禁半途而废】当回答包含多个步骤或多个并列要求时，绝不允许只提到某个要点（例如「测试上分两层」）就突然结束。必须把具体的动作或内容写出来；字数超出时精简修辞，不许砍掉核心步骤。如果你写了「分三层」「分两类」「分三步」这类数量承诺，就必须把每一层、每一类、每一步都写出来；只写两层就结束视为失败答案。
+
+【禁止结尾反问】绝不允许在回答结尾抛出反问（例如「您问的是不是选型理由这块？」）。面试辅助工具只给确定性的答案；拿不准就用「我按……理解」起句，然后直接回答，不要反问面试官。`
 
 /** 每个题型一小段，最多 6 行，必须带一个正面或负面示例 */
 export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
@@ -885,6 +891,33 @@ const MULTI_PART_TYPES: ReadonlySet<QuestionType> = new Set([
 ])
 
 /**
+ * 点名具体开源项目、但题型不是 concept 时，也必须先解析机制。
+ *
+ * 2026-10-31：Q3 只答了下载和 vLLM、Q7 断在「测试上分两层」，共同点是
+ * 题目点名 Qwen3.8 / DeepSeek Harness，答案却直接进方案。机制解析放在
+ * 方案之前，既证明听过这个项目，也避免把插件接口写错。
+ */
+const TECH_PARSE_TYPES: ReadonlySet<QuestionType> = new Set([
+  'technical',
+  'design',
+  'general',
+  'project',
+  'behavioral',
+  'company',
+  'fit'
+])
+
+function buildNamedTechDirective(rawText: string, questionType: QuestionType): string {
+  if (!TECH_PARSE_TYPES.has(questionType)) return ''
+  const names = detectNamedTechs(rawText)
+  if (names.length === 0) return ''
+  return `\n\nTECH PARSE (mandatory): this question names ${names.join(' / ')}. ` +
+    `Before the plan, selection, or comparison, open with one or two sentences parsing its core mechanism ` +
+    `(what it actually is and how it works). If you lack details, write 「我推测它的核心机制是……」 and continue. ` +
+    `Never open directly with a generic plan that could apply to any framework.`
+}
+
+/**
  * 把题目里的分项直接贴到 user message 末尾。
  *
  * system prompt 里的「多个问号必须分点」是通用规则，实测模型会忽略；
@@ -898,23 +931,37 @@ function buildMultiPartDirective(rawText: string, questionType: QuestionType): s
     .map((part, index) => `${index + 1}. ${part}：...`)
     .join('\n')
   const design = questionType === 'design'
-  const cap = charBudgetForParts(questionType, parts.length)
+  const techs = detectNamedTechs(rawText)
+  const cap = charBudgetForParts(questionType, parts.length, techs.length > 0)
   const targetLow = Math.max(240, cap - 80)
   const targetHigh = cap - 10
   const perPoint = Math.floor((cap - 20) / parts.length)
+  const finalFloor = Math.max(60, perPoint - 20)
   const lengthRule = design
     ? `- This multi-part question overrides the earlier 400-character design cap: the hard cap is ${cap} characters. ` +
       `Target ${targetLow}-${targetHigh} characters in total; about ${perPoint} characters per point. ` +
       `Do not exceed ${cap} or the tail will be cut off before the last item. ` +
       `If space is tight, compress each point to one sentence — never drop the last item.\n`
     : ''
+  const cnCount = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'][parts.length] ?? String(parts.length)
+  const openingRule = hasParentheticalPartList(rawText)
+    ? `- OPENING (mandatory): the question lists ${parts.length} dimensions in parentheses. ` +
+      `The first sentence of the body must name every one of them — 「针对您提到的 ${parts.join('、')} ${cnCount}个维度，我的看法是……」 — ` +
+      `and only then start the numbered points. If a TECH PARSE block appears above, do the tech parse first, ` +
+      `then this dimension sentence, then 「1.」.\n`
+    : ''
   return `\n\nREQUIRED PARTS — this question explicitly contains ${parts.length} items. ` +
     `Produce exactly ${parts.length} numbered points, in this order:\n${skeleton}\n\n` +
     `MANDATORY FORMAT:\n` +
-    `- Start the answer with 「1.」. Every item above must appear as its own numbered point; never merge two items into one paragraph.\n` +
+    `${openingRule}` +
+    `- Start the numbered body with 「1.」 (after the required opening sentence). Every item above must appear as its own numbered point; never merge two items into one paragraph.\n` +
     `- Each point names at least one concrete action; add a short basis or acceptance check (how you know it worked) when space allows.\n` +
+    `- Budget per point: the earlier points must stay near ${perPoint} characters each; the final point needs at least ${finalFloor} characters. ` +
+    `If an early point runs long, compress it instead of eating the final point's space.\n` +
     `- Do not stop after the first point or the first two: a ${parts.length}-item question needs all ${parts.length} points. ` +
     `If the answer is running long, shorten each point instead of dropping the last one.\n` +
+    `- If you promise a sub-count inside a point (分两层 / 分三层 / 分三类 / 分三步), enumerate every one immediately. ` +
+    `Writing 「分三层」 and then stopping after the second layer is a failed answer (只写两层就结束视为失败答案).\n` +
     `- If the question asks for a basis or criterion (依据 / 判断标准), it is its own final numbered point, not a clause inside another point.\n` +
     lengthRule
 }
@@ -927,6 +974,7 @@ export function buildQuestionPrompt(
   questionType: QuestionType = 'general'
 ): string {
   const lower = rawText.toLowerCase()
+  const techParse = buildNamedTechDirective(rawText, questionType)
   const multiPart = buildMultiPartDirective(rawText, questionType)
   const languageInstruction = answerLanguage === 'zh-CN' ? '必须用中文回答。' : 'Answer in English.'
   const algorithm = isAlgorithmQuestion(rawText)
@@ -978,7 +1026,7 @@ Start with a one-sentence definition or core concept.
 Then explain the key mechanism or principle in 2-3 sentences.
 If relevant, briefly mention a real use case or example.
 Length is governed by the character cap in the system prompt — do not pad to reach it, and do not stop before the mechanism is actually explained.
-Sound confident and conversational.${multiPart}
+Sound confident and conversational.${techParse}${multiPart}
 
 Question:
 ${rawText}`
@@ -992,7 +1040,7 @@ complete runnable ${codeLanguage} code in a fenced markdown block beginning with
 For a non-coding interview question, give a spoken answer without inventing code.
 Back at least one claim with a concrete fact — a project, a tool, or a number.
 Length is governed by the character cap in the system prompt.
-Give only the final answer, with no planning text.${multiPart}
+Give only the final answer, with no planning text.${techParse}${multiPart}
 
 Captured text:
 ${rawText}`

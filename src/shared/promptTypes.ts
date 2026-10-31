@@ -121,7 +121,18 @@ const ALGORITHM =
  * 只收能明确指向方案设计的组合词。
  */
 const DESIGN =
-  /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|权限控制|角色权限|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|规划|流程|从需求到上线|联调|监控|怎么设计|怎么搭建|怎么评估|方案|设计|评估|搭建)/i
+  /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|权限控制|角色权限|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|规划|流程|从需求到上线|联调|监控|怎么设计|怎么搭建|怎么评估|怎么检查|检查哪些|完整流程|怎么选型|怎么开发|如何开发|怎么接入|如何接入|怎么封装|如何封装|怎么部署|如何部署|怎么上线|如何上线|怎么发布|如何发布|从零搭建|开发.*(接口|插件)|插件.*(开发|测试)|方案|设计|评估|搭建)/i
+
+/**
+ * 裸动作词只在「任务口吻」下判 design。
+ *
+ * 2026-10-31 两份 20 题报告：Q7「开发一个工具插件，需要实现哪些接口」被
+ * 200 字 technical 档腰斩；Q3「从下载到上线…完整流程」只写完下载和 vLLM。
+ * 但裸「开发/上线」不能直接进 DESIGN——「你开发过哪些项目」会从 project
+ * 掉到 design，1000 字变 400 字。所以要求动作词前后带任务信号。
+ */
+const ACTION_TASK =
+  /(?:怎么|如何|从零|完整流程|流程|步骤|方案).{0,16}(?:开发|接入|封装|部署|上线|发布)|(?:开发|接入|封装|部署|上线|发布).{0,16}(?:怎么|如何|流程|步骤|方案|接口|测试)/
 
 /**
  * 行为面信号：冲突、失败、团队、动机、自我评价。
@@ -266,6 +277,9 @@ export function classifyQuestionType(input: QuestionTypeInput): QuestionType {
   if (FIT.test(core)) return 'fit'
   if (COMPANY.test(core)) return 'company'
   if (isConceptQuestion(core)) return 'concept'
+  // 用原始 text：core 会剥掉括号，Q9 的“（可控性、社区、维护、锁定风险）”就没了
+  if (hasParentheticalPartList(text)) return 'design'
+  if (ACTION_TASK.test(core)) return 'design'
   if (DESIGN.test(core)) return 'design'
   if (TECHNICAL.test(core)) return 'technical'
   if (FACT.test(core)) return 'fact'
@@ -286,12 +300,18 @@ export function classifyQuestionType(input: QuestionTypeInput): QuestionType {
  *   2) 斜杠并列（没听懂 / 跑不通）——只收中文短语，避免误伤 URL；
  *   3) 多个问句（怎么做权限控制？角色权限怎么划分？）——整句作为一项。
  */
-export function extractExplicitParts(text: string): string[] {
+interface ExplicitPartsInfo {
+  parts: string[]
+  parenItems: string[]
+}
+
+function collectExplicitParts(text: string): ExplicitPartsInfo {
   const source = String(text ?? '').trim()
-  if (!source) return []
+  if (!source) return { parts: [], parenItems: [] }
 
   const parts: string[] = []
   const seen = new Set<string>()
+  let parenItems: string[] = []
   const push = (raw: string, maxLen = 24): void => {
     const value = raw
       .replace(/[「」“”"']/g, '')
@@ -311,7 +331,10 @@ export function extractExplicitParts(text: string): string[] {
     const looksLikeList =
       items.length >= 2 &&
       items.every((item) => item.length <= 16 && !/[的了是]|怎么|如何|号称/.test(item))
-    if (looksLikeList) items.forEach((item) => push(item))
+    if (looksLikeList) {
+      parenItems = items
+      items.forEach((item) => push(item))
+    }
   }
 
   if (parts.length < 2) {
@@ -324,6 +347,19 @@ export function extractExplicitParts(text: string): string[] {
     }
   }
 
+  /** 问句常带一长串铺垫（Q7 的 Harness 设定），只取最后一个有提问词的短句 */
+  const clauseLabel = (clause: string): string => {
+    const segments = clause
+      .split(/[，,；;]/)
+      .map((segment) => segment.trim())
+      .filter(Boolean)
+    if (segments.length <= 1) return clause
+    const asked = segments.filter((segment) =>
+      /哪些|怎么|如何|什么|为什么|是否|能不能|有没有|多少/.test(segment)
+    )
+    return asked.length > 0 ? asked[asked.length - 1] : segments[segments.length - 1]
+  }
+
   const clauses = source
     .split(/[?？]/)
     .map((item) => item.trim())
@@ -333,13 +369,108 @@ export function extractExplicitParts(text: string): string[] {
       // 分项之外还有独立问句（尤其「依据/标准」）时，单独补一项，别并进上一段
       clauses
         .filter((clause) => /依据|判断标准|标准是什么|为什么|怎么判断/.test(clause))
-        .forEach((clause) => push(clause, 40))
+        .forEach((clause) => push(clauseLabel(clause), 40))
     } else {
-      clauses.forEach((clause) => push(clause, 40))
+      clauses.forEach((clause) => push(clauseLabel(clause), 40))
     }
   }
 
-  return parts.length >= 2 ? parts : []
+  return { parts: parts.length >= 2 ? parts : [], parenItems }
+}
+
+export function extractExplicitParts(text: string): string[] {
+  return collectExplicitParts(text).parts
+}
+
+/**
+ * 括号里是否有 3 个以上的明确并列项。
+ *
+ * Q9「（可控性、社区、维护、锁定风险）」必须直接判 design：它没有「怎么设计/
+ * 评估」这类动作词，却有四个必答维度，落 general 只有 200 字，实测漏掉
+ * 「锁定风险」。要求 3 项以上，避免把「（如 MCP、A2A）」这类举例当成要求。
+ */
+export function hasParentheticalPartList(text: string, minItems = 3): boolean {
+  const info = collectExplicitParts(text)
+  return info.parenItems.length >= minItems && info.parts.length >= minItems
+}
+
+/**
+ * 题目里点名的具体开源项目 / 协议。
+ *
+ * 2026-10-31：Q3 只答了下载和 vLLM、Q7 断在「测试上分两层」，共同点是
+ * 题目点名了 Qwen3.8 / DeepSeek Harness，但答案直接进方案，没有先解析它
+ * 是什么。非 concept 题型也要在开头补一段机制解析。
+ */
+const NAMED_TECH =
+  /(Youtu-Agent|Claude[- ]?plugins?|claude-mem|context-mode|DeepSeek\s*Harness|DeepSeek[- ]?V\d[\w.-]*|Qwen[\w.-]*|LangGraph|LangChain|CrewAI|AutoGen|OpenClaw|Agent\s*Skills|MCP|A2A|Harness)/gi
+
+export function detectNamedTechs(text: string): string[] {
+  const source = String(text ?? '')
+  const found: string[] = []
+  for (const match of source.matchAll(NAMED_TECH)) {
+    const name = match[0].replace(/\s+/g, ' ').trim()
+    if (name && !found.includes(name)) found.push(name)
+  }
+  return found
+}
+
+/**
+ * 剥掉回答结尾的确认式反问。
+ *
+ * 2026-10-31：Q8 结尾「您问的是不是选型理由这块？」被面试官看到会显得
+ * 候选人没底气。提示词里的 CLARIFYING_SAFELY 允许「猜一下再回答」，但
+ * 猜完必须直接答；结尾单独留一个反问属于失败答案，落库前直接删掉。
+ */
+const CLOSING_CLARIFY =
+  /(?:^|(?<=[\s。！？!?；;]))(?:您|你)(?:问的是不是|是不是想问|是指|的意思是不是)[^。！？!?]{0,60}[？?]\s*$/
+
+export function stripClosingClarifyingQuestion(text: string): TrimResult {
+  const source = String(text ?? '').trim()
+  if (!source) return { text: source, trimmed: false }
+  const next = source
+    .replace(CLOSING_CLARIFY, '')
+    .replace(/[；;，、,：:\s]+$/, '')
+    .trim()
+  if (!next || next === source) return { text: source, trimmed: false }
+  return { text: next, trimmed: true }
+}
+
+const CN_DIGITS: Record<string, number> = {
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+  十: 10
+}
+
+function parseCnNumber(value: string): number {
+  if (/^\d+$/.test(value)) return Number(value)
+  return CN_DIGITS[value] ?? 0
+}
+
+/**
+ * 回答里「分三层 / 分两类 / 分三步」的承诺与实际交付数。
+ *
+ * 2026-10-31：Q7 三次都在「测试分三层」的第二层被 620 字硬截。
+ * 这类回答的核心步骤不能被普通字数上限切掉：只要承诺数已写满，
+ * 调用方就把硬上限放宽 180 字，优先保留完整结构。
+ */
+export function promisedEnumeration(text: string): { count: number; delivered: number } | null {
+  const source = String(text ?? '')
+  const promise = source.match(/分(?:成)?([二两三四五六七八九十\d]+)(层|类|步|点|块)/)
+  if (!promise) return null
+  const count = parseCnNumber(promise[1])
+  if (count < 2) return null
+  const unit = promise[2]
+  const byUnit = source.match(new RegExp(`第[一二三四五六七八九十\\d]+${unit}`, 'g')) ?? []
+  const byItems = source.match(/[一二三四五六七八九十]是/g) ?? []
+  return { count, delivered: Math.max(byUnit.length, byItems.length) }
 }
 
 /**
@@ -544,10 +675,22 @@ export function maxTokensFor(type: QuestionType): number {
  *
  * 只放宽 design，且最多到 600；其他题型仍用 `QUESTION_BUDGETS`。
  */
-export function charBudgetForParts(type: QuestionType, partCount: number): number {
+export function charBudgetForParts(
+  type: QuestionType,
+  partCount: number,
+  hasNamedTech = false
+): number {
   const base = QUESTION_BUDGETS[type]?.maxChars ?? 0
-  if (type !== 'design' || partCount < 3) return base
-  return Math.min(600, base + (partCount - 2) * 20)
+  if (type !== 'design') return base
+  let budget = base
+  if (partCount >= 3) budget += (partCount - 2) * 20
+  /**
+   * 点名开源项目时开头要多一段机制解析；两项题（Q7 接口 + 测试）还需要
+   * 完整写完接口声明和测试用例，实测 440 字仍会在第二项开头被截。
+   */
+  if (partCount === 2 && hasNamedTech) budget += 220
+  else if (partCount >= 3 && hasNamedTech) budget += 60
+  return Math.min(640, budget)
 }
 
 export interface TrimResult {

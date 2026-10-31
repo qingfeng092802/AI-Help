@@ -27,12 +27,15 @@ import {
   CLARIFICATION_FALLBACK,
   countAnswerChars,
   decideClarificationAction,
+  detectNamedTechs,
   extractExplicitParts,
   findOverusedFillers,
   isContinuationQuestion,
   maxTokensFor,
+  promisedEnumeration,
   QUESTION_BUDGETS,
   resolveQuestionType,
+  stripClosingClarifyingQuestion,
   tidyAnswerTail,
   trimToCharBudget
 } from '../shared/promptTypes'
@@ -1099,12 +1102,14 @@ function registerAiHandlers(): void {
         )
         const challenged = detectChallengeSignal(question)
         const explicitPartCount = extractExplicitParts(question).length
+        const hasNamedTech = detectNamedTechs(question).length > 0
         const baseCharBudget = kbMatch
           ? budgetWithKbMatch(QUESTION_BUDGETS[questionType].maxChars, kbMatch.entryChars)
-          : charBudgetForParts(questionType, explicitPartCount)
+          : charBudgetForParts(questionType, explicitPartCount, hasNamedTech)
         if (explicitPartCount >= 2) {
           writeDiagLog(
-            `[multi_part] type=${questionType} parts=${explicitPartCount} budget=${baseCharBudget}`
+            `[multi_part] type=${questionType} parts=${explicitPartCount} ` +
+              `tech=${hasNamedTech ? 'yes' : 'no'} budget=${baseCharBudget}`
           )
         }
         const charBudget = decayedCharBudget(baseCharBudget, followupDepth, challenged)
@@ -1279,9 +1284,20 @@ function registerAiHandlers(): void {
            * `charBudget` 在上面的题型判定处已经算好（命中知识库时会被放宽），
            * 这里直接用，不要重新取 `QUESTION_BUDGETS`——那会把放宽结果覆盖掉。
            */
+          const enumeration = promisedEnumeration(answer)
+          const enumerationComplete = Boolean(
+            enumeration && enumeration.delivered >= enumeration.count
+          )
+          if (enumerationComplete && enumeration) {
+            writeDiagLog(
+              `[enumeration_complete] type=${questionType} ` +
+                `promised=${enumeration.count} delivered=${enumeration.delivered} budget+180`
+            )
+          }
           let wasTrimmed = false
           if (charBudget > 0) {
-            const limited = trimToCharBudget(answer, charBudget)
+            const effectiveBudget = enumerationComplete ? charBudget + 180 : charBudget
+            const limited = trimToCharBudget(answer, effectiveBudget)
             if (limited.trimmed) {
               writeDiagLog(
                 `[length_trim] type=${questionType} ${countAnswerChars(answer)}->${countAnswerChars(limited.text)}`
@@ -1289,6 +1305,16 @@ function registerAiHandlers(): void {
               answer = limited.text
               wasTrimmed = true
             }
+          }
+
+          const closingQuestion = stripClosingClarifyingQuestion(answer)
+          if (closingQuestion.trimmed) {
+            writeDiagLog(
+              `[closing_question] type=${questionType} ` +
+                `${countAnswerChars(answer)}->${countAnswerChars(closingQuestion.text)}`
+            )
+            answer = closingQuestion.text
+            broadcastToAll('ai:replace', { requestId, text: answer })
           }
 
           /**

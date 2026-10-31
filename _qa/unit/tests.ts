@@ -77,7 +77,9 @@ import {
   countAnswerChars,
   countFillerWords,
   decideClarificationAction,
+  detectNamedTechs,
   extractExplicitParts,
+  hasParentheticalPartList,
   FILLER_OVERUSE_THRESHOLD,
   findOverusedFillers,
   isClarificationReply,
@@ -85,8 +87,10 @@ import {
   LENGTH_INSTRUCTIONS,
   MAX_CLARIFICATION_RETRIES,
   maxTokensFor,
+  promisedEnumeration,
   QUESTION_BUDGETS,
   resolveQuestionType,
+  stripClosingClarifyingQuestion,
   tidyAnswerTail,
   trimToCharBudget
 } from '../../src/shared/promptTypes'
@@ -1029,7 +1033,7 @@ async function main(): Promise<void> {
     ['technical', '你熟悉 Linux 吗'],
     // 交付 / 运维类：真实测试里「怎么查找日志里的报错」曾漏判成 general，只给 60 字
     ['technical', '怎么查找日志里的报错'],
-    ['technical', '怎么部署到 Linux 服务器上'],
+    ['design', '怎么部署到 Linux 服务器上'],
     // C / 嵌入式八股：曾漏判成 general，140 字装不下资料库里 272 字的答案
     ['technical', 'const 关键字的作用'],
     ['technical', 'volatile 和 const 的区别'],
@@ -3549,6 +3553,13 @@ kind: interview-tips
       greetingPrompt3.includes('first line of the answer must start with') &&
       greetingPrompt3.includes('关于XX')
   )
+  ok(
+    '全局禁止半途而废与结尾反问',
+    greetingPrompt3.includes('严禁半途而废') &&
+      greetingPrompt3.includes('测试上分两层') &&
+      greetingPrompt3.includes('禁止结尾反问') &&
+      greetingPrompt3.includes('您问的是不是选型理由这块')
+  )
 
   const cls3 = (text: string): QuestionType =>
     classifyQuestionType({ text, isDuplicate: false, hasScreenshot: false })
@@ -3606,7 +3617,7 @@ kind: interview-tips
       q5UserPrompt.includes('1. 没听懂') &&
       q5UserPrompt.includes('2. 跑不通') &&
       q5UserPrompt.includes('MANDATORY FORMAT') &&
-      q5UserPrompt.includes('Start the answer with') &&
+      q5UserPrompt.includes('Start the numbered body with') &&
       q5UserPrompt.includes('340-410 characters') &&
       q5UserPrompt.includes('Do not exceed 420') &&
       q5UserPrompt.includes('overrides the earlier 400-character design cap')
@@ -3666,6 +3677,150 @@ kind: interview-tips
     cls3('课程里嵌入一个"随堂问答 AI"，你会怎么设计它的上下文管理（课程内容、学员进度、历史对话）？像 claude-mem、context-mode 这类"记忆与上下文优化"开源项目，对这类功能有什么借鉴？'),
     'design'
   )
+  eq(
+    'Q3 Qwen 部署流程 → design',
+    cls3('拿到 Qwen3.8-Flash-Next 这类多模态 MoE 权重，从下载到上线一个可用的推理服务，完整流程怎么走？（权重格式、推理框架、量化、API 封装）'),
+    'design'
+  )
+  eq(
+    'Q7 Harness 插件开发 → design',
+    cls3('DeepSeek Harness"一切皆插件"，如果要给它开发一个自定义工具插件，插件需要实现哪些接口？怎么测试它？'),
+    'design'
+  )
+  eq(
+    'Q9 自研 vs 开源四维 → design',
+    cls3('自研 vs 用开源 Agent 框架，决策时看哪些因素（可控性、社区、维护、锁定风险）？'),
+    'design'
+  )
+  eq(
+    'Q8 LangGraph/CrewAI 选型 → design',
+    cls3('LangGraph 的状态图和 CrewAI 的角色制，分别适合什么落地场景？给公司的 "课程答疑 Agent" 选型，你会选哪个、为什么？'),
+    'design'
+  )
+  eq('开发过哪些项目不被动作词劫持', cls3('你开发过哪些项目？挑一个讲讲。'), 'project')
+  const q9Parts = extractExplicitParts(
+    '自研 vs 用开源 Agent 框架，决策时看哪些因素（可控性、社区、维护、锁定风险）？'
+  )
+  ok(
+    'Q9 四个维度全部抽出（含锁定风险）',
+    q9Parts.length === 4 &&
+      q9Parts.includes('可控性') &&
+      q9Parts.includes('社区') &&
+      q9Parts.includes('维护') &&
+      q9Parts.includes('锁定风险') &&
+      hasParentheticalPartList(
+        '自研 vs 用开源 Agent 框架，决策时看哪些因素（可控性、社区、维护、锁定风险）？'
+      )
+  )
+  const q7Parts = extractExplicitParts(
+    'DeepSeek Harness"一切皆插件"，如果要给它开发一个自定义工具插件，插件需要实现哪些接口？怎么测试它？'
+  )
+  ok(
+    'Q7 接口与测试两问都抽出',
+    q7Parts.length === 2 &&
+      q7Parts.some((part) => part.includes('接口')) &&
+      q7Parts.some((part) => part.includes('测试'))
+  )
+  const q3Parts = extractExplicitParts(
+    '拿到 Qwen3.8-Flash-Next 这类多模态 MoE 权重，从下载到上线一个可用的推理服务，完整流程怎么走？（权重格式、推理框架、量化、API 封装）'
+  )
+  ok(
+    'Q3 四个环节全部抽出',
+    q3Parts.length === 4 &&
+      q3Parts.includes('权重格式') &&
+      q3Parts.includes('推理框架') &&
+      q3Parts.includes('量化') &&
+      q3Parts.includes('API 封装')
+  )
+  ok(
+    'Q3/Q7 点名的开源项目被识别',
+    detectNamedTechs(
+      '拿到 Qwen3.8-Flash-Next 这类多模态 MoE 权重，从下载到上线一个可用的推理服务，完整流程怎么走？'
+    ).some((name) => name.startsWith('Qwen')) &&
+      detectNamedTechs(
+        'DeepSeek Harness"一切皆插件"，如果要给它开发一个自定义工具插件，插件需要实现哪些接口？怎么测试它？'
+      ).includes('DeepSeek Harness')
+  )
+  const q9Prompt = buildQuestionPrompt(
+    '自研 vs 用开源 Agent 框架，决策时看哪些因素（可控性、社区、维护、锁定风险）？',
+    'zh-CN',
+    'python',
+    'design'
+  )
+  ok(
+    'Q9 用户消息点名四维并强制分点',
+    q9Prompt.includes('4. 锁定风险') &&
+      q9Prompt.includes('针对您提到的 可控性、社区、维护、锁定风险 四个维度') &&
+      q9Prompt.includes('OPENING (mandatory)')
+  )
+  const q7Prompt = buildQuestionPrompt(
+    'DeepSeek Harness"一切皆插件"，如果要给它开发一个自定义工具插件，插件需要实现哪些接口？怎么测试它？',
+    'zh-CN',
+    'python',
+    'design'
+  )
+  ok(
+    'Q7 先解析 Harness 再写接口与测试',
+    q7Prompt.includes('TECH PARSE') &&
+      q7Prompt.includes('DeepSeek Harness') &&
+      q7Prompt.includes('REQUIRED PARTS') &&
+      q7Prompt.includes('测试它') &&
+      q7Prompt.includes('final point needs at least') &&
+      q7Prompt.includes('分三层') &&
+      q7Prompt.includes('只写两层就结束视为失败答案')
+  )
+  const q3Prompt = buildQuestionPrompt(
+    '拿到 Qwen3.8-Flash-Next 这类多模态 MoE 权重，从下载到上线一个可用的推理服务，完整流程怎么走？（权重格式、推理框架、量化、API 封装）',
+    'zh-CN',
+    'python',
+    'design'
+  )
+  ok(
+    'Q3 先解析 Qwen 再写四环节',
+    q3Prompt.includes('TECH PARSE') &&
+      q3Prompt.includes('Qwen3.8-Flash-Next') &&
+      q3Prompt.includes('1. 权重格式') &&
+      q3Prompt.includes('4. API 封装')
+  )
+  ok(
+    '命名技术题的两项/多项 design 预算放宽',
+    charBudgetForParts('design', 2, true) === 620 &&
+      charBudgetForParts('design', 3, true) === 480 &&
+      charBudgetForParts('design', 4, true) === 500 &&
+      charBudgetForParts('design', 5, false) === 460 &&
+      charBudgetForParts('design', 0, true) === 400
+  )
+  const strippedClosing = stripClosingClarifyingQuestion(
+    '答疑我会选 LangGraph，因为流程可控。您问的是不是选型理由这块？'
+  )
+  ok(
+    '结尾确认式反问被剥离',
+    strippedClosing.trimmed &&
+      strippedClosing.text.endsWith('流程可控。') &&
+      !strippedClosing.text.includes('您问的是不是')
+  )
+  const keptQuestion = stripClosingClarifyingQuestion('我选 LangGraph，因为流程可控。')
+  ok('正常答案不做结尾裁剪', !keptQuestion.trimmed && keptQuestion.text.includes('流程可控'))
+  const promisedIncomplete = promisedEnumeration(
+    '测试分三层。第一层单元测试，第二层契约测试，后面还没写完。'
+  )
+  ok(
+    '承诺三层只交两层被识别',
+    promisedIncomplete?.count === 3 && promisedIncomplete.delivered === 2
+  )
+  const promisedComplete = promisedEnumeration(
+    '测试分三层。第一层单元测试，第二层契约测试，第三层端到端测试。'
+  )
+  ok(
+    '承诺三层交满三层',
+    promisedComplete?.count === 3 && promisedComplete.delivered === 3
+  )
+  const promisedByItems = promisedEnumeration('反馈分两类。一是没听懂，二是跑不通。')
+  ok(
+    '一是/二是 也计入交付数',
+    promisedByItems?.count === 2 && promisedByItems.delivered === 2
+  )
+  ok('没有数量承诺不触发', promisedEnumeration('接口包括 schema 和执行入口。') === null)
   eq('Q28 无实习 → behavioral', cls3('你没有相关实习，凭什么认为自己能胜任这个岗位？'), 'behavioral')
   eq('Q30 为什么想加入 → fit', cls3('你未来 1-3 年的规划？为什么想加入赋范空间？'), 'fit')
   eq(
