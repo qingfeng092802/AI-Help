@@ -4143,8 +4143,8 @@ function wrapReason(ex) {
   return new UnknownErrorException(ex.message, ex.toString());
 }
 async function node_utils_fetchData(url) {
-  const fs5 = process.getBuiltinModule("fs");
-  const data = await fs5.promises.readFile(url);
+  const fs6 = process.getBuiltinModule("fs");
+  const data = await fs6.promises.readFile(url);
   return new Uint8Array(data);
 }
 function applyBoundingBox(ctx, bbox) {
@@ -4545,7 +4545,7 @@ function compileType3Glyph(imgData) {
     return null;
   }
   const steps = new Int32Array([0, width1, -1, 0, -width1, 0, 0, 0, 1]);
-  const path5 = new Path2D();
+  const path6 = new Path2D();
   for (i = 0; count && i <= height; i++) {
     let p = i * width1;
     const end = p + width;
@@ -4555,7 +4555,7 @@ function compileType3Glyph(imgData) {
     if (p === end) {
       continue;
     }
-    path5.moveTo(p % width1, i);
+    path6.moveTo(p % width1, i);
     const p0 = p;
     let type = points[p];
     do {
@@ -4571,7 +4571,7 @@ function compileType3Glyph(imgData) {
         type = pp & 51 * type >> 4;
         points[p] &= type >> 2 | type << 2;
       }
-      path5.lineTo(p % width1, p / width1 | 0);
+      path6.lineTo(p % width1, p / width1 | 0);
       if (!points[p]) {
         --count;
       }
@@ -4584,7 +4584,7 @@ function compileType3Glyph(imgData) {
     c.save();
     c.scale(1 / width, -1 / height);
     c.translate(0, -height);
-    c.fill(path5);
+    c.fill(path6);
     c.beginPath();
     c.restore();
   };
@@ -14172,11 +14172,11 @@ var init_pdf = __esm({
         } catch (ex) {
           warn(`getPathGenerator - ignoring character: "${ex}".`);
         }
-        const path5 = new Path2D(cmds || "");
+        const path6 = new Path2D(cmds || "");
         if (!this.fontExtraProperties) {
           objs.delete(objId);
         }
-        return this.compiledGlyphs[character] = path5;
+        return this.compiledGlyphs[character] = path6;
       }
     };
     CallbackKind = {
@@ -16187,9 +16187,9 @@ var init_pdf = __esm({
           x,
           y,
           fontSize,
-          path: path5
+          path: path6
         } of paths) {
-          newPath.addPath(path5, new DOMMatrix(transform).preMultiplySelf(invTransf).translate(x, y).scale(fontSize, -fontSize));
+          newPath.addPath(path6, new DOMMatrix(transform).preMultiplySelf(invTransf).translate(x, y).scale(fontSize, -fontSize));
         }
         ctx.clip(newPath);
         ctx.beginPath();
@@ -16269,9 +16269,9 @@ var init_pdf = __esm({
       nextLine() {
         this.moveText(0, this.current.leading);
       }
-      #getScaledPath(path5, currentTransform, transform) {
+      #getScaledPath(path6, currentTransform, transform) {
         const newPath = new Path2D();
-        newPath.addPath(path5, new DOMMatrix(transform).invertSelf().multiplySelf(currentTransform));
+        newPath.addPath(path6, new DOMMatrix(transform).invertSelf().multiplySelf(currentTransform));
         return newPath;
       }
       paintChar(character, x, y, patternFillTransform, patternStrokeTransform) {
@@ -16284,9 +16284,9 @@ var init_pdf = __esm({
         const isAddToPathSet = !!(textRenderingMode & TextRenderingMode.ADD_TO_PATH_FLAG);
         const patternFill = current.patternFill && !font.missingFile;
         const patternStroke = current.patternStroke && !font.missingFile;
-        let path5;
+        let path6;
         if (font.disableFontFace || isAddToPathSet || patternFill || patternStroke) {
-          path5 = font.getPathGenerator(this.commonObjs, character);
+          path6 = font.getPathGenerator(this.commonObjs, character);
         }
         if (font.disableFontFace || patternFill || patternStroke) {
           ctx.save();
@@ -16296,19 +16296,19 @@ var init_pdf = __esm({
             if (patternFillTransform) {
               const currentTransform = ctx.getTransform();
               ctx.setTransform(...patternFillTransform);
-              ctx.fill(this.#getScaledPath(path5, currentTransform, patternFillTransform));
+              ctx.fill(this.#getScaledPath(path6, currentTransform, patternFillTransform));
             } else {
-              ctx.fill(path5);
+              ctx.fill(path6);
             }
           }
           if (fillStrokeMode === TextRenderingMode.STROKE || fillStrokeMode === TextRenderingMode.FILL_STROKE) {
             if (patternStrokeTransform) {
               const currentTransform = ctx.getTransform();
               ctx.setTransform(...patternStrokeTransform);
-              ctx.stroke(this.#getScaledPath(path5, currentTransform, patternStrokeTransform));
+              ctx.stroke(this.#getScaledPath(path6, currentTransform, patternStrokeTransform));
             } else {
               ctx.lineWidth /= fontSize;
-              ctx.stroke(path5);
+              ctx.stroke(path6);
             }
           }
           ctx.restore();
@@ -16327,7 +16327,7 @@ var init_pdf = __esm({
             x,
             y,
             fontSize,
-            path: path5
+            path: path6
           });
         }
       }
@@ -18342,10 +18342,10 @@ var init_pdf = __esm({
         this._readableStream = null;
         this._readCapability = Promise.withResolvers();
         this._headersCapability = Promise.withResolvers();
-        const fs5 = process.getBuiltinModule("fs");
-        fs5.promises.lstat(this._url).then((stat) => {
+        const fs6 = process.getBuiltinModule("fs");
+        fs6.promises.lstat(this._url).then((stat) => {
           this._contentLength = stat.size;
-          this._setReadableStream(fs5.createReadStream(this._url));
+          this._setReadableStream(fs6.createReadStream(this._url));
           this._headersCapability.resolve();
         }, (error) => {
           if (error.code === "ENOENT") {
@@ -18440,8 +18440,8 @@ var init_pdf = __esm({
         this._readCapability = Promise.withResolvers();
         const source = stream.source;
         this._isStreamingSupported = !source.disableStream;
-        const fs5 = process.getBuiltinModule("fs");
-        this._setReadableStream(fs5.createReadStream(this._url, {
+        const fs6 = process.getBuiltinModule("fs");
+        this._setReadableStream(fs6.createReadStream(this._url, {
           start,
           end: end - 1
         }));
@@ -28665,13 +28665,13 @@ var init_pdf = __esm({
         const root = this.#createSVG();
         const defs = _DrawLayer._svgFactory.createElement("defs");
         root.append(defs);
-        const path5 = _DrawLayer._svgFactory.createElement("path");
-        defs.append(path5);
+        const path6 = _DrawLayer._svgFactory.createElement("path");
+        defs.append(path6);
         const pathId = `path_p${this.pageIndex}_${id}`;
-        path5.setAttribute("id", pathId);
-        path5.setAttribute("vector-effect", "non-scaling-stroke");
+        path6.setAttribute("id", pathId);
+        path6.setAttribute("vector-effect", "non-scaling-stroke");
         if (isPathUpdatable) {
-          this.#toUpdate.set(id, path5);
+          this.#toUpdate.set(id, path6);
         }
         const clipPathId = hasClip ? this.#createClipPath(defs, pathId) : null;
         const use = _DrawLayer._svgFactory.createElement("use");
@@ -28689,11 +28689,11 @@ var init_pdf = __esm({
         const root = this.#createSVG();
         const defs = _DrawLayer._svgFactory.createElement("defs");
         root.append(defs);
-        const path5 = _DrawLayer._svgFactory.createElement("path");
-        defs.append(path5);
+        const path6 = _DrawLayer._svgFactory.createElement("path");
+        defs.append(path6);
         const pathId = `path_p${this.pageIndex}_${id}`;
-        path5.setAttribute("id", pathId);
-        path5.setAttribute("vector-effect", "non-scaling-stroke");
+        path6.setAttribute("id", pathId);
+        path6.setAttribute("vector-effect", "non-scaling-stroke");
         let maskId;
         if (mustRemoveSelfIntersections) {
           const mask = _DrawLayer._svgFactory.createElement("mask");
@@ -28740,7 +28740,7 @@ var init_pdf = __esm({
           root,
           bbox,
           rootClass,
-          path: path5
+          path: path6
         } = properties;
         const element = typeof elementOrId === "number" ? this.#mapping.get(elementOrId) : elementOrId;
         if (!element) {
@@ -28760,10 +28760,10 @@ var init_pdf = __esm({
             classList.toggle(className, value);
           }
         }
-        if (path5) {
+        if (path6) {
           const defs = element.firstChild;
           const pathElement = defs.firstChild;
-          this.#updateProperties(pathElement, path5);
+          this.#updateProperties(pathElement, path6);
         }
       }
       updateParent(id, layer) {
@@ -28849,10 +28849,10 @@ var init_pdf = __esm({
 });
 
 // _qa/unit/tests.ts
-var import_fs4 = require("fs");
-var import_fs5 = __toESM(require("fs"));
+var import_fs5 = require("fs");
+var import_fs6 = __toESM(require("fs"));
 var import_os = __toESM(require("os"));
-var import_path4 = __toESM(require("path"));
+var import_path5 = __toESM(require("path"));
 var import_zlib3 = __toESM(require("zlib"));
 
 // src/shared/hotwords.ts
@@ -29340,9 +29340,9 @@ var SearchableMap = class _SearchableMap {
     if (!prefix.startsWith(this._prefix)) {
       throw new Error("Mismatched prefix");
     }
-    const [node, path5] = trackDown(this._tree, prefix.slice(this._prefix.length));
+    const [node, path6] = trackDown(this._tree, prefix.slice(this._prefix.length));
     if (node === void 0) {
-      const [parentNode, key] = last(path5);
+      const [parentNode, key] = last(path6);
       for (const k of parentNode.keys()) {
         if (k !== LEAF && k.startsWith(key)) {
           const node2 = /* @__PURE__ */ new Map();
@@ -29562,18 +29562,18 @@ var SearchableMap = class _SearchableMap {
     return _SearchableMap.from(Object.entries(object));
   }
 };
-var trackDown = (tree, key, path5 = []) => {
+var trackDown = (tree, key, path6 = []) => {
   if (key.length === 0 || tree == null) {
-    return [tree, path5];
+    return [tree, path6];
   }
   for (const k of tree.keys()) {
     if (k !== LEAF && key.startsWith(k)) {
-      path5.push([tree, k]);
-      return trackDown(tree.get(k), key.slice(k.length), path5);
+      path6.push([tree, k]);
+      return trackDown(tree.get(k), key.slice(k.length), path6);
     }
   }
-  path5.push([tree, key]);
-  return trackDown(void 0, "", path5);
+  path6.push([tree, key]);
+  return trackDown(void 0, "", path6);
 };
 var lookup = (tree, key) => {
   if (key.length === 0 || tree == null) {
@@ -29615,38 +29615,38 @@ var createPath = (node, key) => {
   return node;
 };
 var remove = (tree, key) => {
-  const [node, path5] = trackDown(tree, key);
+  const [node, path6] = trackDown(tree, key);
   if (node === void 0) {
     return;
   }
   node.delete(LEAF);
   if (node.size === 0) {
-    cleanup(path5);
+    cleanup(path6);
   } else if (node.size === 1) {
     const [key2, value] = node.entries().next().value;
-    merge(path5, key2, value);
+    merge(path6, key2, value);
   }
 };
-var cleanup = (path5) => {
-  if (path5.length === 0) {
+var cleanup = (path6) => {
+  if (path6.length === 0) {
     return;
   }
-  const [node, key] = last(path5);
+  const [node, key] = last(path6);
   node.delete(key);
   if (node.size === 0) {
-    cleanup(path5.slice(0, -1));
+    cleanup(path6.slice(0, -1));
   } else if (node.size === 1) {
     const [key2, value] = node.entries().next().value;
     if (key2 !== LEAF) {
-      merge(path5.slice(0, -1), key2, value);
+      merge(path6.slice(0, -1), key2, value);
     }
   }
 };
-var merge = (path5, key, value) => {
-  if (path5.length === 0) {
+var merge = (path6, key, value) => {
+  if (path6.length === 0) {
     return;
   }
-  const [node, nodeKey] = last(path5);
+  const [node, nodeKey] = last(path6);
   node.set(nodeKey + key, value);
   node.delete(nodeKey);
 };
@@ -31445,6 +31445,145 @@ function segmentHighlight(text, maxPills = 10) {
   return segments;
 }
 
+// src/shared/presets.ts
+var SELF_INTRO_PRESET_ID = "preset:self-intro";
+var INTERVIEW_TIPS_PRESET_ID = "preset:interview-tips";
+var PRESET_PLACEHOLDER = "\u5F85\u586B\u5165";
+var PRESET_TIP_MAX_CHARS = 1200;
+function stripBom(text) {
+  return text.replace(/^\uFEFF/, "");
+}
+function readFrontMatter(raw) {
+  const text = stripBom(raw);
+  const lines = text.split(/\r?\n/);
+  let start = 0;
+  while (start < lines.length && !lines[start].trim()) start += 1;
+  if (lines[start]?.trim() !== "---") return { meta: {}, body: text.trim() };
+  let end = -1;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (lines[i].trim() === "---") {
+      end = i;
+      break;
+    }
+  }
+  if (end === -1) return { meta: {}, body: text.trim() };
+  const meta = {};
+  for (let i = start + 1; i < end; i += 1) {
+    const line = lines[i];
+    const colon = line.indexOf(":");
+    if (colon <= 0) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim().replace(/^["']|["']$/g, "");
+    if (key) meta[key] = value;
+  }
+  return { meta, body: lines.slice(end + 1).join("\n").trim() };
+}
+function inferKind(meta, fileName) {
+  const declared = String(meta.kind ?? "").trim().toLowerCase();
+  if (declared === "self-intro" || declared === "interview-tips") return declared;
+  const name = fileName.toLowerCase();
+  if (/self[_-]?intro/.test(name)) return "self-intro";
+  if (/interview[_-]?tips|tips/.test(name)) return "interview-tips";
+  return null;
+}
+function normalizeKeywords(values) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const raw of values) {
+    const value = String(raw ?? "").trim();
+    const key = value.toLowerCase();
+    if (!value || seen.has(key)) continue;
+    seen.add(key);
+    out.push(value);
+  }
+  return out;
+}
+var KEYWORDS_RE = /<!--\s*(?:keywords?|关键词)\s*[:：]\s*([^>]*?)\s*-->/gi;
+function extractKeywords(content) {
+  const keywords = [];
+  const cleaned = content.replace(KEYWORDS_RE, (_match, value) => {
+    keywords.push(...String(value ?? "").split(/[,，、;；\s]+/));
+    return "";
+  }).trim();
+  return { keywords: normalizeKeywords(keywords), cleaned };
+}
+function splitSections(body, fallbackTitle) {
+  const lines = body.split(/\r?\n/);
+  const sections = [];
+  let current = null;
+  for (const line of lines) {
+    const heading = /^##\s+(.+?)\s*$/.exec(line);
+    if (heading) {
+      if (current) sections.push(current);
+      current = { title: heading[1], lines: [] };
+    } else if (current) {
+      current.lines.push(line);
+    }
+  }
+  if (current) sections.push(current);
+  if (sections.length === 0) {
+    const content = body.trim();
+    return content ? [{ title: fallbackTitle, content, keywords: [] }] : [];
+  }
+  return sections.map((section) => {
+    const { keywords, cleaned } = extractKeywords(section.lines.join("\n"));
+    return { title: section.title.trim(), content: cleaned.trim(), keywords };
+  }).filter((entry) => entry.title || entry.content);
+}
+function parsePresetMarkdown(raw, fileName) {
+  const text = stripBom(String(raw ?? ""));
+  if (!text.trim()) return null;
+  const { meta, body } = readFrontMatter(text);
+  const kind = inferKind(meta, fileName);
+  if (!kind) return null;
+  const fallbackName = kind === "self-intro" ? "\u81EA\u6211\u4ECB\u7ECD\u65B9\u6CD5\u8BBA" : "\u9762\u8BD5\u907F\u5751\u6307\u5357";
+  const fallbackId = kind === "self-intro" ? SELF_INTRO_PRESET_ID : INTERVIEW_TIPS_PRESET_ID;
+  const name = String(meta.name ?? "").trim() || fallbackName;
+  const desc = String(meta.desc ?? "").trim();
+  const id = String(meta.id ?? "").trim() || fallbackId;
+  const content = body.trim();
+  const entries = splitSections(content, name);
+  const ready = content.length > 0 && !content.includes(PRESET_PLACEHOLDER) && entries.some((entry) => entry.content.length > 0 && !entry.content.includes(PRESET_PLACEHOLDER));
+  return { id, name, desc, kind, fileName, content, entries, ready };
+}
+function selectInterviewTip(preset, question) {
+  if (!preset || preset.kind !== "interview-tips" || !preset.ready) return null;
+  const normalized = normalizeForMatch(question);
+  if (!normalized) return null;
+  let best = null;
+  for (const entry of preset.entries) {
+    if (!entry.content.trim() || entry.content.includes(PRESET_PLACEHOLDER)) continue;
+    let score = 0;
+    const title = normalizeForMatch(entry.title);
+    if (title && normalized.includes(title)) score += 8;
+    for (const keyword of entry.keywords) {
+      const value = normalizeForMatch(keyword);
+      if (!value) continue;
+      if (normalized.includes(value)) score += Math.max(2, value.length);
+    }
+    if (score > 0 && (!best || score > best.score)) best = { entry, score };
+  }
+  if (!best) return null;
+  return {
+    title: best.entry.title,
+    content: truncatePresetContent(best.entry.content)
+  };
+}
+function normalizeForMatch(text) {
+  return String(text ?? "").toLowerCase().replace(/[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g, "");
+}
+function truncatePresetContent(text) {
+  if (text.length <= PRESET_TIP_MAX_CHARS) return text;
+  const slice = text.slice(0, PRESET_TIP_MAX_CHARS);
+  const cut = Math.max(
+    slice.lastIndexOf("\u3002"),
+    slice.lastIndexOf("\uFF01"),
+    slice.lastIndexOf("\uFF1F"),
+    slice.lastIndexOf("\n")
+  );
+  return cut > PRESET_TIP_MAX_CHARS * 0.6 ? slice.slice(0, cut + 1).trim() : `${slice.trim()}\u2026`;
+}
+
 // src/shared/speakerGate.ts
 var DEFAULT_SPEAKER_GATING = false;
 var SPEAKER_MARGIN_DB = 15;
@@ -32034,7 +32173,8 @@ function buildSystemPrompt(params) {
     onKbTruncated,
     questionType = "general",
     kbFocus,
-    charBudgetOverride
+    charBudgetOverride,
+    presetTip
   } = params;
   const typeBlock = QUESTION_TYPE_BLOCKS[questionType] ?? QUESTION_TYPE_BLOCKS.general;
   const lengthLine = charBudgetOverride ? `- LENGTH: this is a follow-up turn. Answer within ${charBudgetOverride} Chinese characters. Do not restate background already covered; give only the new detail the interviewer asked for.` : kbFocus ? `- LENGTH: this question has a prepared answer in the knowledge base (${kbFocus.entryChars} characters), so ${kbFocus.entryChars} characters is the FLOOR, not the target. Write at least ${kbFocus.entryChars} Chinese characters (hard cap ${budgetWithKbMatch(
@@ -32091,7 +32231,38 @@ The character cap for this question has been raised to fit it.`
     );
   }
   parts.push(lengthLine);
+  if (presetTip?.content.trim()) {
+    const title = String(presetTip.title ?? "").replace(/\s+/g, " ").trim() || "Interview playbook";
+    parts.push(
+      `
+--- Built-in Interview Playbook: ${title} ---
+This is built-in methodology for the current HR/behavioral question. Use it to choose the structure and avoid the pitfalls it lists. Do not read it aloud, do not mention it, and never let it override facts from my own background.
+
+${presetTip.content}
+---`
+    );
+    parts.push("- Reminder: the LENGTH constraint above still applies.");
+  }
   return parts.join("\n");
+}
+function buildSelfIntroPrompt(params) {
+  const system = [
+    "\u4F60\u662F\u6B63\u5728\u53C2\u52A0\u9762\u8BD5\u7684\u5019\u9009\u4EBA\u3002\u8BF7\u7528\u7B2C\u4E00\u4EBA\u79F0\u3001\u53E3\u8BED\u5316\u4E2D\u6587\u5199\u4E00\u6BB5\u81EA\u6211\u4ECB\u7ECD\u3002",
+    "- LENGTH: about 250 Chinese characters.",
+    "- \u53EA\u4F7F\u7528\u3010\u5019\u9009\u4EBA\u7B80\u5386\u3011\u4E2D\u51FA\u73B0\u7684\u4E8B\u5B9E\uFF1B\u7981\u6B62\u7F16\u9020\u516C\u53F8\u3001\u9879\u76EE\u3001\u6570\u5B57\u3001\u65F6\u95F4\u6216\u5956\u9879\u3002",
+    "- \u4E25\u683C\u9075\u5FAA\u3010\u65B9\u6CD5\u8BBA\u6307\u5BFC\u3011\u7684\u7ED3\u6784\u4E0E\u53D6\u820D\uFF1B\u4E0D\u8981\u8F93\u51FA\u6807\u9898\u3001\u7F16\u53F7\u3001Markdown \u6216\u89E3\u91CA\u3002",
+    "- \u4E0D\u8981\u63D0\u5230\u8FD9\u4EFD\u65B9\u6CD5\u8BBA\uFF0C\u4E5F\u4E0D\u8981\u89E3\u91CA\u4F60\u662F\u600E\u4E48\u5199\u7684\u3002"
+  ].join("\n");
+  const user = [
+    "\u8BF7\u7ED3\u5408\u4EE5\u4E0B\u3010\u65B9\u6CD5\u8BBA\u6307\u5BFC\u3011\u548C\u3010\u5019\u9009\u4EBA\u7B80\u5386\u3011\u4E0E\u3010\u5C97\u4F4DJD\u3011\uFF0C\u751F\u6210\u4E00\u6BB5 250 \u5B57\u5DE6\u53F3\u7684\u81EA\u6211\u4ECB\u7ECD\u3002",
+    "\u3010\u65B9\u6CD5\u8BBA\u6307\u5BFC\u3011\uFF1A",
+    params.methodology,
+    "\u3010\u5019\u9009\u4EBA\u7B80\u5386\u3011\uFF1A",
+    params.resume,
+    "\u3010\u5C97\u4F4DJD\u3011\uFF1A",
+    params.jd
+  ].join("\n");
+  return { system, user };
 }
 function buildQuestionPrompt(rawText, answerLanguage = "zh-CN", codeLanguage = "python") {
   const lower = rawText.toLowerCase();
@@ -32180,6 +32351,53 @@ function migrateDataDir(oldDir, newDir) {
   if (import_fs.default.existsSync(fromShots) && fromShots !== toShots) {
     import_fs.default.cpSync(fromShots, toShots, { recursive: true, force: false, errorOnExist: false });
   }
+}
+
+// src/main/knowledge/presetFiles.ts
+var import_fs2 = __toESM(require("fs"));
+var import_path2 = __toESM(require("path"));
+var PRESET_FILE_MAX_BYTES = 64 * 1024;
+function loadPresetsFromDir(dir) {
+  const diagnostics = [];
+  let fileNames = [];
+  try {
+    fileNames = import_fs2.default.readdirSync(dir).filter((name) => name.toLowerCase().endsWith(".md")).sort();
+  } catch (error) {
+    diagnostics.push(
+      `\u65E0\u6CD5\u8BFB\u53D6\u76EE\u5F55 ${dir}: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return { presets: [], diagnostics };
+  }
+  const presets = [];
+  const seenKinds = /* @__PURE__ */ new Set();
+  for (const fileName of fileNames) {
+    const filePath = import_path2.default.join(dir, fileName);
+    try {
+      const stat = import_fs2.default.statSync(filePath);
+      if (!stat.isFile()) continue;
+      if (stat.size > PRESET_FILE_MAX_BYTES) {
+        diagnostics.push(`${fileName} \u8D85\u8FC7 ${PRESET_FILE_MAX_BYTES} \u5B57\u8282\uFF0C\u5DF2\u8DF3\u8FC7`);
+        continue;
+      }
+      const raw = import_fs2.default.readFileSync(filePath, "utf-8");
+      const preset = parsePresetMarkdown(raw, fileName);
+      if (!preset) {
+        diagnostics.push(`${fileName} \u65E0\u6CD5\u8BC6\u522B kind\uFF0C\u5DF2\u8DF3\u8FC7`);
+        continue;
+      }
+      if (seenKinds.has(preset.kind)) {
+        diagnostics.push(`${fileName} \u7684\u7C7B\u578B ${preset.kind} \u5DF2\u6709\u8D44\u6599\uFF0C\u5DF2\u8DF3\u8FC7`);
+        continue;
+      }
+      seenKinds.add(preset.kind);
+      presets.push(preset);
+    } catch (error) {
+      diagnostics.push(
+        `${fileName} \u8BFB\u53D6\u5931\u8D25: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+  return { presets, diagnostics };
 }
 
 // src/shared/utterances.ts
@@ -33584,8 +33802,8 @@ ${research}`);
 }
 
 // src/main/knowledge/importer.ts
-var import_fs2 = __toESM(require("fs"));
-var import_path2 = __toESM(require("path"));
+var import_fs3 = __toESM(require("fs"));
+var import_path3 = __toESM(require("path"));
 var import_zlib2 = __toESM(require("zlib"));
 var MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 var MAX_INFLATE_BYTES = 50 * 1024 * 1024;
@@ -33653,7 +33871,7 @@ function stripRtf(rtf) {
 }
 async function parsePdf(filePath) {
   const pdfjs = await Promise.resolve().then(() => (init_pdf(), pdf_exports));
-  const data = new Uint8Array(import_fs2.default.readFileSync(filePath));
+  const data = new Uint8Array(import_fs3.default.readFileSync(filePath));
   const document2 = await pdfjs.getDocument({
     data,
     useSystemFonts: true,
@@ -33684,33 +33902,33 @@ var TEXT_EXTENSIONS = /* @__PURE__ */ new Set([
   ".conf"
 ]);
 async function extractDocument(filePath) {
-  const extension2 = import_path2.default.extname(filePath).toLowerCase();
-  const title = import_path2.default.basename(filePath, import_path2.default.extname(filePath));
-  const size = import_fs2.default.statSync(filePath).size;
+  const extension2 = import_path3.default.extname(filePath).toLowerCase();
+  const title = import_path3.default.basename(filePath, import_path3.default.extname(filePath));
+  const size = import_fs3.default.statSync(filePath).size;
   if (size > MAX_IMPORT_BYTES) {
     throw new Error(
       `\u6587\u4EF6\u8FC7\u5927\uFF08${(size / 1024 / 1024).toFixed(1)}MB\uFF09\uFF0C\u4E0A\u9650 ${MAX_IMPORT_BYTES / 1024 / 1024}MB`
     );
   }
   if (extension2 === ".docx") {
-    return { text: parseDocx(import_fs2.default.readFileSync(filePath)), title };
+    return { text: parseDocx(import_fs3.default.readFileSync(filePath)), title };
   }
   if (extension2 === ".pdf") {
     return { text: await parsePdf(filePath), title };
   }
   if (extension2 === ".html" || extension2 === ".htm") {
-    return { text: stripHtml(import_fs2.default.readFileSync(filePath, "utf-8")), title };
+    return { text: stripHtml(import_fs3.default.readFileSync(filePath, "utf-8")), title };
   }
   if (extension2 === ".rtf") {
-    return { text: stripRtf(import_fs2.default.readFileSync(filePath, "utf-8")), title };
+    return { text: stripRtf(import_fs3.default.readFileSync(filePath, "utf-8")), title };
   }
   if (extension2 === ".doc") {
     throw new Error("\u6682\u4E0D\u652F\u6301\u65E7\u7248 .doc \u683C\u5F0F\uFF0C\u8BF7\u53E6\u5B58\u4E3A .docx \u540E\u91CD\u65B0\u5BFC\u5165");
   }
   if (TEXT_EXTENSIONS.has(extension2)) {
-    return { text: import_fs2.default.readFileSync(filePath, "utf-8").trim(), title };
+    return { text: import_fs3.default.readFileSync(filePath, "utf-8").trim(), title };
   }
-  const raw = import_fs2.default.readFileSync(filePath, "utf-8");
+  const raw = import_fs3.default.readFileSync(filePath, "utf-8");
   const printable = raw.replace(/[\x00-\x08\x0e-\x1f]/g, "");
   if (printable.length < raw.length * 0.9) {
     throw new Error(`\u4E0D\u652F\u6301\u7684\u6587\u4EF6\u7C7B\u578B: ${extension2 || "(\u65E0\u6269\u5C55\u540D)"}`);
@@ -33749,8 +33967,8 @@ function htmlToText(html) {
 
 // src/main/store/database.ts
 var import_crypto = require("crypto");
-var import_fs3 = __toESM(require("fs"));
-var import_path3 = __toESM(require("path"));
+var import_fs4 = __toESM(require("fs"));
+var import_path4 = __toESM(require("path"));
 var Database = class {
   dataDir;
   dataPath;
@@ -33761,18 +33979,18 @@ var Database = class {
   loadedFromCorrupt = false;
   constructor(dataDir) {
     this.dataDir = dataDir;
-    this.dataPath = import_path3.default.join(dataDir, "interview-assistant.json");
+    this.dataPath = import_path4.default.join(dataDir, "interview-assistant.json");
     this.load();
   }
   /** 截图文件所在目录（截图已外置，见 store/shots.ts） */
   getShotsDir() {
-    return import_path3.default.join(this.dataDir, "shots");
+    return import_path4.default.join(this.dataDir, "shots");
   }
   /** 清空全部数据时，把外置的截图目录一并删掉，否则会留下孤儿文件 */
   removeAllShots() {
     const dir = this.getShotsDir();
     try {
-      if (import_fs3.default.existsSync(dir)) import_fs3.default.rmSync(dir, { recursive: true, force: true });
+      if (import_fs4.default.existsSync(dir)) import_fs4.default.rmSync(dir, { recursive: true, force: true });
     } catch (error) {
       console.error("[db] \u6E05\u7A7A\u622A\u56FE\u76EE\u5F55\u5931\u8D25:", error);
     }
@@ -33780,8 +33998,8 @@ var Database = class {
   /* ------------------------------ 持久化 ------------------------------ */
   load() {
     try {
-      if (import_fs3.default.existsSync(this.dataPath)) {
-        const raw = import_fs3.default.readFileSync(this.dataPath, "utf-8");
+      if (import_fs4.default.existsSync(this.dataPath)) {
+        const raw = import_fs4.default.readFileSync(this.dataPath, "utf-8");
         const parsed = JSON.parse(raw);
         this.data = {
           knowledgeBases: parsed.knowledgeBases ?? [],
@@ -33799,9 +34017,9 @@ var Database = class {
   /** 把损坏的数据文件改名留档，绝不覆盖 */
   backupCorruptFile() {
     try {
-      if (!import_fs3.default.existsSync(this.dataPath)) return;
+      if (!import_fs4.default.existsSync(this.dataPath)) return;
       const backup = `${this.dataPath}.corrupt-${Date.now()}`;
-      import_fs3.default.renameSync(this.dataPath, backup);
+      import_fs4.default.renameSync(this.dataPath, backup);
       console.warn(`[db] \u5DF2\u628A\u635F\u574F\u7684\u6570\u636E\u6587\u4EF6\u5907\u4EFD\u4E3A ${backup}`);
     } catch (error) {
       console.error("[db] \u5907\u4EFD\u635F\u574F\u6587\u4EF6\u5931\u8D25:", error);
@@ -33832,10 +34050,10 @@ var Database = class {
     }
     if (!this.dirty) return;
     try {
-      import_fs3.default.mkdirSync(import_path3.default.dirname(this.dataPath), { recursive: true });
+      import_fs4.default.mkdirSync(import_path4.default.dirname(this.dataPath), { recursive: true });
       const tmp = `${this.dataPath}.tmp`;
-      import_fs3.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf-8");
-      import_fs3.default.renameSync(tmp, this.dataPath);
+      import_fs4.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf-8");
+      import_fs4.default.renameSync(tmp, this.dataPath);
       this.dirty = false;
     } catch (error) {
       console.error("[db] \u5199\u5165\u6570\u636E\u6587\u4EF6\u5931\u8D25:", error);
@@ -34712,15 +34930,15 @@ async function main() {
     hotwords: [{ word: "x" }]
   });
   console.log("\n==================== E. \u6587\u6863\u89E3\u6790\uFF08\u81EA\u7814 ZIP/DOCX\uFF09 ====================");
-  const tmp = await import_fs4.promises.mkdtemp(import_path4.default.join(import_os.default.tmpdir(), "ia-unit-"));
-  const docxPath = import_path4.default.join(tmp, "sample.docx");
+  const tmp = await import_fs5.promises.mkdtemp(import_path5.default.join(import_os.default.tmpdir(), "ia-unit-"));
+  const docxPath = import_path5.default.join(tmp, "sample.docx");
   const docXml = '<?xml version="1.0"?><w:document><w:body><w:p><w:r><w:t>\u7B2C\u4E00\u6BB5\u5185\u5BB9</w:t></w:r></w:p><w:p><w:r><w:t>\u7B2C\u4E8C\u6BB5 &amp; \u8F6C\u4E49</w:t></w:r></w:p></w:body></w:document>';
-  import_fs5.default.writeFileSync(docxPath, buildZip([{ name: "word/document.xml", data: Buffer.from(docXml, "utf-8") }]));
+  import_fs6.default.writeFileSync(docxPath, buildZip([{ name: "word/document.xml", data: Buffer.from(docXml, "utf-8") }]));
   const docx = await extractDocument(docxPath);
   ok("DOCX \u89E3\u6790\u51FA\u6B63\u6587", docx.text.includes("\u7B2C\u4E00\u6BB5\u5185\u5BB9") && docx.text.includes("\u7B2C\u4E8C\u6BB5 & \u8F6C\u4E49"), docx.text.replace(/\n/g, "|"));
   eq("DOCX \u6807\u9898\u53D6\u6587\u4EF6\u540D", docx.title, "sample");
-  const badZip = import_path4.default.join(tmp, "broken.docx");
-  import_fs5.default.writeFileSync(badZip, Buffer.from("\u8FD9\u4E0D\u662F\u4E00\u4E2A zip \u6587\u4EF6"));
+  const badZip = import_path5.default.join(tmp, "broken.docx");
+  import_fs6.default.writeFileSync(badZip, Buffer.from("\u8FD9\u4E0D\u662F\u4E00\u4E2A zip \u6587\u4EF6"));
   let zipErr = "";
   try {
     await extractDocument(badZip);
@@ -34728,8 +34946,8 @@ async function main() {
     zipErr = e.message;
   }
   ok("\u635F\u574F\u7684 DOCX \u62A5\u53EF\u8BFB\u9519\u8BEF\u800C\u975E\u5D29\u6E83", zipErr.includes("ZIP") || zipErr.includes("DOCX"), zipErr);
-  const docPath = import_path4.default.join(tmp, "old.doc");
-  import_fs5.default.writeFileSync(docPath, Buffer.from([208, 207, 17, 224, 0, 0]));
+  const docPath = import_path5.default.join(tmp, "old.doc");
+  import_fs6.default.writeFileSync(docPath, Buffer.from([208, 207, 17, 224, 0, 0]));
   let docErr = "";
   try {
     await extractDocument(docPath);
@@ -34737,8 +34955,8 @@ async function main() {
     docErr = e.message;
   }
   ok("\u65E7\u7248 .doc \u7ED9\u51FA\u660E\u786E\u7684\u4E0D\u652F\u6301\u63D0\u793A", docErr.includes("docx"), docErr);
-  const binPath = import_path4.default.join(tmp, "blob.bin");
-  import_fs5.default.writeFileSync(binPath, Buffer.from(Array.from({ length: 500 }, (_, i) => i % 32)));
+  const binPath = import_path5.default.join(tmp, "blob.bin");
+  import_fs6.default.writeFileSync(binPath, Buffer.from(Array.from({ length: 500 }, (_, i) => i % 32)));
   let binErr = "";
   try {
     await extractDocument(binPath);
@@ -34746,12 +34964,12 @@ async function main() {
     binErr = e.message;
   }
   ok("\u4E8C\u8FDB\u5236\u672A\u77E5\u7C7B\u578B\u88AB\u62D2\u7EDD", binErr.length > 0, binErr);
-  const txtPath = import_path4.default.join(tmp, "note.md");
-  import_fs5.default.writeFileSync(txtPath, "# \u6807\u9898\n\u6B63\u6587", "utf-8");
+  const txtPath = import_path5.default.join(tmp, "note.md");
+  import_fs6.default.writeFileSync(txtPath, "# \u6807\u9898\n\u6B63\u6587", "utf-8");
   eq("Markdown \u539F\u6837\u8BFB\u53D6", (await extractDocument(txtPath)).text, "# \u6807\u9898\n\u6B63\u6587");
-  const hugePath = import_path4.default.join(tmp, "huge.log");
-  import_fs5.default.writeFileSync(hugePath, "");
-  import_fs5.default.truncateSync(hugePath, 50 * 1024 * 1024 + 1);
+  const hugePath = import_path5.default.join(tmp, "huge.log");
+  import_fs6.default.writeFileSync(hugePath, "");
+  import_fs6.default.truncateSync(hugePath, 50 * 1024 * 1024 + 1);
   let hugeErr = "";
   try {
     await extractDocument(hugePath);
@@ -34759,7 +34977,7 @@ async function main() {
     hugeErr = e.message;
   }
   ok("\u8D85\u8FC7 50MB \u7684\u5BFC\u5165\u6587\u4EF6\u88AB\u62D2\u7EDD", hugeErr.includes("\u6587\u4EF6\u8FC7\u5927"), hugeErr);
-  import_fs5.default.rmSync(hugePath, { force: true });
+  import_fs6.default.rmSync(hugePath, { force: true });
   console.log("\n==================== F. \u7F51\u9875\u6B63\u6587\u62BD\u53D6 ====================");
   const html = "<html><head><title>\u6211\u7684\u6807\u9898</title><style>a{}</style></head><body><script>bad()</script><article><p>\u6B63\u6587\u6BB5\u843D\u4E00</p><p>\u6B63\u6587\u6BB5\u843D\u4E8C</p></article><footer>\u9875\u811A</footer></body></html>";
   eq("\u63D0\u53D6 title", extractTitle(html), "\u6211\u7684\u6807\u9898");
@@ -34768,7 +34986,7 @@ async function main() {
   ok("\u5265\u79BB style", !bodyText.includes("a{}"));
   ok("\u4FDD\u7559\u6B63\u6587", bodyText.includes("\u6B63\u6587\u6BB5\u843D\u4E00") && bodyText.includes("\u6B63\u6587\u6BB5\u843D\u4E8C"), bodyText.replace(/\n/g, "|"));
   console.log("\n==================== G. \u6570\u636E\u5C42\uFF08Database\uFF09 ====================");
-  const dbDir = import_path4.default.join(tmp, "db1");
+  const dbDir = import_path5.default.join(tmp, "db1");
   const db = new Database(dbDir);
   eq("\u9996\u6B21\u8FD0\u884C\u9884\u7F6E 2 \u4E2A\u77E5\u8BC6\u5E93", db.listKnowledgeBases().length, 2);
   eq("\u4F1A\u8BDD\u521D\u59CB\u4E3A\u7A7A", db.listSessions().length, 0);
@@ -34793,22 +35011,22 @@ async function main() {
   eq("clearAll \u540E\u91CD\u65B0\u79CD\u5165\u9ED8\u8BA4\u77E5\u8BC6\u5E93", db.listKnowledgeBases().length, 2);
   ok("clearAll \u524D\u7684\u4F1A\u8BDD\u6570\u5DF2\u8BB0\u5F55", before >= 0);
   console.log("\n  -- \u9632\u6296\u843D\u76D8 --");
-  const dbDir2 = import_path4.default.join(tmp, "db2");
+  const dbDir2 = import_path5.default.join(tmp, "db2");
   const db2 = new Database(dbDir2);
-  const file2 = import_path4.default.join(dbDir2, "interview-assistant.json");
+  const file2 = import_path5.default.join(dbDir2, "interview-assistant.json");
   db2.createSession({ title: "debounce", role: "", activeKBIds: [] });
   ok("\u9632\u6296\u671F\u5185\u5C1A\u672A\u843D\u76D8\u6216\u5DF2\u843D\u76D8\uFF08\u5F02\u6B65\uFF09", typeof db2.listSessions().length === "number");
   await sleep(700);
-  ok("\u9632\u6296\u540E\u6570\u636E\u6587\u4EF6\u5DF2\u751F\u6210", import_fs5.default.existsSync(file2));
-  const onDisk = JSON.parse(import_fs5.default.readFileSync(file2, "utf-8"));
+  ok("\u9632\u6296\u540E\u6570\u636E\u6587\u4EF6\u5DF2\u751F\u6210", import_fs6.default.existsSync(file2));
+  const onDisk = JSON.parse(import_fs6.default.readFileSync(file2, "utf-8"));
   ok("\u843D\u76D8\u5185\u5BB9\u5305\u542B\u65B0\u5EFA\u4F1A\u8BDD", onDisk.sessions.some((x) => x.title === "debounce"));
-  ok("\u65E0\u6B8B\u7559 .tmp \u4E34\u65F6\u6587\u4EF6", !import_fs5.default.existsSync(file2 + ".tmp"));
+  ok("\u65E0\u6B8B\u7559 .tmp \u4E34\u65F6\u6587\u4EF6", !import_fs6.default.existsSync(file2 + ".tmp"));
   db2.flush();
   ok("\u91CD\u590D flush \u4E0D\u62A5\u9519\uFF08dirty \u5DF2\u6E05\uFF09", true);
   console.log("\n  -- \u635F\u574F\u6570\u636E\u6587\u4EF6\u6062\u590D --");
-  const dbDir3 = import_path4.default.join(tmp, "db3");
-  import_fs5.default.mkdirSync(dbDir3, { recursive: true });
-  import_fs5.default.writeFileSync(import_path4.default.join(dbDir3, "interview-assistant.json"), "{ \u8FD9\u4E0D\u662F\u5408\u6CD5 JSON", "utf-8");
+  const dbDir3 = import_path5.default.join(tmp, "db3");
+  import_fs6.default.mkdirSync(dbDir3, { recursive: true });
+  import_fs6.default.writeFileSync(import_path5.default.join(dbDir3, "interview-assistant.json"), "{ \u8FD9\u4E0D\u662F\u5408\u6CD5 JSON", "utf-8");
   let recovered = true;
   let db3 = null;
   try {
@@ -34823,7 +35041,7 @@ async function main() {
   eq("DeepSeek \u4E0D\u652F\u6301\u56FE\u7247\uFF08\u622A\u56FE\u95EE\u7B54\u4F1A\u63D0\u793A\uFF09", PROVIDERS.deepseek.supportsVision, false);
   eq("OpenAI \u652F\u6301\u56FE\u7247", PROVIDERS.openai.supportsVision, true);
   eq("Ollama \u4E0D\u9700\u8981 Key", PROVIDERS.ollama.requiresKey, false);
-  await import_fs4.promises.rm(tmp, { recursive: true, force: true });
+  await import_fs5.promises.rm(tmp, { recursive: true, force: true });
   console.log("\n==================== \u77E5\u8BC6\u5E93\u5355\u6761\u88C1\u526A\u7EDF\u8BA1\uFF08P1-1\uFF09 ====================");
   {
     const longKb = [
@@ -34891,24 +35109,24 @@ async function main() {
   }
   console.log("\n==================== \u6570\u636E\u76EE\u5F55\u8FC1\u79FB\uFF08P2-1\uFF09 ====================");
   {
-    const oldDir = import_fs5.default.mkdtempSync(import_path4.default.join(import_os.default.tmpdir(), "ia-mig-old-"));
-    const newDir = import_fs5.default.mkdtempSync(import_path4.default.join(import_os.default.tmpdir(), "ia-mig-new-"));
-    import_fs5.default.writeFileSync(import_path4.default.join(oldDir, "interview-assistant.json"), '{"sessions":[],"knowledgeBases":[]}', "utf-8");
-    import_fs5.default.mkdirSync(import_path4.default.join(oldDir, "shots"), { recursive: true });
-    import_fs5.default.writeFileSync(import_path4.default.join(oldDir, "shots", "a.png"), Buffer.alloc(64, 1));
-    import_fs5.default.writeFileSync(import_path4.default.join(oldDir, "shots", "b.png"), Buffer.alloc(64, 2));
+    const oldDir = import_fs6.default.mkdtempSync(import_path5.default.join(import_os.default.tmpdir(), "ia-mig-old-"));
+    const newDir = import_fs6.default.mkdtempSync(import_path5.default.join(import_os.default.tmpdir(), "ia-mig-new-"));
+    import_fs6.default.writeFileSync(import_path5.default.join(oldDir, "interview-assistant.json"), '{"sessions":[],"knowledgeBases":[]}', "utf-8");
+    import_fs6.default.mkdirSync(import_path5.default.join(oldDir, "shots"), { recursive: true });
+    import_fs6.default.writeFileSync(import_path5.default.join(oldDir, "shots", "a.png"), Buffer.alloc(64, 1));
+    import_fs6.default.writeFileSync(import_path5.default.join(oldDir, "shots", "b.png"), Buffer.alloc(64, 2));
     migrateDataDir(oldDir, newDir);
     ok(
       "\u6570\u636E\u6587\u4EF6\u88AB\u590D\u5236\u5230\u65B0\u76EE\u5F55",
-      import_fs5.default.existsSync(import_path4.default.join(newDir, "interview-assistant.json"))
+      import_fs6.default.existsSync(import_path5.default.join(newDir, "interview-assistant.json"))
     );
     ok(
       "\u622A\u56FE\u76EE\u5F55\u88AB\u9012\u5F52\u590D\u5236\uFF08\u4FEE\u590D\u524D\u53EA\u590D\u5236 JSON\uFF09",
-      import_fs5.default.existsSync(import_path4.default.join(newDir, "shots", "a.png")) && import_fs5.default.existsSync(import_path4.default.join(newDir, "shots", "b.png"))
+      import_fs6.default.existsSync(import_path5.default.join(newDir, "shots", "a.png")) && import_fs6.default.existsSync(import_path5.default.join(newDir, "shots", "b.png"))
     );
-    import_fs5.default.writeFileSync(import_path4.default.join(newDir, "shots", "a.png"), Buffer.alloc(64, 9));
+    import_fs6.default.writeFileSync(import_path5.default.join(newDir, "shots", "a.png"), Buffer.alloc(64, 9));
     migrateDataDir(oldDir, newDir);
-    const kept = import_fs5.default.readFileSync(import_path4.default.join(newDir, "shots", "a.png"));
+    const kept = import_fs6.default.readFileSync(import_path5.default.join(newDir, "shots", "a.png"));
     ok("\u91CD\u590D\u8FC1\u79FB\u4E0D\u8986\u76D6\u76EE\u6807\u5DF2\u6709\u622A\u56FE", kept[0] === 9);
     let threw = false;
     try {
@@ -34917,8 +35135,8 @@ async function main() {
       threw = true;
     }
     ok("\u540C\u76EE\u5F55\u8FC1\u79FB\u662F\u7A7A\u64CD\u4F5C\u4E14\u4E0D\u629B\u9519", threw === false);
-    import_fs5.default.rmSync(oldDir, { recursive: true, force: true });
-    import_fs5.default.rmSync(newDir, { recursive: true, force: true });
+    import_fs6.default.rmSync(oldDir, { recursive: true, force: true });
+    import_fs6.default.rmSync(newDir, { recursive: true, force: true });
   }
   console.log("\n==================== \u8F6C\u5199\u788E\u7247\u5224\u5B9A ====================");
   {
@@ -35042,9 +35260,9 @@ async function main() {
     );
   }
   {
-    const fixturePath = import_path4.default.resolve(__dirname, "../fixtures/real-session-2026-10-18.json");
-    if (import_fs5.default.existsSync(fixturePath)) {
-      const fixture = JSON.parse(import_fs5.default.readFileSync(fixturePath, "utf8"));
+    const fixturePath = import_path5.default.resolve(__dirname, "../fixtures/real-session-2026-10-18.json");
+    if (import_fs6.default.existsSync(fixturePath)) {
+      const fixture = JSON.parse(import_fs6.default.readFileSync(fixturePath, "utf8"));
       let ask = 0;
       let social = 0;
       let drop = 0;
@@ -36813,11 +37031,11 @@ async function main() {
   ok("\u9ED8\u8BA4\u5173\u95ED\u65F6\u7167\u5E38\u89E6\u53D1", defaultHeard.length === 1, JSON.stringify(defaultHeard));
   console.log("");
   console.log("==================== Q. \u590D\u76D8\u5BFC\u51FA\u542B\u5019\u9009\u4EBA\u81EA\u8FF0 ====================");
-  const bufDb = new Database(import_path4.default.join(tmp, "buf-db"));
+  const bufDb = new Database(import_path5.default.join(tmp, "buf-db"));
   const bufSession = bufDb.createSession({ title: "\u7F13\u51B2\u6D4B\u8BD5", role: "\u540E\u7AEF", kind: "formal" });
   bufDb.appendCandidateTranscript(bufSession.id, "\u6211\u81EA\u5DF1\u5600\u5495\u4E86\u4E00\u53E5");
   bufDb.flush();
-  const bufReloaded = new Database(import_path4.default.join(tmp, "buf-db"));
+  const bufReloaded = new Database(import_path5.default.join(tmp, "buf-db"));
   const stored = bufReloaded.listSessions().find((item) => item.id === bufSession.id);
   ok("\u5019\u9009\u4EBA\u81EA\u8FF0\u843D\u5E93", stored?.candidateTranscripts?.[0]?.text === "\u6211\u81EA\u5DF1\u5600\u5495\u4E86\u4E00\u53E5");
   ok("\u6807\u8BB0 speaker=candidate", stored?.candidateTranscripts?.[0]?.speaker === "candidate");
@@ -36897,6 +37115,192 @@ async function main() {
   const fallbackTokens = segmentForSearch("\u7F13\u5B58\u96EA\u5D29 Redis");
   Intl.Segmenter = savedSegmenter;
   ok("\u65E0 Intl.Segmenter \u65F6\u9000\u5316\u4E3A\u4E8C\u5143\u7EC4", fallbackTokens.includes("\u7F13\u5B58") && fallbackTokens.includes("redis"), JSON.stringify(fallbackTokens));
+  console.log("");
+  console.log("==================== V. \u5185\u7F6E\u8D44\u6599\u4E0E\u6CE8\u5165\u94FE\u8DEF ====================");
+  const introPresetRaw = `---
+id: ${SELF_INTRO_PRESET_ID}
+name: \u81EA\u6211\u4ECB\u7ECD\u65B9\u6CD5\u8BBA
+desc: \u6D4B\u8BD5\u7528
+kind: self-intro
+---
+
+# \u81EA\u6211\u4ECB\u7ECD\u65B9\u6CD5\u8BBA
+
+## \u7ED3\u6784\u4E0E\u987A\u5E8F
+\u5148\u4E00\u53E5\u8BDD\u80CC\u666F\uFF0C\u518D\u8BB2\u4E00\u6BB5\u76F8\u5173\u7ECF\u5386\uFF0C\u6700\u540E\u8BF4\u5C97\u4F4D\u5339\u914D\u3002\u6309\u5361\u70B9 \u2192 \u5224\u65AD \u2192 \u884C\u52A8 \u2192 \u7ED3\u679C\u5C55\u5F00\u3002
+
+## \u6A21\u677F
+\u9762\u8BD5\u5B98\u60A8\u597D\uFF0C\u6211\u53EB\u67D0\u67D0\uFF0C\u6BD5\u4E1A\u4E8E\u67D0\u67D0\u5B66\u6821\u67D0\u67D0\u4E13\u4E1A\u3002
+`;
+  const introPreset = parsePresetMarkdown(introPresetRaw, "01_self_intro.md");
+  ok(
+    "\u5185\u7F6E\u8D44\u6599\uFF1A\u81EA\u6211\u4ECB\u7ECD front matter \u4E0E\u7AE0\u8282",
+    introPreset?.id === SELF_INTRO_PRESET_ID && introPreset.ready === true && introPreset.entries.length === 2,
+    JSON.stringify(introPreset && { id: introPreset.id, entries: introPreset.entries.length, ready: introPreset.ready })
+  );
+  const tipsPresetRaw = `---
+id: ${INTERVIEW_TIPS_PRESET_ID}
+name: \u9762\u8BD5\u907F\u5751\u6307\u5357
+desc: \u6D4B\u8BD5\u7528
+kind: interview-tips
+---
+
+# \u9762\u8BD5\u907F\u5751\u6307\u5357
+
+## \u79BB\u804C\u539F\u56E0
+<!-- keywords: \u79BB\u804C, \u8F9E\u804C, \u4E3A\u4EC0\u4E48\u79BB\u5F00, \u8DF3\u69FD -->
+\u5148\u80AF\u5B9A\u4E0A\u4E00\u6BB5\u7ECF\u5386\uFF0C\u518D\u8BB2\u5BA2\u89C2\u539F\u56E0\uFF0C\u6700\u540E\u843D\u5230\u65B0\u5C97\u4F4D\u7684\u5339\u914D\u70B9\u3002
+
+## \u7F3A\u70B9
+<!-- keywords: \u7F3A\u70B9, \u4E0D\u8DB3, \u77ED\u677F -->
+\u9009\u4E00\u4E2A\u771F\u5B9E\u4F46\u4E0D\u81F4\u547D\u7684\u7F3A\u70B9\uFF0C\u914D\u4E00\u4E2A\u6B63\u5728\u505A\u7684\u6539\u8FDB\u52A8\u4F5C\u3002
+
+## \u56E2\u961F\u51B2\u7A81
+<!-- keywords: \u51B2\u7A81, \u77DB\u76FE, \u540C\u4E8B, \u56E2\u961F -->
+\u5148\u8BB2\u4E8B\u5B9E\u548C\u76EE\u6807\uFF0C\u518D\u8BB2\u884C\u52A8\u4E0E\u7ED3\u679C\uFF0C\u4E0D\u7AD9\u961F\u3001\u4E0D\u62B1\u6028\u3002
+
+## \u53CD\u95EE\u6280\u5DE7
+<!-- keywords: \u53CD\u95EE, \u4F60\u6709\u4EC0\u4E48\u95EE\u9898, \u60F3\u4E86\u89E3 -->
+\u95EE\u5C97\u4F4D\u8981\u89E3\u51B3\u4EC0\u4E48\u95EE\u9898\u3001\u56E2\u961F\u5F53\u524D\u6700\u5927\u7684\u6311\u6218\u3002
+`;
+  const tipsPreset = parsePresetMarkdown(tipsPresetRaw, "02_interview_tips.md");
+  ok(
+    "\u5185\u7F6E\u8D44\u6599\uFF1A\u907F\u5751\u7AE0\u8282\u4E0E\u5173\u952E\u8BCD",
+    tipsPreset?.kind === "interview-tips" && tipsPreset.entries.length === 4 && tipsPreset.entries[1].keywords.includes("\u7F3A\u70B9"),
+    JSON.stringify(tipsPreset?.entries.map((entry) => entry.keywords))
+  );
+  ok(
+    "\u5185\u7F6E\u8D44\u6599\uFF1A\u5173\u952E\u8BCD\u6CE8\u91CA\u4E0D\u8FDB\u5165\u6B63\u6587",
+    !tipsPreset?.entries[0].content.includes("keywords"),
+    tipsPreset?.entries[0].content
+  );
+  ok("\u5185\u7F6E\u8D44\u6599\uFF1A\u79BB\u804C\u539F\u56E0\u547D\u4E2D", selectInterviewTip(tipsPreset, "\u4F60\u4E3A\u4EC0\u4E48\u79BB\u804C\uFF1F")?.title === "\u79BB\u804C\u539F\u56E0");
+  ok("\u5185\u7F6E\u8D44\u6599\uFF1A\u7F3A\u70B9\u547D\u4E2D", selectInterviewTip(tipsPreset, "\u8BF4\u8BF4\u4F60\u6700\u5927\u7684\u7F3A\u70B9")?.title === "\u7F3A\u70B9");
+  ok(
+    "\u5185\u7F6E\u8D44\u6599\uFF1A\u56E2\u961F\u51B2\u7A81\u547D\u4E2D",
+    selectInterviewTip(tipsPreset, "\u548C\u540C\u4E8B\u6709\u51B2\u7A81\u600E\u4E48\u5904\u7406")?.title === "\u56E2\u961F\u51B2\u7A81"
+  );
+  ok("\u5185\u7F6E\u8D44\u6599\uFF1A\u65E0\u5173\u95EE\u9898\u4E0D\u6CE8\u5165", selectInterviewTip(tipsPreset, "\u4ECB\u7ECD\u4E00\u4E0B Redis \u7684\u6301\u4E45\u5316") === null);
+  const placeholderPreset = parsePresetMarkdown(
+    `---
+kind: interview-tips
+---
+## \u7F3A\u70B9
+\uFF08\u5F85\u586B\u5165\uFF1A...\uFF09`,
+    "02_interview_tips.md"
+  );
+  ok(
+    "\u5185\u7F6E\u8D44\u6599\uFF1A\u5360\u4F4D\u5185\u5BB9\u4E0D\u53C2\u4E0E\u6CE8\u5165",
+    placeholderPreset?.ready === false && selectInterviewTip(placeholderPreset, "\u4F60\u7684\u7F3A\u70B9\u662F\u4EC0\u4E48") === null
+  );
+  ok(
+    "\u5185\u7F6E\u8D44\u6599\uFF1A\u65E0 front matter \u6309\u6587\u4EF6\u540D\u8BC6\u522B",
+    parsePresetMarkdown("## \u79BB\u804C\u539F\u56E0\n\u6D4B\u8BD5\u5185\u5BB9", "02_interview_tips.md")?.kind === "interview-tips"
+  );
+  ok("\u5185\u7F6E\u8D44\u6599\uFF1A\u672A\u77E5\u7C7B\u578B\u8FD4\u56DE null", parsePresetMarkdown("## \u968F\u4FBF\n\u5185\u5BB9", "03_other.md") === null);
+  const longTipPreset = parsePresetMarkdown(
+    `---
+kind: interview-tips
+---
+## \u7F3A\u70B9
+<!-- keywords: \u7F3A\u70B9 -->
+${"\u5F88\u957F\u7684\u5185\u5BB9\u3002".repeat(300)}`,
+    "x.md"
+  );
+  const longTip = selectInterviewTip(longTipPreset, "\u4F60\u7684\u7F3A\u70B9");
+  ok(
+    "\u5185\u7F6E\u8D44\u6599\uFF1A\u6CE8\u5165\u6BB5\u8D85\u957F\u4F1A\u622A\u65AD",
+    longTip !== null && longTip.content.length <= PRESET_TIP_MAX_CHARS + 1,
+    String(longTip?.content.length)
+  );
+  const presetTmpDir = await import_fs5.promises.mkdtemp(import_path5.default.join(import_os.default.tmpdir(), "ia-presets-"));
+  try {
+    await import_fs5.promises.writeFile(
+      import_path5.default.join(presetTmpDir, "01_self_intro.md"),
+      introPresetRaw,
+      "utf-8"
+    );
+    await import_fs5.promises.writeFile(
+      import_path5.default.join(presetTmpDir, "02_interview_tips.md"),
+      tipsPresetRaw,
+      "utf-8"
+    );
+    await import_fs5.promises.writeFile(
+      import_path5.default.join(presetTmpDir, "03_duplicate_tips.md"),
+      tipsPresetRaw,
+      "utf-8"
+    );
+    await import_fs5.promises.writeFile(import_path5.default.join(presetTmpDir, "notes.txt"), "not a preset", "utf-8");
+    const loaded = loadPresetsFromDir(presetTmpDir);
+    ok(
+      "\u5185\u7F6E\u8D44\u6599\uFF1A\u626B\u63CF\u76EE\u5F55\u53EA\u6536 .md \u4E14\u540C\u7C7B\u578B\u53BB\u91CD",
+      loaded.presets.length === 2 && loaded.presets[0].kind === "self-intro" && loaded.presets[1].kind === "interview-tips" && loaded.diagnostics.some((line) => line.includes("\u91CD\u590D") || line.includes("\u5DF2\u6709\u8D44\u6599")),
+      JSON.stringify({ count: loaded.presets.length, diagnostics: loaded.diagnostics })
+    );
+  } finally {
+    await import_fs5.promises.rm(presetTmpDir, { recursive: true, force: true });
+  }
+  const missingPresetDir = loadPresetsFromDir(import_path5.default.join(import_os.default.tmpdir(), `ia-presets-missing-${Date.now()}`));
+  ok(
+    "\u5185\u7F6E\u8D44\u6599\uFF1A\u76EE\u5F55\u7F3A\u5931\u53EA\u8BB0\u8BCA\u65AD\u4E0D\u629B\u5F02\u5E38",
+    missingPresetDir.presets.length === 0 && missingPresetDir.diagnostics.length === 1
+  );
+  const repoPresets = loadPresetsFromDir(import_path5.default.resolve(__dirname, "../../resources/presets"));
+  ok(
+    "\u5185\u7F6E\u8D44\u6599\uFF1A\u4ED3\u5E93\u81EA\u5E26\u4E24\u4EFD\u8D44\u6599\u53EF\u52A0\u8F7D",
+    repoPresets.presets.length === 2 && repoPresets.presets.some((preset) => preset.kind === "self-intro") && repoPresets.presets.some((preset) => preset.kind === "interview-tips"),
+    JSON.stringify(repoPresets.presets.map((preset) => ({ kind: preset.kind, ready: preset.ready })))
+  );
+  const introPrompt = buildSelfIntroPrompt({
+    methodology: introPreset.content,
+    resume: "\u5F20\u4E09\uFF0C2026 \u5C4A\u672C\u79D1\uFF0C\u505A\u8FC7\u8BA2\u5355\u7CFB\u7EDF\u9884\u6263\u5E93\u5B58\uFF0CQPS \u4ECE 800 \u63D0\u5230 1500\u3002",
+    jd: "\u540E\u7AEF\u5DE5\u7A0B\u5E08\uFF0C\u719F\u6089 Node.js \u4E0E MySQL\u3002"
+  });
+  ok(
+    "\u81EA\u6211\u4ECB\u7ECD\uFF1Auser \u6A21\u677F\u5305\u542B\u65B9\u6CD5\u8BBA/\u7B80\u5386/JD",
+    introPrompt.user.includes("\u3010\u65B9\u6CD5\u8BBA\u6307\u5BFC\u3011") && introPrompt.user.includes("\u8BA2\u5355\u7CFB\u7EDF") && introPrompt.user.includes("\u540E\u7AEF\u5DE5\u7A0B\u5E08")
+  );
+  ok(
+    "\u81EA\u6211\u4ECB\u7ECD\uFF1Asystem \u8981\u6C42 250 \u5B57\u4E14\u7981\u6B62\u7F16\u9020",
+    introPrompt.system.includes("about 250 Chinese characters") && introPrompt.system.includes("\u7981\u6B62\u7F16\u9020")
+  );
+  ok(
+    "\u81EA\u6211\u4ECB\u7ECD\uFF1A\u6A21\u677F\u6807\u9898\u4E0E\u7528\u6237\u7ED9\u5B9A\u4E00\u81F4",
+    introPrompt.user.startsWith(
+      "\u8BF7\u7ED3\u5408\u4EE5\u4E0B\u3010\u65B9\u6CD5\u8BBA\u6307\u5BFC\u3011\u548C\u3010\u5019\u9009\u4EBA\u7B80\u5386\u3011\u4E0E\u3010\u5C97\u4F4DJD\u3011\uFF0C\u751F\u6210\u4E00\u6BB5 250 \u5B57\u5DE6\u53F3\u7684\u81EA\u6211\u4ECB\u7ECD\u3002"
+    )
+  );
+  const tipPrompt = buildSystemPrompt({
+    context: "",
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: "behavioral",
+    presetTip: selectInterviewTip(tipsPreset, "\u4F60\u4E3A\u4EC0\u4E48\u79BB\u804C\uFF1F") ?? void 0
+  });
+  ok(
+    "\u6CE8\u5165\u94FE\u8DEF\uFF1A\u907F\u5751\u6BB5\u843D\u51FA\u73B0\u5728\u63D0\u793A\u8BCD\u91CC",
+    tipPrompt.includes("Built-in Interview Playbook") && tipPrompt.includes("\u79BB\u804C\u539F\u56E0")
+  );
+  ok(
+    "\u6CE8\u5165\u94FE\u8DEF\uFF1A\u907F\u5751\u6BB5\u843D\u5728 LENGTH \u4E4B\u540E",
+    tipPrompt.indexOf("Built-in Interview Playbook") > tipPrompt.indexOf("- HARD LENGTH CAP:"),
+    String(tipPrompt.indexOf("Built-in Interview Playbook"))
+  );
+  ok(
+    "\u6CE8\u5165\u94FE\u8DEF\uFF1A\u672B\u5C3E\u4ECD\u63D0\u9192\u5B57\u6570\u7EA6\u675F",
+    tipPrompt.trimEnd().endsWith("Reminder: the LENGTH constraint above still applies.")
+  );
+  const noTipPrompt = buildSystemPrompt({
+    context: "",
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: "behavioral"
+  });
+  ok(
+    "\u6CE8\u5165\u94FE\u8DEF\uFF1A\u672A\u547D\u4E2D\u65F6\u4FDD\u6301\u539F LENGTH \u7ED3\u5C3E",
+    noTipPrompt.trimEnd().endsWith(LENGTH_INSTRUCTIONS.behavioral),
+    noTipPrompt.slice(-80)
+  );
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {

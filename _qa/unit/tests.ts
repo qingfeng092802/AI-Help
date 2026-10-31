@@ -42,16 +42,25 @@ import {
   PREP_QA_MAX
 } from '../../src/shared/prepPlan'
 import { segmentHighlight, splitFirstSentence } from '../../src/shared/highlightAnswer'
+import {
+  INTERVIEW_TIPS_PRESET_ID,
+  parsePresetMarkdown,
+  PRESET_TIP_MAX_CHARS,
+  selectInterviewTip,
+  SELF_INTRO_PRESET_ID
+} from '../../src/shared/presets'
 import { classifyByEnergy, DEFAULT_SPEAKER_GATING, trailingPeak } from '../../src/shared/speakerGate'
 import { correctText, detectShadowCorrection } from '../../src/shared/phonemeCorrector'
 import {
   buildQuestionPrompt,
+  buildSelfIntroPrompt,
   buildSystemPrompt,
   isAlgorithmQuestion,
   knowledgeBaseTextWithStats,
   QUESTION_TYPE_BLOCKS
 } from '../../src/main/ai/prompts'
 import { migrateDataDir } from '../../src/main/store/migrate'
+import { loadPresetsFromDir } from '../../src/main/knowledge/presetFiles'
 import {
   ANSWER_REPEAT_THRESHOLD,
   classifyUtterance,
@@ -2998,6 +3007,204 @@ async function main(): Promise<void> {
   const fallbackTokens = segmentForSearch('缓存雪崩 Redis')
   ;(Intl as unknown as { Segmenter?: unknown }).Segmenter = savedSegmenter
   ok('无 Intl.Segmenter 时退化为二元组', fallbackTokens.includes('缓存') && fallbackTokens.includes('redis'), JSON.stringify(fallbackTokens))
+
+  console.log('')
+  console.log('==================== V. 内置资料与注入链路 ====================')
+  const introPresetRaw = `---
+id: ${SELF_INTRO_PRESET_ID}
+name: 自我介绍方法论
+desc: 测试用
+kind: self-intro
+---
+
+# 自我介绍方法论
+
+## 结构与顺序
+先一句话背景，再讲一段相关经历，最后说岗位匹配。按卡点 → 判断 → 行动 → 结果展开。
+
+## 模板
+面试官您好，我叫某某，毕业于某某学校某某专业。
+`
+  const introPreset = parsePresetMarkdown(introPresetRaw, '01_self_intro.md')
+  ok(
+    '内置资料：自我介绍 front matter 与章节',
+    introPreset?.id === SELF_INTRO_PRESET_ID &&
+      introPreset.ready === true &&
+      introPreset.entries.length === 2,
+    JSON.stringify(introPreset && { id: introPreset.id, entries: introPreset.entries.length, ready: introPreset.ready })
+  )
+
+  const tipsPresetRaw = `---
+id: ${INTERVIEW_TIPS_PRESET_ID}
+name: 面试避坑指南
+desc: 测试用
+kind: interview-tips
+---
+
+# 面试避坑指南
+
+## 离职原因
+<!-- keywords: 离职, 辞职, 为什么离开, 跳槽 -->
+先肯定上一段经历，再讲客观原因，最后落到新岗位的匹配点。
+
+## 缺点
+<!-- keywords: 缺点, 不足, 短板 -->
+选一个真实但不致命的缺点，配一个正在做的改进动作。
+
+## 团队冲突
+<!-- keywords: 冲突, 矛盾, 同事, 团队 -->
+先讲事实和目标，再讲行动与结果，不站队、不抱怨。
+
+## 反问技巧
+<!-- keywords: 反问, 你有什么问题, 想了解 -->
+问岗位要解决什么问题、团队当前最大的挑战。
+`
+  const tipsPreset = parsePresetMarkdown(tipsPresetRaw, '02_interview_tips.md')
+  ok(
+    '内置资料：避坑章节与关键词',
+    tipsPreset?.kind === 'interview-tips' &&
+      tipsPreset.entries.length === 4 &&
+      tipsPreset.entries[1].keywords.includes('缺点'),
+    JSON.stringify(tipsPreset?.entries.map((entry) => entry.keywords))
+  )
+  ok(
+    '内置资料：关键词注释不进入正文',
+    !tipsPreset?.entries[0].content.includes('keywords'),
+    tipsPreset?.entries[0].content
+  )
+  ok('内置资料：离职原因命中', selectInterviewTip(tipsPreset, '你为什么离职？')?.title === '离职原因')
+  ok('内置资料：缺点命中', selectInterviewTip(tipsPreset, '说说你最大的缺点')?.title === '缺点')
+  ok(
+    '内置资料：团队冲突命中',
+    selectInterviewTip(tipsPreset, '和同事有冲突怎么处理')?.title === '团队冲突'
+  )
+  ok('内置资料：无关问题不注入', selectInterviewTip(tipsPreset, '介绍一下 Redis 的持久化') === null)
+
+  const placeholderPreset = parsePresetMarkdown(
+    `---\nkind: interview-tips\n---\n## 缺点\n（待填入：...）`,
+    '02_interview_tips.md'
+  )
+  ok(
+    '内置资料：占位内容不参与注入',
+    placeholderPreset?.ready === false &&
+      selectInterviewTip(placeholderPreset, '你的缺点是什么') === null
+  )
+  ok(
+    '内置资料：无 front matter 按文件名识别',
+    parsePresetMarkdown('## 离职原因\n测试内容', '02_interview_tips.md')?.kind === 'interview-tips'
+  )
+  ok('内置资料：未知类型返回 null', parsePresetMarkdown('## 随便\n内容', '03_other.md') === null)
+  const longTipPreset = parsePresetMarkdown(
+    `---\nkind: interview-tips\n---\n## 缺点\n<!-- keywords: 缺点 -->\n${'很长的内容。'.repeat(300)}`,
+    'x.md'
+  )
+  const longTip = selectInterviewTip(longTipPreset, '你的缺点')
+  ok(
+    '内置资料：注入段超长会截断',
+    longTip !== null && longTip.content.length <= PRESET_TIP_MAX_CHARS + 1,
+    String(longTip?.content.length)
+  )
+
+  const presetTmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ia-presets-'))
+  try {
+    await fsp.writeFile(
+      path.join(presetTmpDir, '01_self_intro.md'),
+      introPresetRaw,
+      'utf-8'
+    )
+    await fsp.writeFile(
+      path.join(presetTmpDir, '02_interview_tips.md'),
+      tipsPresetRaw,
+      'utf-8'
+    )
+    await fsp.writeFile(
+      path.join(presetTmpDir, '03_duplicate_tips.md'),
+      tipsPresetRaw,
+      'utf-8'
+    )
+    await fsp.writeFile(path.join(presetTmpDir, 'notes.txt'), 'not a preset', 'utf-8')
+    const loaded = loadPresetsFromDir(presetTmpDir)
+    ok(
+      '内置资料：扫描目录只收 .md 且同类型去重',
+      loaded.presets.length === 2 &&
+        loaded.presets[0].kind === 'self-intro' &&
+        loaded.presets[1].kind === 'interview-tips' &&
+        loaded.diagnostics.some((line) => line.includes('重复') || line.includes('已有资料')),
+      JSON.stringify({ count: loaded.presets.length, diagnostics: loaded.diagnostics })
+    )
+  } finally {
+    await fsp.rm(presetTmpDir, { recursive: true, force: true })
+  }
+
+  const missingPresetDir = loadPresetsFromDir(path.join(os.tmpdir(), `ia-presets-missing-${Date.now()}`))
+  ok(
+    '内置资料：目录缺失只记诊断不抛异常',
+    missingPresetDir.presets.length === 0 && missingPresetDir.diagnostics.length === 1
+  )
+
+  const repoPresets = loadPresetsFromDir(path.resolve(__dirname, '../../resources/presets'))
+  ok(
+    '内置资料：仓库自带两份资料可加载',
+    repoPresets.presets.length === 2 &&
+      repoPresets.presets.some((preset) => preset.kind === 'self-intro') &&
+      repoPresets.presets.some((preset) => preset.kind === 'interview-tips'),
+    JSON.stringify(repoPresets.presets.map((preset) => ({ kind: preset.kind, ready: preset.ready })))
+  )
+
+  const introPrompt = buildSelfIntroPrompt({
+    methodology: introPreset!.content,
+    resume: '张三，2026 届本科，做过订单系统预扣库存，QPS 从 800 提到 1500。',
+    jd: '后端工程师，熟悉 Node.js 与 MySQL。'
+  })
+  ok(
+    '自我介绍：user 模板包含方法论/简历/JD',
+    introPrompt.user.includes('【方法论指导】') &&
+      introPrompt.user.includes('订单系统') &&
+      introPrompt.user.includes('后端工程师')
+  )
+  ok(
+    '自我介绍：system 要求 250 字且禁止编造',
+    introPrompt.system.includes('about 250 Chinese characters') &&
+      introPrompt.system.includes('禁止编造')
+  )
+  ok(
+    '自我介绍：模板标题与用户给定一致',
+    introPrompt.user.startsWith(
+      '请结合以下【方法论指导】和【候选人简历】与【岗位JD】，生成一段 250 字左右的自我介绍。'
+    )
+  )
+
+  const tipPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'behavioral',
+    presetTip: selectInterviewTip(tipsPreset, '你为什么离职？') ?? undefined
+  })
+  ok(
+    '注入链路：避坑段落出现在提示词里',
+    tipPrompt.includes('Built-in Interview Playbook') && tipPrompt.includes('离职原因')
+  )
+  ok(
+    '注入链路：避坑段落在 LENGTH 之后',
+    tipPrompt.indexOf('Built-in Interview Playbook') > tipPrompt.indexOf('- HARD LENGTH CAP:'),
+    String(tipPrompt.indexOf('Built-in Interview Playbook'))
+  )
+  ok(
+    '注入链路：末尾仍提醒字数约束',
+    tipPrompt.trimEnd().endsWith('Reminder: the LENGTH constraint above still applies.')
+  )
+  const noTipPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'behavioral'
+  })
+  ok(
+    '注入链路：未命中时保持原 LENGTH 结尾',
+    noTipPrompt.trimEnd().endsWith(LENGTH_INSTRUCTIONS.behavioral),
+    noTipPrompt.slice(-80)
+  )
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

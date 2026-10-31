@@ -14,6 +14,7 @@ export interface SettingsWithMasks extends AppSettings {
 export interface SetupDraft {
   role: string
   jd: string
+  resume: string
   companyName: string
   companyUrl: string
   companyNotes: string
@@ -24,6 +25,7 @@ export interface SetupDraft {
 const EMPTY_DRAFT: SetupDraft = {
   role: '',
   jd: '',
+  resume: '',
   companyName: '',
   companyUrl: '',
   companyNotes: '',

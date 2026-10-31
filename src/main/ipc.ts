@@ -37,6 +37,7 @@ import {
 import { budgetWithKbMatch, buildMatchQuery, findKbMatch, warmKbCache } from '../shared/kbMatch'
 import { computeFollowupDepth, decayedCharBudget, detectChallengeSignal } from '../shared/followupBudget'
 import { PREP_KB_MARK, PREP_KB_NAME, parsePrepPlan } from '../shared/prepPlan'
+import { selectInterviewTip } from '../shared/presets'
 import { selectActiveSession } from '../shared/sessions'
 import { detectShadowCorrection } from '../shared/phonemeCorrector'
 import {
@@ -70,6 +71,7 @@ import {
   buildMockQuestionSystemPrompt,
   buildMockSummarySystemPrompt,
   buildQuestionPrompt,
+  buildSelfIntroPrompt,
   buildStructuredTechnicalSystemPrompt,
   buildSystemPrompt,
   DEFAULT_KB_LIMITS,
@@ -79,6 +81,7 @@ import {
 import { AsrManager, testAsrConnection } from './asr'
 import { captureFullScreen, captureRegion, downscaleForModel, splitDataUrl } from './capture'
 import { extractDocument, SUPPORTED_EXTENSIONS } from './knowledge/importer'
+import { findPresetByKind, presetSummaries, warmPresets } from './knowledge/presets'
 import { fetchUrl } from './knowledge/web'
 import { formatSearchMaterial, searchWeb } from './search'
 import { Database } from './store/database'
@@ -226,6 +229,8 @@ export function initServices(): void {
   rememberOverlaySize(settings.get('overlayWidth'), settings.get('overlayHeight'))
   secrets = new SecretStore()
   database = new Database(settings.get('dataDir'))
+  // 内置资料是只读文件，启动时扫描一次；缺失/损坏只记日志，不阻塞启动
+  warmPresets()
   /**
    * 预热知识库缓存，但**不放在启动关键路径上**。
    * 1000×5000 的库同步预热约 167ms，会把首屏一起拖住；setImmediate 让主窗口先出来，
@@ -1024,6 +1029,21 @@ function registerAiHandlers(): void {
           )
         }
 
+        /**
+         * 行为面题的内置避坑段落。
+         *
+         * 只在勾选了《面试避坑指南》时注入；段落由关键词选择，选不到就保持
+         * 原提示词不变。资料放在 LENGTH 之后（见 buildSystemPrompt）。
+         */
+        const tipsPreset = findPresetByKind('interview-tips')
+        const presetTip =
+          questionType === 'behavioral' && tipsPreset && activeKBIds.includes(tipsPreset.id)
+            ? selectInterviewTip(tipsPreset, matchQuery)
+            : null
+        if (presetTip) {
+          writeDiagLog(`[preset_tip] title=${presetTip.title} chars=${presetTip.content.length}`)
+        }
+
         const extraRules: string[] = []
         if (verdict.kind === 'social') {
           extraRules.push('这是寒暄或收尾，用一句不超过 20 字的话回应，不要展开。')
@@ -1109,7 +1129,8 @@ function registerAiHandlers(): void {
           kbFocus: kbMatch
             ? { entryTitle: kbMatch.entryTitle, entryChars: kbMatch.entryChars }
             : undefined,
-          charBudgetOverride: budgetOverride
+          charBudgetOverride: budgetOverride,
+          presetTip: presetTip ?? undefined
         })
 
         const config = currentAPIConfig()
@@ -1575,6 +1596,43 @@ function registerAiHandlers(): void {
       }
     )
   )
+
+  /**
+   * 一键生成自我介绍：只读取勾选的内置方法论 + 用户填写的简历与 JD。
+   *
+   * 方法论放在 user message，system 前缀保持稳定；换资料不会破坏缓存前缀。
+   */
+  ipcMain.handle(
+    'ai:generateIntro',
+    async (
+      _event,
+      payload: { jd?: string; resume?: string; activeKBIds?: string[] }
+    ) => {
+      const jd = String(payload?.jd ?? '').trim()
+      const resume = String(payload?.resume ?? '').trim()
+      if (!jd) throw new Error('请先填写岗位 JD')
+      if (!resume) throw new Error('请先填写候选人简历')
+
+      const preset = findPresetByKind('self-intro')
+      if (!preset) throw new Error('没有找到内置资料 01_self_intro.md')
+      if (!preset.ready) throw new Error('内置资料《自我介绍方法论》尚未填入内容')
+
+      const activeKBIds = Array.isArray(payload?.activeKBIds) ? payload.activeKBIds : []
+      if (!activeKBIds.includes(preset.id)) {
+        throw new Error('请先在准备页勾选内置资料《自我介绍方法论》')
+      }
+
+      const { system, user } = buildSelfIntroPrompt({
+        methodology: preset.content,
+        resume,
+        jd
+      })
+      const text = (await callAIModel(currentAPIConfig(), system, user, 900)).trim()
+      if (!text) throw new AIError('模型返回为空，请稍后重试。')
+      writeDiagLog(`[preset_intro] chars=${countAnswerChars(text)}`)
+      return { ok: true, text, chars: countAnswerChars(text) }
+    }
+  )
 }
 
 /* ------------------------------ 知识库 ------------------------------ */
@@ -1586,6 +1644,9 @@ function registerAiHandlers(): void {
  * 与主窗口的知识库列表会停在旧状态。批量导入只在结束后广播一次，避免逐条刷屏。
  */
 function registerKnowledgeHandlers(): void {
+  /** 内置资料只读：只回报摘要，正文留在主进程，避免渲染进程把整份资料搬来搬去 */
+  ipcMain.handle('presets:list', () => presetSummaries())
+
   ipcMain.handle('kb:list', () => {
     const list = database.listKnowledgeBases()
     // 先返回、再预热：大库同步预热会让「打开知识库」卡一下

@@ -48,7 +48,9 @@ const api = {
     researchCompany: (payload: { companyName?: string; url?: string }) =>
       invoke('ai:researchCompany', payload),
     prepPlan: (payload: { role?: string; jd?: string; company?: string; kbIds?: string[] }) =>
-      invoke('ai:prepPlan', payload)
+      invoke('ai:prepPlan', payload),
+    generateIntro: (payload: { jd?: string; resume?: string; activeKBIds?: string[] }) =>
+      invoke('ai:generateIntro', payload)
   },
 
   /* ------------------------------ 知识库 ------------------------------ */
@@ -69,6 +71,12 @@ const api = {
     // 注意：没有 `importPaths`。按任意本地路径导入等于把「渲染进程执行权」
     // 兑换成「读任意本地文件」，而它零调用方 —— 已删除。用 importFiles（路径由对话框决定）。
     importUrl: (kbId: string, url: string) => invoke('kb:importUrl', kbId, url)
+  },
+
+  /* ------------------------------ 内置资料 ------------------------------ */
+  presets: {
+    /** 只返回摘要；正文留在主进程，按需读取 */
+    list: () => invoke('presets:list')
   },
 
   /* ------------------------------ 会话 ------------------------------ */

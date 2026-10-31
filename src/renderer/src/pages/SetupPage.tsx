@@ -1,9 +1,61 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useAppStore } from '../lib/store'
 import { selectActiveSession } from '@shared/sessions'
 import { buildInterviewContext } from '../lib/context'
 import Markdown from '../components/Markdown'
 import { mergeHotwordLines } from '@shared/prepPlan'
+import type { PresetSummary } from '@shared/presets'
+
+interface KnowledgeRowProps {
+  testId: string
+  name: string
+  desc: string
+  countLabel: string
+  active: boolean
+  onToggle: () => void
+  badge?: ReactNode
+}
+
+function KnowledgeRow({
+  testId,
+  name,
+  desc,
+  countLabel,
+  active,
+  onToggle,
+  badge
+}: KnowledgeRowProps): JSX.Element {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      data-active={active}
+      onClick={onToggle}
+      className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors ${
+        active
+          ? 'border-accent/45 bg-accent/10'
+          : 'border-app-border/10 bg-app-border/[0.03] hover:bg-app-surface-2'
+      }`}
+    >
+      <span
+        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] font-bold ${
+          active ? 'border-accent bg-accent text-white' : 'border-app-border/25 text-transparent'
+        }`}
+      >
+        ✓
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className="truncate text-sm font-medium">{name}</span>
+          {badge}
+        </span>
+        <span className="block truncate text-xs text-app-muted">
+          {desc || '无描述'} · {countLabel}
+        </span>
+      </span>
+    </button>
+  )
+}
 
 export default function SetupPage(): JSX.Element {
   const draft = useAppStore((state) => state.draft)
@@ -26,6 +78,35 @@ export default function SetupPage(): JSX.Element {
   const [prepping, setPrepping] = useState(false)
   const [prepHotwords, setPrepHotwords] = useState('')
   const [prepAdded, setPrepAdded] = useState(0)
+  const [presets, setPresets] = useState<PresetSummary[]>([])
+  const [presetsLoaded, setPresetsLoaded] = useState(false)
+  const [generatingIntro, setGeneratingIntro] = useState(false)
+  const [introResult, setIntroResult] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    void window.api.presets
+      .list()
+      .then((list) => {
+        if (!alive) return
+        setPresets(list as PresetSummary[])
+        setPresetsLoaded(true)
+      })
+      .catch(() => {
+        if (!alive) return
+        setPresets([])
+        setPresetsLoaded(true)
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const selfIntroPreset = presets.find((preset) => preset.kind === 'self-intro')
+  const tipsPreset = presets.find((preset) => preset.kind === 'interview-tips')
+  const selfIntroSelected = Boolean(
+    selfIntroPreset && draft.activeKBIds.includes(selfIntroPreset.id)
+  )
 
   const toggleKB = (id: string): void => {
     const next = draft.activeKBIds.includes(id)
@@ -66,6 +147,57 @@ export default function SetupPage(): JSX.Element {
     const updated = await window.api.settings.patch({ hotwords: next })
     useAppStore.getState().applySettings(updated)
     showToast('热词已写入设置')
+  }
+
+  /** 一键生成自我介绍：必须勾选内置方法论；简历与 JD 都用准备页当前值 */
+  const generateIntro = async (): Promise<void> => {
+    if (!selfIntroPreset) {
+      showToast('未找到内置资料 01_self_intro.md', 'error')
+      return
+    }
+    if (!selfIntroPreset.ready) {
+      showToast('内置资料《自我介绍方法论》尚未填入内容', 'error')
+      return
+    }
+    if (!selfIntroSelected) {
+      showToast('请先勾选内置资料《自我介绍方法论》', 'error')
+      return
+    }
+    if (!draft.jd.trim()) {
+      showToast('请先填写岗位 JD', 'error')
+      return
+    }
+    if (!draft.resume.trim()) {
+      showToast('请先填写候选人简历', 'error')
+      return
+    }
+
+    setGeneratingIntro(true)
+    try {
+      const result = (await window.api.ai.generateIntro({
+        jd: draft.jd,
+        resume: draft.resume,
+        activeKBIds: draft.activeKBIds
+      })) as { text: string; chars?: number }
+      setIntroResult(result.text)
+      const chars = typeof result.chars === 'number' ? result.chars : result.text.length
+      showToast(`已生成 ${chars} 字`, 'success')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '生成失败', 'error')
+    } finally {
+      setGeneratingIntro(false)
+    }
+  }
+
+  const copyIntro = async (): Promise<void> => {
+    const text = introResult.trim()
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      showToast('自我介绍已复制', 'success')
+    } catch {
+      showToast('复制失败，请手动选择文本', 'error')
+    }
   }
 
   const generateResearch = async (): Promise<void> => {
@@ -178,6 +310,70 @@ export default function SetupPage(): JSX.Element {
             onChange={(event) => patchDraft({ jd: event.target.value })}
           />
         </div>
+        <div className="mt-4">
+          <label className="label">候选人简历</label>
+          <textarea
+            className="input min-h-[132px]"
+            data-testid="setup-resume"
+            placeholder="粘贴简历要点：教育背景、实习 / 项目、量化结果。生成自我介绍时只使用这里的事实。"
+            value={draft.resume}
+            onChange={(event) => patchDraft({ resume: event.target.value })}
+          />
+        </div>
+      </section>
+
+      {/* 自我介绍 */}
+      <section className="card mb-4">
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold">自我介绍</h2>
+          <button
+            type="button"
+            className="btn-secondary h-9 px-3.5 text-xs"
+            data-testid="setup-generate-intro"
+            disabled={generatingIntro}
+            onClick={() => void generateIntro()}
+          >
+            {generatingIntro ? '正在生成…' : '一键生成自我介绍'}
+          </button>
+        </div>
+        <p className="text-xs leading-relaxed text-app-muted">
+          结合简历、岗位 JD 与勾选的内置资料《自我介绍方法论》，生成约 250 字；只使用简历里的事实。
+        </p>
+        {!presetsLoaded ? null : !selfIntroPreset ? (
+          <p className="mt-2 text-xs text-app-muted">
+            未找到内置资料 `01_self_intro.md`，请检查 `resources/presets/`。
+          </p>
+        ) : null}
+        {selfIntroPreset && !selfIntroPreset.ready && (
+          <p className="mt-2 text-xs text-amber-500">
+            内置资料尚未填入内容，请先补充 `resources/presets/01_self_intro.md`。
+          </p>
+        )}
+        {selfIntroPreset?.ready && !selfIntroSelected && (
+          <p className="mt-2 text-xs text-amber-500">
+            请先在下方「内置资料」中勾选《{selfIntroPreset.name}》。
+          </p>
+        )}
+        {introResult && (
+          <div className="mt-3">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <span className="text-xs text-app-muted">生成结果 · {introResult.length} 字</span>
+              <button
+                type="button"
+                className="btn-secondary h-8 px-3 text-xs"
+                onClick={() => void copyIntro()}
+              >
+                复制
+              </button>
+            </div>
+            <textarea
+              className="input min-h-[180px]"
+              data-testid="setup-intro-result"
+              value={introResult}
+              onChange={(event) => setIntroResult(event.target.value)}
+            />
+          </div>
+        )}
       </section>
 
 
@@ -298,11 +494,47 @@ export default function SetupPage(): JSX.Element {
 
       {/* 知识库选择 */}
       <section className="card mb-4">
-        <h2 className="mb-1 text-base font-semibold">为本场面试选择知识库</h2>
+        <h2 className="mb-1 text-base font-semibold">为本场面试选择资料</h2>
         <p className="mb-4 text-xs text-app-muted">
-          只有勾选的知识库内容会作为上下文发送给模型
+          我的知识库会作为上下文发送给模型；内置资料按用途单独注入（见下方说明）。
         </p>
 
+        <div className="mb-5">
+          <div className="mb-2 flex items-center gap-2">
+            <span className="text-xs font-medium uppercase tracking-wide text-app-muted">
+              内置资料
+            </span>
+            <span className="pill-info">系统预置</span>
+          </div>
+          {!presetsLoaded ? null : presets.length === 0 ? (
+            <p className="text-xs text-app-muted">
+              未找到内置资料，请检查 `resources/presets/`。
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {presets.map((preset) => (
+                <KnowledgeRow
+                  key={preset.id}
+                  testId={`setup-preset-${preset.kind}`}
+                  name={preset.name}
+                  desc={preset.desc || '系统内置资料'}
+                  countLabel={`${preset.entryCount} 个章节`}
+                  active={draft.activeKBIds.includes(preset.id)}
+                  onToggle={() => toggleKB(preset.id)}
+                  badge={preset.ready ? undefined : <span className="pill-warning">待补充</span>}
+                />
+              ))}
+            </div>
+          )}
+          <p className="mt-2 text-xs leading-relaxed text-app-muted">
+            勾选《{tipsPreset?.name ?? '面试避坑指南'}》后，行为面题会自动注入对应避坑段落；
+            勾选《{selfIntroPreset?.name ?? '自我介绍方法论'}》后可用上方生成按钮。
+          </p>
+        </div>
+
+        <div className="mb-2 text-xs font-medium uppercase tracking-wide text-app-muted">
+          我的知识库
+        </div>
         {knowledgeBases.length === 0 ? (
           <button
             type="button"
@@ -313,39 +545,17 @@ export default function SetupPage(): JSX.Element {
           </button>
         ) : (
           <div className="flex flex-col gap-2">
-            {knowledgeBases.map((kb) => {
-              const active = draft.activeKBIds.includes(kb.id)
-              return (
-                <button
-                  key={kb.id}
-                  type="button"
-                  data-testid={`setup-kb-${kb.id}`}
-                  data-active={active}
-                  onClick={() => toggleKB(kb.id)}
-                  className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors ${
-                    active
-                      ? 'border-accent/45 bg-accent/10'
-                      : 'border-app-border/10 bg-app-border/[0.03] hover:bg-app-surface-2'
-                  }`}
-                >
-                  <span
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] font-bold ${
-                      active
-                        ? 'border-accent bg-accent text-white'
-                        : 'border-app-border/25 text-transparent'
-                    }`}
-                  >
-                    ✓
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{kb.name}</span>
-                    <span className="block truncate text-xs text-app-muted">
-                      {kb.desc || '无描述'} · {kb.entries.length} 条
-                    </span>
-                  </span>
-                </button>
-              )
-            })}
+            {knowledgeBases.map((kb) => (
+              <KnowledgeRow
+                key={kb.id}
+                testId={`setup-kb-${kb.id}`}
+                name={kb.name}
+                desc={kb.desc || '无描述'}
+                countLabel={`${kb.entries.length} 条`}
+                active={draft.activeKBIds.includes(kb.id)}
+                onToggle={() => toggleKB(kb.id)}
+              />
+            ))}
           </div>
         )}
       </section>

@@ -82,3 +82,16 @@ test('一键备战：生成热词与押题，写入知识库并标注推测', as
     )
     .toContain('LangChain')
 })
+
+test('内置资料出现在准备页，可单独勾选', async () => {
+  const { main } = app
+
+  const intro = main.locator('[data-testid="setup-preset-self-intro"]')
+  const tips = main.locator('[data-testid="setup-preset-interview-tips"]')
+  await expect(intro).toBeVisible()
+  await expect(tips).toBeVisible()
+  await expect(intro).toHaveAttribute('data-active', 'false')
+
+  await intro.click()
+  await expect(intro).toHaveAttribute('data-active', 'true')
+})

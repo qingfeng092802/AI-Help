@@ -10,6 +10,11 @@ files:
   - package.json
   - '!**/*.map'
 
+# 内置资料随安装包分发到 resources/presets，运行时按 process.resourcesPath 读取
+extraResources:
+  - from: resources/presets
+    to: presets
+
 # pdfjs 在运行时按路径去找 worker 和 cmap，压在 asar 里会找不到
 asarUnpack:
   - resources/**

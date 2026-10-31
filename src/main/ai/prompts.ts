@@ -1,6 +1,7 @@
 import type { ConversationTurn, KnowledgeBase } from '../../shared/types'
 import type { MockDifficulty } from '../../shared/mock'
 import type { QuestionType } from '../../shared/promptTypes'
+import type { PresetTip } from '../../shared/presets'
 import { LENGTH_INSTRUCTIONS, QUESTION_BUDGETS } from '../../shared/promptTypes'
 import { budgetWithKbMatch, effectiveEntryTitle } from '../../shared/kbMatch'
 import { KB_ENTRY_CHAR_LIMIT, KB_MAX_ENTRIES_PER_REQUEST } from '../../shared/kbLimits'
@@ -526,6 +527,13 @@ export function buildSystemPrompt(params: {
    * 传了就以它为准，忽略题型预算与知识库下限——多轮追问不该再复述背景。
    */
   charBudgetOverride?: number
+  /**
+   * 行为面题命中的内置避坑段落。
+   *
+   * 必须放在 LENGTH 行之后：LENGTH 之前是跨请求稳定的前缀，
+   * 把按题变化的资料放进去会把 DeepSeek 的前缀缓存打断。
+   */
+  presetTip?: PresetTip
 }): string {
   const {
     context,
@@ -536,7 +544,8 @@ export function buildSystemPrompt(params: {
     onKbTruncated,
     questionType = 'general',
     kbFocus,
-    charBudgetOverride
+    charBudgetOverride,
+    presetTip
   } = params
 
   const typeBlock = QUESTION_TYPE_BLOCKS[questionType] ?? QUESTION_TYPE_BLOCKS.general
@@ -578,6 +587,8 @@ export function buildSystemPrompt(params: {
    * 字数行放在**最后**：模型对提示词末尾的约束更敏感（60 字上限写出 160 字的那次
    * 就是因为放在开头）。后置还有个副作用：动态内容在前，LENGTH 行变化不再破坏
    * 前缀缓存 —— DeepSeek 实测同一多轮会话从 0 命中提升到 128 tokens。
+   *
+   * 例外：行为面内置资料（presetTip）要放在 LENGTH 之后，末尾再补一条 reminder。
    */
   /**
    * 首句必须带可量化的结论：提示板的首句高亮会把数字渲染成胶囊，
@@ -643,10 +654,58 @@ export function buildSystemPrompt(params: {
     )
   }
 
-  // 字数约束放在最后一段：既不破坏前缀缓存，也更容易被模型遵守
+  // 没有 presetTip 时字数行在最后一段；有内置资料时资料插在它后面，末尾补一条 reminder
   parts.push(lengthLine)
 
+  /**
+   * 行为面内置资料放在 LENGTH 之后：LENGTH 之前保持稳定，缓存前缀不被按题变化的
+   * 资料打断。资料只作为结构/避坑指导，不允许模型把它当内容念出来。
+   */
+  if (presetTip?.content.trim()) {
+    const title = String(presetTip.title ?? '').replace(/\s+/g, ' ').trim() || 'Interview playbook'
+    parts.push(
+      `\n--- Built-in Interview Playbook: ${title} ---\n` +
+        `This is built-in methodology for the current HR/behavioral question. Use it to choose the structure and avoid the pitfalls it lists. ` +
+        `Do not read it aloud, do not mention it, and never let it override facts from my own background.\n\n` +
+        `${presetTip.content}\n---`
+    )
+    // 资料插在 LENGTH 后面，末尾再提醒一次，避免模型把后面的资料当成最终约束
+    parts.push('- Reminder: the LENGTH constraint above still applies.')
+  }
+
   return parts.join('\n')
+}
+
+/**
+ * 「一键生成自我介绍」的提示词。
+ *
+ * 方法论放在 user message 里，system 只保留稳定角色与 LENGTH 约束：
+ * 这样一来，换资料只改后缀，system 前缀不跟着变。
+ */
+export function buildSelfIntroPrompt(params: {
+  methodology: string
+  resume: string
+  jd: string
+}): { system: string; user: string } {
+  const system = [
+    '你是正在参加面试的候选人。请用第一人称、口语化中文写一段自我介绍。',
+    '- LENGTH: about 250 Chinese characters.',
+    '- 只使用【候选人简历】中出现的事实；禁止编造公司、项目、数字、时间或奖项。',
+    '- 严格遵循【方法论指导】的结构与取舍；不要输出标题、编号、Markdown 或解释。',
+    '- 不要提到这份方法论，也不要解释你是怎么写的。'
+  ].join('\n')
+
+  const user = [
+    '请结合以下【方法论指导】和【候选人简历】与【岗位JD】，生成一段 250 字左右的自我介绍。',
+    '【方法论指导】：',
+    params.methodology,
+    '【候选人简历】：',
+    params.resume,
+    '【岗位JD】：',
+    params.jd
+  ].join('\n')
+
+  return { system, user }
 }
 
 /** 截图问答的系统提示词 —— 对应 `buildStructuredTechnicalSystemPrompt` */
