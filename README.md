@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.6-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.7-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-855%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-875%20passing-brightgreen">
 </p>
 
 ![历史记录：每场面试的问答与评分](docs/images/history.png)
@@ -128,6 +128,15 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 | `Alt+Shift+M` / `S` / `X` | 麦克风 / 系统音频 / 静音 |
 
 提示板页有「屏幕共享时隐藏提示板」开关（默认关闭）。开启后，主窗口和提示板都会设置内容保护（Windows 上对应 `WDA_EXCLUDEFROMCAPTURE`），对 Zoom / Teams / 腾讯会议这类系统级画面捕获有效；手机拍屏、外接采集卡不在防护范围内。
+
+## 2.0.7 修复
+
+- 动作类问题不再落 200 字档：开发/接入/封装/部署/上线/检查/完整流程等词进入 design，Q7 不再在「测试分两层」处断掉，Q3 能写完权重格式、框架、量化、API 封装四段。
+- 括号里列出的 3 个以上维度直判 design；用户消息开头必须点名全部维度，Q9 明确回答「锁定风险」。
+- 点名 Qwen3.8 / DeepSeek Harness 等具名项目时，非 concept 题也先解析核心机制，再进方案。
+- 写了「分三层/分两类/分三步」就必须逐层写完；已写满承诺数时额外放宽 180 字，避免最后一层被硬截。
+- 结尾禁止「您问的是不是……」式反问，落库前自动剥离。
+- 真实冒烟：Q7 47→83 分（176→789 字，接口 + 三层测试完整）、Q3 52→79（194→548 字，四段齐全）、Q9 73→84（197→382 字，含锁定风险）、Q8 88→88（638 字，无结尾反问）。
 
 ## 2.0.6 修复
 
@@ -260,7 +269,7 @@ NESER STORES      -> vector store
 
 | 判据 | 范围 / 方法 | 读数 | 日期 |
 | --- | --- | --- | --- |
-| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 855 / 855 | 2026-10-31 |
+| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 875 / 875 | 2026-10-31 |
 | UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 24 / 24 | 2026-10-31 |
 | 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |

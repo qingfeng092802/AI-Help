@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.6-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.7-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-855%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-875%20passing-brightgreen">
 </p>
 
 ![History: questions, answers and scores for every session](docs/images/history.png)
@@ -128,6 +128,15 @@ The overlay is shown with `showInactive()`: clicking it does not push the interv
 | `Alt+Shift+M` / `S` / `X` | Microphone / system audio / mute |
 
 The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
+
+## Fixes in 2.0.7
+
+- Action-oriented questions no longer fall into the 200-character bucket: development, integration, packaging, deployment, release, checks and full-flow wording now route to design. Q7 no longer stops at "two test layers", and Q3 covers weights, framework, quantization and API packaging.
+- Questions with three or more dimensions in parentheses route directly to design; the answer must name every dimension in its opening sentence, so Q9 now answers "lock-in risk".
+- When a question names a concrete project such as Qwen3.8 or DeepSeek Harness, non-concept answers parse its core mechanism before giving the plan.
+- Promises such as "three layers / two categories / three steps" must be fully enumerated; when the promised count is delivered, trimming gets an extra 180 characters so the last item is not cut.
+- Closing confirmation questions ("您问的是不是……") are stripped before the answer is stored.
+- Real smoke: Q7 47→83 (176→789 chars, interfaces plus three test layers complete), Q3 52→79 (194→548, four stages), Q9 73→84 (197→382, lock-in risk covered), Q8 88→88 (638 chars, no closing question).
 
 ## Fixes in 2.0.6
 
@@ -260,7 +269,7 @@ One term per line, `Chinese=English` or `Chinese | English`; the paired form reg
 
 | Check | Scope / method | Reading | Date |
 | --- | --- | --- | --- |
-| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 855 / 855 | 2026-10-31 |
+| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 875 / 875 | 2026-10-31 |
 | UI e2e | Playwright driving real Electron, AI via a local stub | 24 / 24 | 2026-10-31 |
 | Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |
