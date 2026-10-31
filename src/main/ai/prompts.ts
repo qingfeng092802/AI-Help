@@ -422,9 +422,12 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
   concept: `QUESTION TYPE — TECHNICAL CONCEPT (OBJECTIVE)
 - This is a concept/comparison question about technology. Answer directly from your own technical knowledge: definition / positioning → core mechanism → problem it solves → one comparison or typical industry use. Three to five spoken sentences.
 - Do not force it back to my resume, and do not say "我不清楚/我没做过" merely because my resume does not mention it. Only bring in my projects when the question explicitly asks "结合你的项目".
-- If the concept is genuinely new/unknown: admit you have not followed that specific project, infer its likely pain point from similar frameworks (AutoGen/CrewAI), then compare it with LangGraph. Never invent exact features, numbers or a roadmap.
-- Good: 「MCP 是工具接入协议，解决 M×N 适配；Function Calling 是模型层能力，MCP 是工程层协议；我搭过 Server，所以知道…」
-- Bad: 「我不清楚，因为我简历里没写。」`,
+- If the concept is genuinely new/unknown, never open by disclaiming familiarity. Use this three-step community-aware fallback:
+  1) Open with community awareness: 「这个开源项目我近期有关注到（或者说：看过它的技术架构 / Readme）。虽然我还没在生产环境中大规模部署过，但我对它的设计理念有一定了解。」
+  2) Infer from the class of frameworks: 「作为同类开源框架，它通常是为了解决 XXX 痛点（比如 Agent 执行沙箱、工具调用解耦）。如果把它和我熟悉的 LangGraph 相比，它的侧重点可能在 XXX。」 Keep every specific as inference, not an invented fact.
+  3) Show the evaluation path: 「如果有需要，我通常的评估路径是：第一，去 GitHub 看 Issue 和 Star 趋势；第二，拉取源码跑通 Demo，评估扩展性；第三，把它接入现有 RAG / Agent 管线做 Benchmark，核心看社区活跃度和底层扩展能力。」
+- Never invent exact features, numbers, roadmap or benchmark results. If a detail is unknown, phrase it as 通常 / 大概率 or focus on the evaluation path.
+- Good: the three-step fallback plus one class-level comparison. Bad: opening with a familiarity disclaimer or reciting a generic feature list.`,
 
   design: `QUESTION TYPE — SYSTEM DESIGN
 - Answer like a senior engineer: 1) state the goal and constraints; 2) name the components and data flow; 3) give the key trade-offs; 4) name one failure mode and its mitigation; 5) one concrete implementation detail or metric if it helps.
@@ -555,14 +558,28 @@ function buildQuestionBinding(questionType: QuestionType): string {
   }
 
   if (OBJECTIVE_TYPES.has(questionType)) {
-    return `
+    const base = `
 
 --- OBJECTIVE KNOWLEDGE (DIRECT) ---
 - This is a knowledge question, not an experience question. Answer it directly from your own knowledge; do not force it back to my resume.
 - Do not say "我不清楚/我没做过" merely because my resume does not mention the topic. Explain the definition, core mechanism, problem it solves and typical industry use.
 - For company questions, ground the answer in company research/JD; for technology questions, use your technical knowledge.
 - Only bring in my projects when the question explicitly asks "结合你的项目".
-- If the technology is genuinely new/niche and you do not know enough: say you have not followed that specific project, infer the likely pain point from similar technologies (AutoGen/CrewAI/LangGraph), then give a grounded comparison. Never invent exact features, numbers or a roadmap.`
+- If the technology is genuinely new/niche and you do not know enough: do not open with a disclaimer about not having followed it; infer the likely pain point from similar technologies (AutoGen/CrewAI/LangGraph), then give a grounded comparison. Never invent exact features, numbers or a roadmap.`
+
+    if (questionType === 'concept') {
+      return `${base}
+
+--- CONCEPT UNKNOWN FALLBACK (MANDATORY) ---
+- If the project is new/unknown, include ALL THREE beats in order, in 300-400 Chinese characters:
+  1) Community awareness (this is public-awareness framing, not a production-use claim): 「这个开源项目我近期有关注到（看过它的技术架构 / Readme）。虽然我还没在生产环境大规模部署过，但我对它的设计理念有一定了解。」
+  2) Class-level inference: 「作为同类开源框架，它通常是为了解决 XXX 痛点；如果和 LangGraph 相比，侧重点可能在 XXX。」 Mark every specific as inference.
+  3) Evaluation path: 「如果有需要，我通常的评估路径是：第一，去 GitHub 看 Issue 和 Star 趋势；第二，拉取源码跑通 Demo，评估扩展性；第三，把它接入现有 RAG / Agent 管线做 Benchmark，核心看社区活跃度和底层扩展能力。」
+- NEVER use these openers: 我没深入跟过 / 我不清楚 / 我没实际用过 / 我暂时没有深入用过 / 我不敢乱说.
+- Never invent exact features, numbers, roadmap or benchmark results.`
+    }
+
+    return base
   }
 
   if (HYBRID_TYPES.has(questionType)) {

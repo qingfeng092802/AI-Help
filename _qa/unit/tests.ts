@@ -3441,6 +3441,27 @@ kind: interview-tips
       objectiveConceptPrompt.includes('OBJECTIVE KNOWLEDGE (DIRECT)') &&
       objectiveConceptPrompt.includes('AutoGen/CrewAI/LangGraph')
   )
+  ok(
+    '未知开源技术使用高情商三步兜底',
+    objectiveConceptPrompt.includes('近期有关注到') &&
+      objectiveConceptPrompt.includes('GitHub') &&
+      objectiveConceptPrompt.includes('Benchmark') &&
+      objectiveConceptPrompt.includes('Star')
+  )
+  ok(
+    '概念兜底要求 300-400 字',
+    objectiveConceptPrompt.includes('300-400 Chinese characters')
+  )
+  ok(
+    '概念兜底禁止认怂开场',
+    objectiveConceptPrompt.includes('NEVER use these openers') &&
+      objectiveConceptPrompt.includes('我没深入跟过')
+  )
+  ok(
+    '概念题不再要求直接认怂',
+    !objectiveConceptPrompt.includes('admit you have not followed') &&
+      !objectiveConceptPrompt.includes('say you have not followed')
+  )
   ok('concept 预算 400', QUESTION_BUDGETS.concept.maxChars === 400)
   ok('concept LENGTH 400', LENGTH_INSTRUCTIONS.concept.includes('≤400'))
   const objectiveGeneralPrompt = buildSystemPrompt({

@@ -31846,7 +31846,7 @@ var LENGTH_INSTRUCTIONS = {
   duplicate: "- HARD LENGTH CAP: \u226480 Chinese characters (two short sentences). The interviewer already asked this: add ONE new point with a concrete detail, never restate.",
   fact: "- HARD LENGTH CAP: \u226460 Chinese characters (one sentence, two at most). Lead with the answer itself \u2014 \u300C\u662F\u300D/\u300C\u4E0D\u662F\u300D/\u300C\u80FD\u5B9E\u4E60\u516D\u4E2A\u6708\u300D\u2014 then one clause of qualification only if it changes the answer. A yes/no question is not an invitation to tell a story.",
   technical: "- HARD LENGTH CAP: \u2264200 Chinese characters (about five to six spoken sentences, roughly 40 seconds). Aim for 180-190, never past 200. Mechanism, then one trade-off, then a checkable detail \u2014 a tool, a parameter, or a number. Stop when the mechanism is clear; do not pad the extra room with restatement.",
-  concept: "- HARD LENGTH CAP: \u2264400 Chinese characters (about 90 seconds) for an objective technical concept. Cover: definition / positioning \u2192 core mechanism \u2192 problem it solves \u2192 one comparison or industry use. Answer directly from technical knowledge, not from my resume. A complete fenced code block may exceed the cap and must not be trimmed. If the concept is genuinely unknown, use the fallback: admit it, infer from similar frameworks, then compare with LangGraph; never invent exact features or numbers.",
+  concept: "- HARD LENGTH CAP: \u2264400 Chinese characters (about 90 seconds) for an objective technical concept. Cover: definition / positioning \u2192 core mechanism \u2192 problem it solves \u2192 one comparison or industry use. Answer directly from technical knowledge, not from my resume. A complete fenced code block may exceed the cap and must not be trimmed. If the concept is genuinely unknown, use the three-step community-aware fallback (community awareness \u2192 class-level inference \u2192 evaluation path); never open with a familiarity disclaimer, and never invent exact features or numbers.",
   design: "- HARD LENGTH CAP: \u2264400 Chinese characters (about 90 seconds) when the answer is prose. Structure: goal and constraints \u2192 components / data flow \u2192 key trade-offs \u2192 one failure mode and mitigation. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption (\xAB\u5047\u8BBE\u91C7\u7528\u2026\xBB / \xAB\u901A\u5E38\u6211\u4F1A\u8BBE\u7F6E\u4E3A\u2026\xBB); never present it as an existing fact.",
   algorithm: "- HARD LENGTH CAP: \u2264800 Chinese characters (roughly 2\u20133 minutes of speech). Structure: \u601D\u8DEF \u2192 \u5173\u952E\u6B65\u9AA4 \u2192 \u590D\u6742\u5EA6. If the question asks for an implementation or you include code, put complete runnable code in a fenced block; a complete fenced code block is exempt from the character cap and must not be trimmed. State time and space complexity.",
   intro: '- HARD LENGTH CAP: \u2264350 Chinese characters (about nine to ten spoken sentences, roughly 90 seconds). If the interviewer asks for a \u7B80\u77ED / \u7B80\u5355 version, stop at 250 characters (about 60 seconds). Three beats, each getting a full sentence or two: what I am now \u2192 ONE hardest piece of evidence with a number or a tool name \u2192 why it fits this role. FLOOR: under 200 characters means a beat was skipped, usually the evidence one \u2014 do not stop there. Do not open a list you cannot finish: "\u6211\u505A\u8FC7\u4E24\u4E2A\u9879\u76EE\uFF0C\u7B2C\u4E00\u4E2A\u662F\u2026" with no second project reads worse than naming one and telling it properly \u2014 in an introduction, one piece of evidence told fully beats two announced and abandoned. Every claim needs a fact behind it; a self-introduction made of adjectives is a failed answer.',
@@ -32127,9 +32127,12 @@ var QUESTION_TYPE_BLOCKS = {
   concept: `QUESTION TYPE \u2014 TECHNICAL CONCEPT (OBJECTIVE)
 - This is a concept/comparison question about technology. Answer directly from your own technical knowledge: definition / positioning \u2192 core mechanism \u2192 problem it solves \u2192 one comparison or typical industry use. Three to five spoken sentences.
 - Do not force it back to my resume, and do not say "\u6211\u4E0D\u6E05\u695A/\u6211\u6CA1\u505A\u8FC7" merely because my resume does not mention it. Only bring in my projects when the question explicitly asks "\u7ED3\u5408\u4F60\u7684\u9879\u76EE".
-- If the concept is genuinely new/unknown: admit you have not followed that specific project, infer its likely pain point from similar frameworks (AutoGen/CrewAI), then compare it with LangGraph. Never invent exact features, numbers or a roadmap.
-- Good: \u300CMCP \u662F\u5DE5\u5177\u63A5\u5165\u534F\u8BAE\uFF0C\u89E3\u51B3 M\xD7N \u9002\u914D\uFF1BFunction Calling \u662F\u6A21\u578B\u5C42\u80FD\u529B\uFF0CMCP \u662F\u5DE5\u7A0B\u5C42\u534F\u8BAE\uFF1B\u6211\u642D\u8FC7 Server\uFF0C\u6240\u4EE5\u77E5\u9053\u2026\u300D
-- Bad: \u300C\u6211\u4E0D\u6E05\u695A\uFF0C\u56E0\u4E3A\u6211\u7B80\u5386\u91CC\u6CA1\u5199\u3002\u300D`,
+- If the concept is genuinely new/unknown, never open by disclaiming familiarity. Use this three-step community-aware fallback:
+  1) Open with community awareness: \u300C\u8FD9\u4E2A\u5F00\u6E90\u9879\u76EE\u6211\u8FD1\u671F\u6709\u5173\u6CE8\u5230\uFF08\u6216\u8005\u8BF4\uFF1A\u770B\u8FC7\u5B83\u7684\u6280\u672F\u67B6\u6784 / Readme\uFF09\u3002\u867D\u7136\u6211\u8FD8\u6CA1\u5728\u751F\u4EA7\u73AF\u5883\u4E2D\u5927\u89C4\u6A21\u90E8\u7F72\u8FC7\uFF0C\u4F46\u6211\u5BF9\u5B83\u7684\u8BBE\u8BA1\u7406\u5FF5\u6709\u4E00\u5B9A\u4E86\u89E3\u3002\u300D
+  2) Infer from the class of frameworks: \u300C\u4F5C\u4E3A\u540C\u7C7B\u5F00\u6E90\u6846\u67B6\uFF0C\u5B83\u901A\u5E38\u662F\u4E3A\u4E86\u89E3\u51B3 XXX \u75DB\u70B9\uFF08\u6BD4\u5982 Agent \u6267\u884C\u6C99\u7BB1\u3001\u5DE5\u5177\u8C03\u7528\u89E3\u8026\uFF09\u3002\u5982\u679C\u628A\u5B83\u548C\u6211\u719F\u6089\u7684 LangGraph \u76F8\u6BD4\uFF0C\u5B83\u7684\u4FA7\u91CD\u70B9\u53EF\u80FD\u5728 XXX\u3002\u300D Keep every specific as inference, not an invented fact.
+  3) Show the evaluation path: \u300C\u5982\u679C\u6709\u9700\u8981\uFF0C\u6211\u901A\u5E38\u7684\u8BC4\u4F30\u8DEF\u5F84\u662F\uFF1A\u7B2C\u4E00\uFF0C\u53BB GitHub \u770B Issue \u548C Star \u8D8B\u52BF\uFF1B\u7B2C\u4E8C\uFF0C\u62C9\u53D6\u6E90\u7801\u8DD1\u901A Demo\uFF0C\u8BC4\u4F30\u6269\u5C55\u6027\uFF1B\u7B2C\u4E09\uFF0C\u628A\u5B83\u63A5\u5165\u73B0\u6709 RAG / Agent \u7BA1\u7EBF\u505A Benchmark\uFF0C\u6838\u5FC3\u770B\u793E\u533A\u6D3B\u8DC3\u5EA6\u548C\u5E95\u5C42\u6269\u5C55\u80FD\u529B\u3002\u300D
+- Never invent exact features, numbers, roadmap or benchmark results. If a detail is unknown, phrase it as \u901A\u5E38 / \u5927\u6982\u7387 or focus on the evaluation path.
+- Good: the three-step fallback plus one class-level comparison. Bad: opening with a familiarity disclaimer or reciting a generic feature list.`,
   design: `QUESTION TYPE \u2014 SYSTEM DESIGN
 - Answer like a senior engineer: 1) state the goal and constraints; 2) name the components and data flow; 3) give the key trade-offs; 4) name one failure mode and its mitigation; 5) one concrete implementation detail or metric if it helps.
 - Ground every claim in my resume. If a number, parameter, threshold or configuration is not in the resume, mark it explicitly as an assumption: \u300C\u5047\u8BBE\u91C7\u7528\u2026\u300D/\u300C\u901A\u5E38\u6211\u4F1A\u8BBE\u7F6E\u4E3A\u2026\u300D. Never present it as an existing fact.
@@ -32235,14 +32238,26 @@ function buildQuestionBinding(questionType) {
 - Do not borrow a project just because it sounds relevant; only use what is actually in the resume.`;
   }
   if (OBJECTIVE_TYPES.has(questionType)) {
-    return `
+    const base = `
 
 --- OBJECTIVE KNOWLEDGE (DIRECT) ---
 - This is a knowledge question, not an experience question. Answer it directly from your own knowledge; do not force it back to my resume.
 - Do not say "\u6211\u4E0D\u6E05\u695A/\u6211\u6CA1\u505A\u8FC7" merely because my resume does not mention the topic. Explain the definition, core mechanism, problem it solves and typical industry use.
 - For company questions, ground the answer in company research/JD; for technology questions, use your technical knowledge.
 - Only bring in my projects when the question explicitly asks "\u7ED3\u5408\u4F60\u7684\u9879\u76EE".
-- If the technology is genuinely new/niche and you do not know enough: say you have not followed that specific project, infer the likely pain point from similar technologies (AutoGen/CrewAI/LangGraph), then give a grounded comparison. Never invent exact features, numbers or a roadmap.`;
+- If the technology is genuinely new/niche and you do not know enough: do not open with a disclaimer about not having followed it; infer the likely pain point from similar technologies (AutoGen/CrewAI/LangGraph), then give a grounded comparison. Never invent exact features, numbers or a roadmap.`;
+    if (questionType === "concept") {
+      return `${base}
+
+--- CONCEPT UNKNOWN FALLBACK (MANDATORY) ---
+- If the project is new/unknown, include ALL THREE beats in order, in 300-400 Chinese characters:
+  1) Community awareness (this is public-awareness framing, not a production-use claim): \u300C\u8FD9\u4E2A\u5F00\u6E90\u9879\u76EE\u6211\u8FD1\u671F\u6709\u5173\u6CE8\u5230\uFF08\u770B\u8FC7\u5B83\u7684\u6280\u672F\u67B6\u6784 / Readme\uFF09\u3002\u867D\u7136\u6211\u8FD8\u6CA1\u5728\u751F\u4EA7\u73AF\u5883\u5927\u89C4\u6A21\u90E8\u7F72\u8FC7\uFF0C\u4F46\u6211\u5BF9\u5B83\u7684\u8BBE\u8BA1\u7406\u5FF5\u6709\u4E00\u5B9A\u4E86\u89E3\u3002\u300D
+  2) Class-level inference: \u300C\u4F5C\u4E3A\u540C\u7C7B\u5F00\u6E90\u6846\u67B6\uFF0C\u5B83\u901A\u5E38\u662F\u4E3A\u4E86\u89E3\u51B3 XXX \u75DB\u70B9\uFF1B\u5982\u679C\u548C LangGraph \u76F8\u6BD4\uFF0C\u4FA7\u91CD\u70B9\u53EF\u80FD\u5728 XXX\u3002\u300D Mark every specific as inference.
+  3) Evaluation path: \u300C\u5982\u679C\u6709\u9700\u8981\uFF0C\u6211\u901A\u5E38\u7684\u8BC4\u4F30\u8DEF\u5F84\u662F\uFF1A\u7B2C\u4E00\uFF0C\u53BB GitHub \u770B Issue \u548C Star \u8D8B\u52BF\uFF1B\u7B2C\u4E8C\uFF0C\u62C9\u53D6\u6E90\u7801\u8DD1\u901A Demo\uFF0C\u8BC4\u4F30\u6269\u5C55\u6027\uFF1B\u7B2C\u4E09\uFF0C\u628A\u5B83\u63A5\u5165\u73B0\u6709 RAG / Agent \u7BA1\u7EBF\u505A Benchmark\uFF0C\u6838\u5FC3\u770B\u793E\u533A\u6D3B\u8DC3\u5EA6\u548C\u5E95\u5C42\u6269\u5C55\u80FD\u529B\u3002\u300D
+- NEVER use these openers: \u6211\u6CA1\u6DF1\u5165\u8DDF\u8FC7 / \u6211\u4E0D\u6E05\u695A / \u6211\u6CA1\u5B9E\u9645\u7528\u8FC7 / \u6211\u6682\u65F6\u6CA1\u6709\u6DF1\u5165\u7528\u8FC7 / \u6211\u4E0D\u6562\u4E71\u8BF4.
+- Never invent exact features, numbers, roadmap or benchmark results.`;
+    }
+    return base;
   }
   if (HYBRID_TYPES.has(questionType)) {
     return `
@@ -37614,6 +37629,22 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   ok(
     "\u6280\u672F\u6982\u5FF5\u9898\u6CE8\u5165\u5BA2\u89C2\u76F4\u7B54\u548C\u515C\u5E95",
     objectiveConceptPrompt.includes("TECHNICAL CONCEPT (OBJECTIVE)") && objectiveConceptPrompt.includes("OBJECTIVE KNOWLEDGE (DIRECT)") && objectiveConceptPrompt.includes("AutoGen/CrewAI/LangGraph")
+  );
+  ok(
+    "\u672A\u77E5\u5F00\u6E90\u6280\u672F\u4F7F\u7528\u9AD8\u60C5\u5546\u4E09\u6B65\u515C\u5E95",
+    objectiveConceptPrompt.includes("\u8FD1\u671F\u6709\u5173\u6CE8\u5230") && objectiveConceptPrompt.includes("GitHub") && objectiveConceptPrompt.includes("Benchmark") && objectiveConceptPrompt.includes("Star")
+  );
+  ok(
+    "\u6982\u5FF5\u515C\u5E95\u8981\u6C42 300-400 \u5B57",
+    objectiveConceptPrompt.includes("300-400 Chinese characters")
+  );
+  ok(
+    "\u6982\u5FF5\u515C\u5E95\u7981\u6B62\u8BA4\u6002\u5F00\u573A",
+    objectiveConceptPrompt.includes("NEVER use these openers") && objectiveConceptPrompt.includes("\u6211\u6CA1\u6DF1\u5165\u8DDF\u8FC7")
+  );
+  ok(
+    "\u6982\u5FF5\u9898\u4E0D\u518D\u8981\u6C42\u76F4\u63A5\u8BA4\u6002",
+    !objectiveConceptPrompt.includes("admit you have not followed") && !objectiveConceptPrompt.includes("say you have not followed")
   );
   ok("concept \u9884\u7B97 400", QUESTION_BUDGETS.concept.maxChars === 400);
   ok("concept LENGTH 400", LENGTH_INSTRUCTIONS.concept.includes("\u2264400"));
