@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.1-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.2-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-765%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-789%20passing-brightgreen">
 </p>
 
 ![History: questions, answers and scores for every session](docs/images/history.png)
@@ -129,6 +129,13 @@ The overlay is shown with `showInactive()`: clicking it does not push the interv
 
 The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
 
+## Fixes in 2.0.2
+
+- The resume filled on the prep page now enters `session.context` automatically and is read by live answers at the same level as the JD.
+- Added a `design` question type (400 chars); `algorithm` is now 800 chars / 1800 tokens; fenced code is exempt from trimming.
+- Global fact red line: numbers, parameters and configurations not in the resume must be marked as assumptions; behavioral answers must admit when there is no supporting experience.
+- Real smoke: Q5 58 → 82 (complete code), Q11 52 → 80 (no longer invents 300/50), Q23 68 → 91 (complete code).
+
 ## New in 2.0.1
 
 Built-in interview material and one-click self-intro:
@@ -230,7 +237,7 @@ One term per line, `Chinese=English` or `Chinese | English`; the paired form reg
 
 | Check | Scope / method | Reading | Date |
 | --- | --- | --- | --- |
-| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 765 / 765 | 2026-10-31 |
+| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 789 / 789 | 2026-10-31 |
 | UI e2e | Playwright driving real Electron, AI via a local stub | 24 / 24 | 2026-10-31 |
 | Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |

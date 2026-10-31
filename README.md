@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.1-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.2-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-765%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-789%20passing-brightgreen">
 </p>
 
 ![历史记录：每场面试的问答与评分](docs/images/history.png)
@@ -129,6 +129,13 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 
 提示板页有「屏幕共享时隐藏提示板」开关（默认关闭）。开启后，主窗口和提示板都会设置内容保护（Windows 上对应 `WDA_EXCLUDEFROMCAPTURE`），对 Zoom / Teams / 腾讯会议这类系统级画面捕获有效；手机拍屏、外接采集卡不在防护范围内。
 
+## 2.0.2 修复
+
+- 准备页的候选人简历现在自动进入 `session.context`，实时题与 JD 同级读取，不再只服务自我介绍。
+- 新增 `design` 题型（400 字）；`algorithm` 提升到 800 字 / 1800 tokens；代码围栏免字数裁剪。
+- 全局事实红线：简历没有的数字、参数、配置必须标成「假设采用」；行为面无经历就诚实说明。
+- 真实冒烟：Q5 58 → 82（代码完整）、Q11 52 → 80（不再编造 300/50）、Q23 68 → 91（代码完整）。
+
 ## 2.0.1 新增
 
 内置面经库与一键自我介绍：
@@ -230,7 +237,7 @@ NESER STORES      -> vector store
 
 | 判据 | 范围 / 方法 | 读数 | 日期 |
 | --- | --- | --- | --- |
-| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 765 / 765 | 2026-10-31 |
+| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 789 / 789 | 2026-10-31 |
 | UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 24 / 24 | 2026-10-31 |
 | 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |
