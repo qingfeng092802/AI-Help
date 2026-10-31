@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-30T11:24:21.234Z",
+  "generatedAt": "2026-10-31T02:07:21.723Z",
   "probe": {
     "try": {
       "en-GB": true,
@@ -17,12 +17,12 @@
         "status": 0,
         "stdout": "",
         "stderr": "",
-        "wallMs": 805,
+        "wallMs": 770,
         "parsed": {
           "lang": "en-GB",
           "ok": true,
           "times": [
-            18
+            36
           ],
           "lines": [
             "JVM",
@@ -37,12 +37,12 @@
         "status": 0,
         "stdout": "",
         "stderr": "",
-        "wallMs": 790,
+        "wallMs": 709,
         "parsed": {
           "lang": "en-GB",
           "ok": true,
           "times": [
-            17,
+            19,
             11
           ],
           "lines": [
@@ -59,7 +59,7 @@
       "status": 0,
       "stdout": "",
       "stderr": "",
-      "wallMs": 683,
+      "wallMs": 606,
       "parsed": {
         "lang": "zh-CN",
         "ok": false,
@@ -69,10 +69,10 @@
   },
   "image": "D:\\workbuddy outside\\2026-10-16-18-34-55\\AI-interview-Assistant-Windows\\_qa\\data\\ocr-mixed.png",
   "metrics": {
-    "coldWallMs": 805,
-    "coldOcrMs": 18,
+    "coldWallMs": 770,
+    "coldOcrMs": 36,
     "warmOcrMs": [
-      17,
+      19,
       11
     ],
     "expectedChineseChars": 26,
