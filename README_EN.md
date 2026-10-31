@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.2-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.3-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-789%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-828%20passing-brightgreen">
 </p>
 
 ![History: questions, answers and scores for every session](docs/images/history.png)
@@ -129,6 +129,14 @@ The overlay is shown with `showInactive()`: clicking it does not push the interv
 
 The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
 
+## Fixes in 2.0.3
+
+- Prompt constraints are now bound by question type: experience questions (project/behavioral/intro/fit) are strongly resume-bound; technical/concept/general/algorithm/company questions answer directly from technical knowledge; design questions start with general best practice and then use the resume stack as a landing case.
+- Added `concept` (400 chars) and `fit` (200 chars) types; the design lexicon now covers memory, long-running tasks, observability, weekly reports, demos and public-course cases; "how to design/build/evaluate" routes to design.
+- Global multi-part coverage: every dimension listed in parentheses must be answered.
+- Unknown-tech fallback: admit unfamiliarity → infer from similar frameworks (AutoGen/CrewAI) → compare with LangGraph; never invent features.
+- Real smoke: Q39 62→76, Q47 63→84, Q28 76→80, Q30 72→78, Q46 62→88, Q63 78→88, Q71 68→74; 9-question average 71.4→82.2.
+
 ## Fixes in 2.0.2
 
 - The resume filled on the prep page now enters `session.context` automatically and is read by live answers at the same level as the JD.
@@ -237,7 +245,7 @@ One term per line, `Chinese=English` or `Chinese | English`; the paired form reg
 
 | Check | Scope / method | Reading | Date |
 | --- | --- | --- | --- |
-| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 789 / 789 | 2026-10-31 |
+| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 828 / 828 | 2026-10-31 |
 | UI e2e | Playwright driving real Electron, AI via a local stub | 24 / 24 | 2026-10-31 |
 | Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |

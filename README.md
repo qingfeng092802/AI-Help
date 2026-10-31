@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.2-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.3-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-789%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-828%20passing-brightgreen">
 </p>
 
 ![历史记录：每场面试的问答与评分](docs/images/history.png)
@@ -129,6 +129,14 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 
 提示板页有「屏幕共享时隐藏提示板」开关（默认关闭）。开启后，主窗口和提示板都会设置内容保护（Windows 上对应 `WDA_EXCLUDEFROMCAPTURE`），对 Zoom / Teams / 腾讯会议这类系统级画面捕获有效；手机拍屏、外接采集卡不在防护范围内。
 
+## 2.0.3 修复
+
+- Prompt 按题型动态绑定：经历题（项目/行为/自我介绍/求职动机）强绑定简历；技术/概念/通用/算法/公司题直接调用技术知识；设计题先给通用最佳实践，再用简历技术栈做落地对照。
+- 新增 `concept`（400 字）与 `fit`（200 字）题型；design 词库扩到记忆/长任务/可观测性/周报/演示/公开课等；题目出现“怎么设计/搭建/评估”优先判 design。
+- 全局多问题覆盖：括号里列出的多个维度必须逐项回答。
+- 未知冷门技术兜底：承认不熟 → 用 AutoGen/CrewAI 等同类框架推断 → 用 LangGraph 对照，禁止编造具体特性。
+- 真实冒烟：Q39 62→76、Q47 63→84、Q28 76→80、Q30 72→78、Q46 62→88、Q63 78→88、Q71 68→74；9 题均分 71.4→82.2。
+
 ## 2.0.2 修复
 
 - 准备页的候选人简历现在自动进入 `session.context`，实时题与 JD 同级读取，不再只服务自我介绍。
@@ -237,7 +245,7 @@ NESER STORES      -> vector store
 
 | 判据 | 范围 / 方法 | 读数 | 日期 |
 | --- | --- | --- | --- |
-| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 789 / 789 | 2026-10-31 |
+| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 828 / 828 | 2026-10-31 |
 | UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 24 / 24 | 2026-10-31 |
 | 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |
