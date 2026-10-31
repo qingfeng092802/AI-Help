@@ -121,7 +121,7 @@ const ALGORITHM =
  * 只收能明确指向方案设计的组合词。
  */
 const DESIGN =
-  /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|怎么设计|怎么搭建|怎么评估|方案|设计|评估|搭建)/i
+  /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|权限控制|角色权限|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|规划|流程|从需求到上线|联调|监控|怎么设计|怎么搭建|怎么评估|方案|设计|评估|搭建)/i
 
 /**
  * 行为面信号：冲突、失败、团队、动机、自我评价。
@@ -273,6 +273,73 @@ export function classifyQuestionType(input: QuestionTypeInput): QuestionType {
   if (PROJECT.test(core)) return 'project'
   if (BEHAVIORAL.test(core)) return 'behavioral'
   return 'general'
+}
+
+/**
+ * 抽取题目里的显式分项，用来在**用户消息里**强制逐项作答。
+ *
+ * 2026-10-31 实测：Q5「学员反馈"没听懂 / 跑不通"，你会怎么迭代？依据是什么？」
+ * 已在 system prompt 里写了「多个问号必须 1. 2. 3.」，模型仍只写 137 字散文、
+ * 只覆盖「跑不通」。规则离题目越远越容易被当成泛泛建议，所以在题目旁边
+ * 直接列出分项。只认三类强信号，避免把描述性括号当成要求：
+ *   1) 括号清单（接口、前端、联调、测试、监控）——含「的」等描述词的不算；
+ *   2) 斜杠并列（没听懂 / 跑不通）——只收中文短语，避免误伤 URL；
+ *   3) 多个问句（怎么做权限控制？角色权限怎么划分？）——整句作为一项。
+ */
+export function extractExplicitParts(text: string): string[] {
+  const source = String(text ?? '').trim()
+  if (!source) return []
+
+  const parts: string[] = []
+  const seen = new Set<string>()
+  const push = (raw: string, maxLen = 24): void => {
+    const value = raw
+      .replace(/[「」“”"']/g, '')
+      .replace(/^[\s、,，/／|]+|[\s、,，/／|]+$/g, '')
+      .trim()
+    if (!value || value.length > maxLen || seen.has(value)) return
+    seen.add(value)
+    parts.push(value)
+  }
+
+  const paren = source.match(/[（(]([^（）()]{2,100})[)）]/)
+  if (paren) {
+    const items = paren[1]
+      .split(/[、,，/／|]/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+    const looksLikeList =
+      items.length >= 2 &&
+      items.every((item) => item.length <= 16 && !/[的了是]|怎么|如何|号称/.test(item))
+    if (looksLikeList) items.forEach((item) => push(item))
+  }
+
+  if (parts.length < 2) {
+    const slash = source.match(
+      /([\u4e00-\u9fa5]{2,12})\s*[\/／]\s*([\u4e00-\u9fa5]{2,12})/
+    )
+    if (slash) {
+      push(slash[1])
+      push(slash[2])
+    }
+  }
+
+  const clauses = source
+    .split(/[?？]/)
+    .map((item) => item.trim())
+    .filter((item) => item.length >= 2)
+  if (clauses.length >= 2) {
+    if (parts.length >= 2) {
+      // 分项之外还有独立问句（尤其「依据/标准」）时，单独补一项，别并进上一段
+      clauses
+        .filter((clause) => /依据|判断标准|标准是什么|为什么|怎么判断/.test(clause))
+        .forEach((clause) => push(clause, 40))
+    } else {
+      clauses.forEach((clause) => push(clause, 40))
+    }
+  }
+
+  return parts.length >= 2 ? parts : []
 }
 
 /**
@@ -467,6 +534,22 @@ export function maxTokensFor(type: QuestionType): number {
   return QUESTION_BUDGETS[type]?.minTokens ?? QUESTION_BUDGETS.general.minTokens
 }
 
+/**
+ * 多分项 design 的硬上限。
+ *
+ * 400 字对单题够用，但 Q11 明确点了「接口/前端/联调/测试/监控」五问：
+ * 2026-10-31 五题连跑时，模型写到第 4 点就到 400 字，第 5 点「监控」被
+ * `trimToCharBudget` 整段切掉。分项越多，每项得到的字数越少，硬上限必须
+ * 跟着分项数走，否则「逐项必答」和「≤400」互相打架。
+ *
+ * 只放宽 design，且最多到 600；其他题型仍用 `QUESTION_BUDGETS`。
+ */
+export function charBudgetForParts(type: QuestionType, partCount: number): number {
+  const base = QUESTION_BUDGETS[type]?.maxChars ?? 0
+  if (type !== 'design' || partCount < 3) return base
+  return Math.min(600, base + (partCount - 2) * 20)
+}
+
 export interface TrimResult {
   text: string
   trimmed: boolean
@@ -658,7 +741,7 @@ export const LENGTH_INSTRUCTIONS: Record<QuestionType, string> = {
   concept:
     '- HARD LENGTH CAP: ≤400 Chinese characters (about 90 seconds) for an objective technical concept. Cover: definition / positioning → core mechanism → problem it solves → one comparison or industry use. Answer directly from technical knowledge, not from my resume. A complete fenced code block may exceed the cap and must not be trimmed. If the concept is genuinely unknown, use the three-step community-aware fallback (community awareness → class-level inference → evaluation path); never open with a familiarity disclaimer, and never invent exact features or numbers.',
   design:
-    '- HARD LENGTH CAP: ≤400 Chinese characters (about 90 seconds) when the answer is prose. Structure: goal and constraints → components / data flow → key trade-offs → one failure mode and mitigation. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption («假设采用…» / «通常我会设置为…»); never present it as an existing fact.',
+    '- HARD LENGTH CAP: ≤400 Chinese characters (about 90 seconds) when the answer is prose. Structure: goal and constraints → components / data flow → key trade-offs → one failure mode and mitigation. FLOOR: when the question lists two or more required dimensions, under 250 Chinese characters almost always means at least one dimension was skipped — go back and answer it rather than stopping early. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption («假设采用…» / «通常我会设置为…»); never present it as an existing fact.',
   algorithm:
     '- HARD LENGTH CAP: ≤800 Chinese characters (roughly 2–3 minutes of speech). Structure: 思路 → 关键步骤 → 复杂度. If the question asks for an implementation or you include code, put complete runnable code in a fenced block; a complete fenced code block is exempt from the character cap and must not be trimmed. State time and space complexity.',
   intro:

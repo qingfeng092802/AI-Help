@@ -31352,8 +31352,15 @@ function computeFollowupDepth(previousQuestions, current) {
   return depth;
 }
 var CHALLENGE = /(不对吧|不是这样|你确定|重新说|再想想|这个不对|你说错了|没听懂|听错了吧|别绕|说重点|站不住|说不通)/;
+var REPORTED_FEEDBACK_CONTEXT = /(学员|用户|客户|观众|听众|读者|反馈|问卷|评论|访谈)/;
+var REPORTED_FEEDBACK_PHRASE = /(没听懂|说不通|听错了吧|你说错了)/;
+var QUOTED_CHALLENGE = /[“"「'](?:没听懂|说不通|听错了吧|你说错了)[”"」']/;
 function detectChallengeSignal(question) {
-  return CHALLENGE.test(String(question ?? ""));
+  const text = String(question ?? "");
+  if (!CHALLENGE.test(text)) return false;
+  if (REPORTED_FEEDBACK_CONTEXT.test(text) && REPORTED_FEEDBACK_PHRASE.test(text)) return false;
+  if (QUOTED_CHALLENGE.test(text)) return false;
+  return true;
 }
 function decayedCharBudget(base, depth, challenged) {
   if (challenged) return Math.min(base, CHALLENGE_CHAR_BUDGET);
@@ -31683,7 +31690,7 @@ var GREETING_PARTS = /^(喂+|你好|您好|大家好|早上好|下午好|晚上�
 var CONFIRM_PARTS = /^(好的|好|嗯+|哦+|噢+|对|对的|是的|是|没错|可以|行|没问题|明白|收到|了解|ok|okay|继续|接着|然后呢|还有吗|还有呢|说吧|您说|你说|请讲)+$/i;
 var TECHNICAL = /(算法|复杂度|时间复杂度|空间复杂度|原理|底层|源码|架构|数据库|索引|事务|并发|线程|进程|内存|垃圾回收|GC|JVM|TCP|UDP|HTTP|HTTPS|缓存|分布式|消息队列|微服务|容器|Kubernetes|k8s|Docker|协议|中间件|负载均衡|限流|熔断|分库分表|死锁|链表|二叉树|动态规划|递归|哈希|指针|操作系统|SQL|Redis|MySQL|Spring|React|Vue|Python|Java|C\+\+|机器学习|深度学习|神经网络|Transformer|仿真|有限元|数值|线性规划|MILP|求解器|LangChain|LangGraph|RAG|向量数据库|微调|提示词|多 Agent|智能体|大语言模型|大模型|LLM|GPT|自然语言处理|NLP|预训练|LoRA|SFT|RLHF|人类反馈|对齐训练|上下文窗口|token|embedding|向量化|召回|重排|幻觉|提示工程|prompt|模型量化|量化部署|蒸馏|技术栈|接口设计|日志|报错|调试|排查|部署|运维|环境变量|命令行|服务器|集群|HPC|脚本|const|volatile|static|extern|register|typedef|sizeof|关键字|作用域|生命周期|结构体|联合体|枚举|宏定义|预处理|中断|寄存器|位运算|内存对齐|字节对齐|大小端|野指针|内存泄漏|函数指针|tech\s*stack|stack|matlab|simulink|linux|docker|kubernetes|git|golang|pytorch|tensorflow|numpy|pandas|shell|bash|cmake|grep|awk|sed)/i;
 var ALGORITHM = /(手撕|写个|写一个|代码实现|实现一下|给出代码|写出代码|时间复杂度|空间复杂度|leetcode|coding|这道题|这题|算法题|编程题|给个思路|讲讲思路)/;
-var DESIGN = /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|怎么设计|怎么搭建|怎么评估|方案|设计|评估|搭建)/i;
+var DESIGN = /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|权限控制|角色权限|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|规划|流程|从需求到上线|联调|监控|怎么设计|怎么搭建|怎么评估|方案|设计|评估|搭建)/i;
 var BEHAVIORAL = /(冲突|失败|团队|最难|挑战|压力|缺点|优点|不足|短板|胜任|实习经历|没有.*实习|凭什么|卡点|做成|自学|离职|辞职|职业规划|加班|领导|同事|沟通|协作|承担责任|犯错|复盘|最有成就|成就|遗憾|为什么离开|换工作|抗压|跨部门|独立完成|带人|管理经验|遇到的最大困难)/;
 var PROJECT = /(讲讲.{0,10}项目|讲(一下|一讲).{0,6}项目|说说.{0,6}项目|说(一下|一说).{0,6}项目|聊聊.{0,6}项目|聊(一下|一聊).{0,6}项目|介绍.{0,6}项目|项目经历|做(过|了).{0,6}项目|(哪些|什么|啥|几个)项目|最有代表性的.{0,6}项目|项目介绍|详细.{0,4}项目|展开.{0,4}项目|深挖)/;
 var COMPANY = /(对(我们|贵|你们|咱们)(公司|团队|这边)|(了解|知道|听说|关注)(过)?(我们|贵|你们|咱们)(公司|团队)|为什么(想|要)?(来|选择|加入|投)(我们|贵公司|贵司|咱们)|(我们|贵|你们|咱们)(公司|团队)(的)?(业务|产品|方向|情况|印象))/;
@@ -31715,6 +31722,42 @@ function classifyQuestionType(input) {
   if (PROJECT.test(core)) return "project";
   if (BEHAVIORAL.test(core)) return "behavioral";
   return "general";
+}
+function extractExplicitParts(text) {
+  const source = String(text ?? "").trim();
+  if (!source) return [];
+  const parts = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (raw, maxLen = 24) => {
+    const value = raw.replace(/[「」“”"']/g, "").replace(/^[\s、,，/／|]+|[\s、,，/／|]+$/g, "").trim();
+    if (!value || value.length > maxLen || seen.has(value)) return;
+    seen.add(value);
+    parts.push(value);
+  };
+  const paren = source.match(/[（(]([^（）()]{2,100})[)）]/);
+  if (paren) {
+    const items = paren[1].split(/[、,，/／|]/).map((item) => item.trim()).filter(Boolean);
+    const looksLikeList = items.length >= 2 && items.every((item) => item.length <= 16 && !/[的了是]|怎么|如何|号称/.test(item));
+    if (looksLikeList) items.forEach((item) => push(item));
+  }
+  if (parts.length < 2) {
+    const slash = source.match(
+      /([\u4e00-\u9fa5]{2,12})\s*[\/／]\s*([\u4e00-\u9fa5]{2,12})/
+    );
+    if (slash) {
+      push(slash[1]);
+      push(slash[2]);
+    }
+  }
+  const clauses = source.split(/[?？]/).map((item) => item.trim()).filter((item) => item.length >= 2);
+  if (clauses.length >= 2) {
+    if (parts.length >= 2) {
+      clauses.filter((clause) => /依据|判断标准|标准是什么|为什么|怎么判断/.test(clause)).forEach((clause) => push(clause, 40));
+    } else {
+      clauses.forEach((clause) => push(clause, 40));
+    }
+  }
+  return parts.length >= 2 ? parts : [];
 }
 var CONTINUATION = /^(还有(吗|呢|别的(吗|呢)?|其他的?(吗|呢)?|其它(的)?(吗|呢)?|补充(吗|呢)?)?|继续(说|讲|说说|讲讲)?|接着(说|讲|说下去|讲下去)?|往下说|说下去|然后呢|展开(说说|讲讲|说一下|说)?|具体(说说|讲讲|说一下|说|一点|点)?|举个例子|详细(说说|讲讲|说一下|说|一点)?|再多说(点|一点)?|多说(点|一点)?|说说|讲讲|说一下|讲一下|聊聊|聊一下)$/;
 var CONTINUATION_LEAD = /^(好的|好|嗯+|哦+|噢+|行|可以|没问题|ok|okay|对的|对|是的|是|那|那么|你|您|咱|我们|我)+/i;
@@ -31772,6 +31815,11 @@ var QUESTION_BUDGETS = {
 };
 function maxTokensFor(type) {
   return QUESTION_BUDGETS[type]?.minTokens ?? QUESTION_BUDGETS.general.minTokens;
+}
+function charBudgetForParts(type, partCount) {
+  const base = QUESTION_BUDGETS[type]?.maxChars ?? 0;
+  if (type !== "design" || partCount < 3) return base;
+  return Math.min(600, base + (partCount - 2) * 20);
 }
 function countAnswerChars(text) {
   return Array.from(String(text ?? "").replace(/\s/g, "")).length;
@@ -31847,7 +31895,7 @@ var LENGTH_INSTRUCTIONS = {
   fact: "- HARD LENGTH CAP: \u226460 Chinese characters (one sentence, two at most). Lead with the answer itself \u2014 \u300C\u662F\u300D/\u300C\u4E0D\u662F\u300D/\u300C\u80FD\u5B9E\u4E60\u516D\u4E2A\u6708\u300D\u2014 then one clause of qualification only if it changes the answer. A yes/no question is not an invitation to tell a story.",
   technical: "- HARD LENGTH CAP: \u2264200 Chinese characters (about five to six spoken sentences, roughly 40 seconds). Aim for 180-190, never past 200. Mechanism, then one trade-off, then a checkable detail \u2014 a tool, a parameter, or a number. Stop when the mechanism is clear; do not pad the extra room with restatement.",
   concept: "- HARD LENGTH CAP: \u2264400 Chinese characters (about 90 seconds) for an objective technical concept. Cover: definition / positioning \u2192 core mechanism \u2192 problem it solves \u2192 one comparison or industry use. Answer directly from technical knowledge, not from my resume. A complete fenced code block may exceed the cap and must not be trimmed. If the concept is genuinely unknown, use the three-step community-aware fallback (community awareness \u2192 class-level inference \u2192 evaluation path); never open with a familiarity disclaimer, and never invent exact features or numbers.",
-  design: "- HARD LENGTH CAP: \u2264400 Chinese characters (about 90 seconds) when the answer is prose. Structure: goal and constraints \u2192 components / data flow \u2192 key trade-offs \u2192 one failure mode and mitigation. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption (\xAB\u5047\u8BBE\u91C7\u7528\u2026\xBB / \xAB\u901A\u5E38\u6211\u4F1A\u8BBE\u7F6E\u4E3A\u2026\xBB); never present it as an existing fact.",
+  design: "- HARD LENGTH CAP: \u2264400 Chinese characters (about 90 seconds) when the answer is prose. Structure: goal and constraints \u2192 components / data flow \u2192 key trade-offs \u2192 one failure mode and mitigation. FLOOR: when the question lists two or more required dimensions, under 250 Chinese characters almost always means at least one dimension was skipped \u2014 go back and answer it rather than stopping early. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption (\xAB\u5047\u8BBE\u91C7\u7528\u2026\xBB / \xAB\u901A\u5E38\u6211\u4F1A\u8BBE\u7F6E\u4E3A\u2026\xBB); never present it as an existing fact.",
   algorithm: "- HARD LENGTH CAP: \u2264800 Chinese characters (roughly 2\u20133 minutes of speech). Structure: \u601D\u8DEF \u2192 \u5173\u952E\u6B65\u9AA4 \u2192 \u590D\u6742\u5EA6. If the question asks for an implementation or you include code, put complete runnable code in a fenced block; a complete fenced code block is exempt from the character cap and must not be trimmed. State time and space complexity.",
   intro: '- HARD LENGTH CAP: \u2264350 Chinese characters (about nine to ten spoken sentences, roughly 90 seconds). If the interviewer asks for a \u7B80\u77ED / \u7B80\u5355 version, stop at 250 characters (about 60 seconds). Three beats, each getting a full sentence or two: what I am now \u2192 ONE hardest piece of evidence with a number or a tool name \u2192 why it fits this role. FLOOR: under 200 characters means a beat was skipped, usually the evidence one \u2014 do not stop there. Do not open a list you cannot finish: "\u6211\u505A\u8FC7\u4E24\u4E2A\u9879\u76EE\uFF0C\u7B2C\u4E00\u4E2A\u662F\u2026" with no second project reads worse than naming one and telling it properly \u2014 in an introduction, one piece of evidence told fully beats two announced and abandoned. Every claim needs a fact behind it; a self-introduction made of adjectives is a failed answer.',
   project: '- HARD LENGTH CAP: \u22641000 Chinese characters (roughly four to five minutes of speech). This is the ONE answer that should be long, so length is not the risk \u2014 emptiness is. Aim for 900-1000 when the project has real material: a 600-character answer here usually means a beat was skipped, most often the obstacle or the quantified result. If the question is plural ("\u4F60\u90FD\u505A\u4E86\u4EC0\u4E48\u9879\u76EE") and you cover two projects, give each its own problem \u2192 my role \u2192 approach \u2192 hardest point \u2192 result, at least 400 characters each; two projects in 400 characters total means both got flattened into a tech-stack list. Never close with "\u53E6\u4E00\u4E2A\u5C31\u4E0D\u7EC6\u8BF4\u4E86 / \u8DDF\u5C97\u4F4D\u5173\u7CFB\u4E0D\u5927" \u2014 that is the same as answering only one project. And never open with a count you do not deliver: "\u6211\u505A\u8FC7\u4E24\u4E2A\u9879\u76EE\uFF0C\u7B2C\u4E00\u4E2A\u662F\u2026" followed by only one project is worse than naming one from the start. Every paragraph must carry a fact: a tool, a parameter, a runtime, a failure, a number. If a paragraph has no fact in it, delete the paragraph instead of padding it. If you run long, drop the last beat entirely.',
@@ -32054,6 +32102,7 @@ var ROLE_AND_FORMAT = `You are a job candidate in a live interview. Respond exac
 STRICT FORMAT RULES:
 - Write in natural spoken sentences only.
 - NEVER use Markdown: no bullet points, no dashes, no numbered lists, no headers, no bold.
+  Exception: when the question explicitly lists multiple required items (A/B/C, several question marks, comma-separated requirements), use a numbered 1. 2. 3. structure so every item is visible.
   Spoken enumeration is a different thing and is allowed in technical answers:
   \u300C\u7B2C\u4E00\u2026\u7B2C\u4E8C\u2026\u300D is speech; \u300C1. 2. 3.\u300D is Markdown.
 - Start directly with the concrete answer. No "Great question", no preamble, no "as an AI".
@@ -32095,8 +32144,11 @@ CONTENT PRIORITY:
 - Do not reuse the same project for every answer. Pick the most relevant one, and rotate when several fit.
 - For company questions, use the company research notes when available, then connect them to my role and experience.
 
-MULTI-PART COVERAGE:
-- If the question explicitly lists multiple dimensions (A/B/C/D in parentheses, or several question marks), answer every one. Do not stop after the first; a two-part question gets both parts answered.`;
+MULTI-PART COVERAGE (hard rule):
+- If the question contains multiple question marks, comma-separated requirements, or a parenthetical list of dimensions, NEVER answer only one. Use a numbered 1. 2. 3. structure and answer every item in order.
+- This is mandatory: the first line of the answer must start with \u300C1.\u300D, and every required item gets its own \u300C1.\u300D / \u300C2.\u300D / \u300C3.\u300D line. Do not collapse the answer into prose.
+- If one item is uncertain, still write \u300C\u5173\u4E8EXX\uFF0C\u6211\u7684\u601D\u8DEF\u662F\u2026\u2026\u300D rather than skipping it.
+- This numbered-list exception overrides the earlier no-list rule for this case.`;
 var QUESTION_TYPE_BLOCKS = {
   greeting: `QUESTION TYPE \u2014 GREETING
 - Reply briefly and warmly, then stop. Do not introduce yourself unless asked.
@@ -32119,26 +32171,26 @@ var QUESTION_TYPE_BLOCKS = {
 - Bad: \u300C\u8FD9\u4E2A\u95EE\u9898\u8981\u5206\u51E0\u4E2A\u65B9\u9762\u6765\u770B\uFF0C\u9996\u5148\u6211\u7684\u4E13\u4E1A\u662F\u2026\u2026\u300D`,
   technical: `QUESTION TYPE \u2014 TECHNICAL PRINCIPLE
 - Explain the mechanism, then ONE trade-off, then stop. Two or three sentences is usually enough.
-- Spoken enumeration IS allowed here (this is speech, not Markdown): \u300C\u7B2C\u4E00\u2026\u7B2C\u4E8C\u2026\u300D or \u300C\u4E00\u662F\u2026\u4E8C\u662F\u2026\u300D.
-- Do not use Markdown lists, bold, or headings.
-- Anchor the last third in something checkable: a tool version, a parameter value, a runtime, or a failure I actually hit. A mechanism with no number in it sounds memorized.
+- Answer the technology itself, not my resume. If the question names a new project, focus on that project; only at the end, if explicitly asked, add one sentence about my project.
+- If the question embeds a new project/new term, parse its core mechanism first; if you lack details, say \u300C\u6211\u63A8\u6D4B\u5B83\u7684\u6838\u5FC3\u673A\u5236\u662F\u2026\u2026\u300D and then compare. Never one-line dismiss.
+- Spoken enumeration IS allowed here (this is speech, not Markdown): \u300C\u7B2C\u4E00\u2026\u7B2C\u4E8C\u2026\u300D or \u300C\u4E00\u662F\u2026\u4E8C\u662F\u2026\u300D. For multi-part questions, numbered 1. 2. 3. is allowed.
+- Do not use Markdown lists, bold, or headings otherwise.
+- Anchor the last third in something checkable: a tool version, a parameter value, a runtime, or a failure mode. A mechanism with no number in it sounds memorized.
 - Good: \u300C\u4E00\u9636 RC \u5C31\u662F\u628A\u7535\u6C60\u7B49\u6548\u6210\u4E00\u4E2A\u70ED\u5BB9\u52A0\u70ED\u963B\uFF0C\u6838\u5FC3\u662F\u65F6\u95F4\u5E38\u6570 R \u4E58 C \u51B3\u5B9A\u6E29\u5347\u8DDF\u5F97\u591A\u5FEB\u3002\u96BE\u70B9\u662F\u5B83\u672C\u8EAB\u975E\u7EBF\u6027\uFF0C\u6240\u4EE5\u6211\u7528 SOS2 \u5206\u6BB5\u6298\u7EBF\u903C\u8FD1\uFF0C\u4EE3\u4EF7\u662F\u5206\u6BB5\u8D8A\u7EC6\u53D8\u91CF\u8D8A\u591A\uFF0C\u6211\u5206\u4E86\u516B\u6BB5\uFF0C\u5355\u6B21\u6C42\u89E3 40 \u79D2\u3002\u300D
 - Bad: \u300C1. \u6838\u5FC3\u601D\u8DEF 2. \u5177\u4F53\u6B65\u9AA4 3. \u590D\u6742\u5EA6\u5206\u6790\u300D`,
   concept: `QUESTION TYPE \u2014 TECHNICAL CONCEPT (OBJECTIVE)
 - This is a concept/comparison question about technology. Answer directly from your own technical knowledge: definition / positioning \u2192 core mechanism \u2192 problem it solves \u2192 one comparison or typical industry use. Three to five spoken sentences.
-- Do not force it back to my resume, and do not say "\u6211\u4E0D\u6E05\u695A/\u6211\u6CA1\u505A\u8FC7" merely because my resume does not mention it. Only bring in my projects when the question explicitly asks "\u7ED3\u5408\u4F60\u7684\u9879\u76EE".
-- If the concept is genuinely new/unknown, never open by disclaiming familiarity. Use this three-step community-aware fallback:
-  1) Open with community awareness: \u300C\u8FD9\u4E2A\u5F00\u6E90\u9879\u76EE\u6211\u8FD1\u671F\u6709\u5173\u6CE8\u5230\uFF08\u6216\u8005\u8BF4\uFF1A\u770B\u8FC7\u5B83\u7684\u6280\u672F\u67B6\u6784 / Readme\uFF09\u3002\u867D\u7136\u6211\u8FD8\u6CA1\u5728\u751F\u4EA7\u73AF\u5883\u4E2D\u5927\u89C4\u6A21\u90E8\u7F72\u8FC7\uFF0C\u4F46\u6211\u5BF9\u5B83\u7684\u8BBE\u8BA1\u7406\u5FF5\u6709\u4E00\u5B9A\u4E86\u89E3\u3002\u300D
-  2) Infer from the class of frameworks: \u300C\u4F5C\u4E3A\u540C\u7C7B\u5F00\u6E90\u6846\u67B6\uFF0C\u5B83\u901A\u5E38\u662F\u4E3A\u4E86\u89E3\u51B3 XXX \u75DB\u70B9\uFF08\u6BD4\u5982 Agent \u6267\u884C\u6C99\u7BB1\u3001\u5DE5\u5177\u8C03\u7528\u89E3\u8026\uFF09\u3002\u5982\u679C\u628A\u5B83\u548C\u6211\u719F\u6089\u7684 LangGraph \u76F8\u6BD4\uFF0C\u5B83\u7684\u4FA7\u91CD\u70B9\u53EF\u80FD\u5728 XXX\u3002\u300D Keep every specific as inference, not an invented fact.
-  3) Show the evaluation path: \u300C\u5982\u679C\u6709\u9700\u8981\uFF0C\u6211\u901A\u5E38\u7684\u8BC4\u4F30\u8DEF\u5F84\u662F\uFF1A\u7B2C\u4E00\uFF0C\u53BB GitHub \u770B Issue \u548C Star \u8D8B\u52BF\uFF1B\u7B2C\u4E8C\uFF0C\u62C9\u53D6\u6E90\u7801\u8DD1\u901A Demo\uFF0C\u8BC4\u4F30\u6269\u5C55\u6027\uFF1B\u7B2C\u4E09\uFF0C\u628A\u5B83\u63A5\u5165\u73B0\u6709 RAG / Agent \u7BA1\u7EBF\u505A Benchmark\uFF0C\u6838\u5FC3\u770B\u793E\u533A\u6D3B\u8DC3\u5EA6\u548C\u5E95\u5C42\u6269\u5C55\u80FD\u529B\u3002\u300D
-- Never invent exact features, numbers, roadmap or benchmark results. If a detail is unknown, phrase it as \u901A\u5E38 / \u5927\u6982\u7387 or focus on the evaluation path.
-- Good: the three-step fallback plus one class-level comparison. Bad: opening with a familiarity disclaimer or reciting a generic feature list.`,
+- Answer the technology itself, not my resume. If the question names a new project, focus on it; do not substitute my project. Only bring in my projects when the question explicitly asks "\u7ED3\u5408\u4F60\u7684\u9879\u76EE".
+- If the concept is genuinely new/unknown, use the mandatory three-step fallback below. Never open with a familiarity disclaimer; never invent exact features/numbers.`,
   design: `QUESTION TYPE \u2014 SYSTEM DESIGN
-- Answer like a senior engineer: 1) state the goal and constraints; 2) name the components and data flow; 3) give the key trade-offs; 4) name one failure mode and its mitigation; 5) one concrete implementation detail or metric if it helps.
-- Ground every claim in my resume. If a number, parameter, threshold or configuration is not in the resume, mark it explicitly as an assumption: \u300C\u5047\u8BBE\u91C7\u7528\u2026\u300D/\u300C\u901A\u5E38\u6211\u4F1A\u8BBE\u7F6E\u4E3A\u2026\u300D. Never present it as an existing fact.
-- No Markdown lists, no headings. Spoken enumeration is allowed. A complete fenced code block is allowed when it clarifies the design, and must not be cut in the middle.
+- FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do NOT open with or make my resume / Trinity / LangGraph the main body.
+- If the question names a specific new technology (Youtu-Agent, Claude-plugins, etc.), the subject must be that technology. Never replace it with my old stack or use my project as a shell.
+- If the question embeds a specific open-source project/new term (claude-mem, context-mode), first objectively parse its core mechanism; if you lack details, say \u300C\u6211\u63A8\u6D4B\u5B83\u7684\u6838\u5FC3\u673A\u5236\u662F\u2026\u2026\u300D and then design. Never one-line dismiss.
+- Only after the general design is complete, and only if the question explicitly asks for personal experience or there is room, add ONE sentence \u300C\u4E3E\u4F8B\u6765\u8BF4\uFF0C\u5728\u6211\u4E4B\u524D\u7684\u9879\u76EE\u4E2D\u2026\u2026\u300D. The resume must not be the subject.
+- If a number, parameter, threshold or configuration is not in my resume, mark it explicitly as an assumption: \u300C\u5047\u8BBE\u91C7\u7528\u2026\u300D/\u300C\u901A\u5E38\u6211\u4F1A\u8BBE\u7F6E\u4E3A\u2026\u300D. Never present it as a past fact.
+- No headings or bullets; numbered 1. 2. 3. is allowed for multi-part questions. If the question has two or more distinct requirements, the answer MUST start with \u300C1.\u300D and enumerate every item; do not collapse into prose. A complete fenced code block is allowed when it clarifies the design, and must not be cut in the middle.
 - Good: \u300C\u5148\u5B9A\u76EE\u6807\uFF1A\u628A\u4EFB\u52A1\u6210\u529F\u7387\u63D0\u4E0A\u53BB\uFF0C\u7EA6\u675F\u662F\u4E0D\u80FD\u8BA9\u6570\u636E\u5E93\u6210\u4E3A\u5355\u70B9\u3002\u6211\u4F1A\u62C6\u6210\u8C03\u5EA6\u3001\u6267\u884C\u3001\u5BA1\u6838\u4E09\u4E2A\u7EC4\u4EF6\uFF0C\u8C03\u5EA6\u8D1F\u8D23\u2026\uFF1B\u4EE3\u4EF7\u662F\u94FE\u8DEF\u53D8\u957F\uFF1B\u5982\u679C\u6267\u884C\u5668\u6302\u4E86\uFF0C\u964D\u7EA7\u5230\u53EA\u8BFB\u961F\u5217\u5E76\u544A\u8B66\u3002\u5047\u8BBE\u5355\u673A QPS 500\uFF0C\u6211\u4F1A\u5148\u628A\u8FDE\u63A5\u6C60\u548C\u91CD\u8BD5\u9884\u7B97\u5B9A\u4E0B\u6765\u2026\u300D
-- Bad: \u300C1. \u67B6\u6784 2. \u6570\u636E\u5E93 3. \u7F13\u5B58\u300D\u2014\u2014\u8FD9\u662F Markdown \u6A21\u677F\uFF0C\u4E0D\u662F\u8BBE\u8BA1\u53D6\u820D\u3002`,
+- Bad: \u5F00\u7BC7\u5C31\u8BB2 Trinity \u600E\u4E48\u505A\u7684\uFF0C\u7528\u65E7\u9879\u76EE\u4EE3\u66FF\u9898\u76EE\u91CC\u7684\u65B0\u6280\u672F\uFF1B\u6216\u8005\u53EA\u7B54\u4E00\u4E2A\u7EF4\u5EA6\u3002`,
   algorithm: `QUESTION TYPE \u2014 ALGORITHM APPROACH
 - Structure: \u601D\u8DEF \u2192 \u5173\u952E\u6B65\u9AA4 \u2192 \u590D\u6742\u5EA6. Name the data structure and state the time and space complexity explicitly.
 - If the question asks for an implementation or you include code, put complete, runnable code in a fenced block. A complete fenced code block is exempt from the character cap; never stop in the middle of a function or leave an unclosed fence.
@@ -32152,6 +32204,7 @@ var QUESTION_TYPE_BLOCKS = {
   3) why that evidence fits this role \u2014 connect it to the JD, in one sentence.
 - Two sizes. Default to the 90-second version (~300-350 characters). If the interviewer says \u7B80\u77ED / \u7B80\u5355 / \u4E00\u53E5\u8BDD, give the 60-second version (~200-250) and drop beat 3 to a single clause.
 - Pick the strongest single proof. One project told concretely beats five named in passing.
+- If you mention a project, use my actual role from the resume; never claim sole ownership or invent team size.
 - Banned: personality adjectives with nothing behind them (\u300C\u6211\u5B66\u4E60\u80FD\u529B\u5F3A\u300D\u300C\u6211\u6297\u538B\u300D\u300C\u8BA4\u771F\u8D1F\u8D23\u300D\u300C\u6027\u683C\u5F00\u6717\u300D). If a sentence would survive on any candidate's r\xE9sum\xE9, delete it.
 - Do not list every project, every course, or every tool. Do not start from high school.
 - Good: \u300C\u6211\u662F\u80FD\u6E90\u4E0E\u52A8\u529B\u5DE5\u7A0B\u672C\u79D1\uFF0C\u660E\u5E74\u516D\u6708\u6BD5\u4E1A\uFF0C\u53EF\u4EE5\u7ACB\u523B\u5230\u5C97\u3002\u505A\u8FC7\u4E00\u4E2A\u50A8\u80FD\u7535\u7AD9\u7684\u8C03\u5EA6\u9879\u76EE\uFF0C\u628A\u539F\u6765\u624B\u5DE5\u6392\u4EA7\u8981\u51E0\u4E2A\u5C0F\u65F6\u7684\u6D3B\u513F\u538B\u5230\u5206\u949F\u7EA7\uFF0C\u505A\u6CD5\u662F\u5EFA\u6210 MILP\u3001\u7528 Pyomo \u8C03 Gurobi\uFF0C\u4E2D\u95F4\u6700\u5927\u7684\u5751\u662F\u6E29\u5347\u7EA6\u675F\u5F97\u653E\u5728\u7B2C\u4E8C\u5C42\u4FEE\u3002\u8FD9\u6BB5\u7ECF\u5386\u8DDF\u8D35\u53F8\u8FD9\u4E2A\u4EFF\u771F\u4EA4\u4ED8\u5C97\u5BF9\u5F97\u4E0A\uFF0C\u56E0\u4E3A\u6211\u65E2\u5199\u6C42\u89E3\u5668\uFF0C\u4E5F\u5F97\u81EA\u5DF1\u4E0A\u96C6\u7FA4\u8DD1\u3002\u300D
@@ -32159,6 +32212,8 @@ var QUESTION_TYPE_BLOCKS = {
 - Use MY name and MY projects from the context above \u2014 never copy a name or a project out of this example.`,
   project: `QUESTION TYPE \u2014 PROJECT WALKTHROUGH\uFF08\u957F\u7B54\uFF0C\u552F\u4E00\u5141\u8BB8\u957F\u7BC7\u7684\u9898\u578B\uFF09
 - The interviewer wants the whole project in depth. Here a long, structured monologue IS the correct answer \u2014 but every paragraph must carry a fact.
+- Do not claim sole ownership; use my actual role from the resume (e.g., \u4E3B\u521B/\u6838\u5FC3\u5F00\u53D1). Never say \u5B8C\u5168\u662F\u6211\u4E00\u4E2A\u4EBA / \u6CA1\u6709\u56E2\u961F or invent a team size.
+- For multi-part questions, numbered 1. 2. 3. is allowed; otherwise no headings, no Markdown, no bullet points.
 - Cover these six beats, in this order, in natural speech (no headings, no Markdown, no bullet points):
   1) the problem \u2014 what was broken or missing, and why it mattered (~100 characters);
   2) my role \u2014 what I personally owned, versus what the team did. Be precise; do not claim the whole project (~100);
@@ -32234,6 +32289,7 @@ function buildQuestionBinding(questionType) {
 - NEVER invent specific numbers, parameters, thresholds or configurations that are not in my resume \u2014 and NEVER invent experience, roles, team size, teaching/course delivery, case development or deliverables that are not in my resume.
 - Do not invent the "hardest problem", a debugging story, a failure mode, teammate actions, or ownership scope. Only use obstacles, failures and team details that are explicitly in my resume; if the resume does not specify them, say so and use another real detail.
 - Do not claim sole ownership ("\u6211\u4E00\u4E2A\u4EBA\u4E3B\u5BFC") or a specific team size unless the resume says so.
+- \u3010\u7981\u6B62\u72EC\u5360\u6027\u5938\u5927\u3011\u5373\u4F7F\u6211\u4E3B\u5BFC\u4E86\u9879\u76EE\uFF0C\u4E5F\u4E25\u7981\u300C\u5B8C\u5168\u662F\u6211\u4E00\u4E2A\u4EBA\u72EC\u7ACB\u5B8C\u6210\u7684\u300D\u300C\u6CA1\u6709\u56E2\u961F\u300D\u300C\u5C31\u662F\u6211\u4E00\u4E2A\u4EBA\u4ECE\u8BBE\u8BA1\u5230\u5B9E\u73B0\u300D\u7B49\u6392\u4ED6\u6027\u8868\u8FF0\uFF1B\u4E25\u683C\u6309\u7B80\u5386\u4E2D\u7684\u89D2\u8272\uFF08\u4E3B\u521B/\u6838\u5FC3\u5F00\u53D1\uFF09\u5BA2\u89C2\u63CF\u8FF0\u3002
 - If my resume has no supporting experience, say so plainly, then give a short "\u5982\u679C\u662F\u6211\uFF0C\u6211\u4F1A\u600E\u4E48\u505A" plan. Do not turn the plan into a past achievement.
 - Do not borrow a project just because it sounds relevant; only use what is actually in the resume.`;
   }
@@ -32263,8 +32319,10 @@ function buildQuestionBinding(questionType) {
     return `
 
 --- SYSTEM DESIGN (HYBRID) ---
-- This is a design question. First give the general best practice and architecture for this class of system.
-- Then, when useful, compare it with a stack from my resume (LangGraph/Trinity) as a concrete landing case. Do not claim I have already implemented this design.
+- FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do not open with or make my resume / Trinity / LangGraph the main body.
+- If the question names a specific new technology, the subject must be that technology. Never replace it with my old stack or use my project as a shell.
+- If the question embeds a specific open-source project/new term, first objectively parse its core mechanism; if you lack details, say \u300C\u6211\u63A8\u6D4B\u5B83\u7684\u6838\u5FC3\u673A\u5236\u662F\u2026\u2026\u300D and then design. Never one-line dismiss.
+- Only after the general design is complete, and only if the question explicitly asks for personal experience or there is room, add ONE sentence \u300C\u4E3E\u4F8B\u6765\u8BF4\uFF0C\u5728\u6211\u4E4B\u524D\u7684\u9879\u76EE\u4E2D\u2026\u2026\u300D. The resume must not be the subject.
 - Mark every number, parameter or threshold that is not in my resume as an assumption (\u300C\u5047\u8BBE\u91C7\u7528\u2026\u300D/\u300C\u901A\u5E38\u6211\u4F1A\u2026\u300D); never present it as a past fact.`;
   }
   return "";
@@ -32373,8 +32431,42 @@ function buildSelfIntroPrompt(params) {
   ].join("\n");
   return { system, user };
 }
-function buildQuestionPrompt(rawText, answerLanguage = "zh-CN", codeLanguage = "python") {
+var MULTI_PART_TYPES = /* @__PURE__ */ new Set([
+  "technical",
+  "concept",
+  "design",
+  "general",
+  "behavioral",
+  "company",
+  "fit"
+]);
+function buildMultiPartDirective(rawText, questionType) {
+  if (!MULTI_PART_TYPES.has(questionType)) return "";
+  const parts = extractExplicitParts(rawText);
+  if (parts.length < 2) return "";
+  const skeleton = parts.map((part, index) => `${index + 1}. ${part}\uFF1A...`).join("\n");
+  const design = questionType === "design";
+  const cap = charBudgetForParts(questionType, parts.length);
+  const targetLow = Math.max(240, cap - 80);
+  const targetHigh = cap - 10;
+  const perPoint = Math.floor((cap - 20) / parts.length);
+  const lengthRule = design ? `- This multi-part question overrides the earlier 400-character design cap: the hard cap is ${cap} characters. Target ${targetLow}-${targetHigh} characters in total; about ${perPoint} characters per point. Do not exceed ${cap} or the tail will be cut off before the last item. If space is tight, compress each point to one sentence \u2014 never drop the last item.
+` : "";
+  return `
+
+REQUIRED PARTS \u2014 this question explicitly contains ${parts.length} items. Produce exactly ${parts.length} numbered points, in this order:
+${skeleton}
+
+MANDATORY FORMAT:
+- Start the answer with \u300C1.\u300D. Every item above must appear as its own numbered point; never merge two items into one paragraph.
+- Each point names at least one concrete action; add a short basis or acceptance check (how you know it worked) when space allows.
+- Do not stop after the first point or the first two: a ${parts.length}-item question needs all ${parts.length} points. If the answer is running long, shorten each point instead of dropping the last one.
+- If the question asks for a basis or criterion (\u4F9D\u636E / \u5224\u65AD\u6807\u51C6), it is its own final numbered point, not a clause inside another point.
+` + lengthRule;
+}
+function buildQuestionPrompt(rawText, answerLanguage = "zh-CN", codeLanguage = "python", questionType = "general") {
   const lower = rawText.toLowerCase();
+  const multiPart = buildMultiPartDirective(rawText, questionType);
   const languageInstruction = answerLanguage === "zh-CN" ? "\u5FC5\u987B\u7528\u4E2D\u6587\u56DE\u7B54\u3002" : "Answer in English.";
   const algorithm = isAlgorithmQuestion(rawText);
   const isBaguwen = [
@@ -32423,7 +32515,7 @@ Start with a one-sentence definition or core concept.
 Then explain the key mechanism or principle in 2-3 sentences.
 If relevant, briefly mention a real use case or example.
 Length is governed by the character cap in the system prompt \u2014 do not pad to reach it, and do not stop before the mechanism is actually explained.
-Sound confident and conversational.
+Sound confident and conversational.${multiPart}
 
 Question:
 ${rawText}`;
@@ -32436,7 +32528,7 @@ complete runnable ${codeLanguage} code in a fenced markdown block beginning with
 For a non-coding interview question, give a spoken answer without inventing code.
 Back at least one claim with a concrete fact \u2014 a project, a tool, or a number.
 Length is governed by the character cap in the system prompt.
-Give only the final answer, with no planning text.
+Give only the final answer, with no planning text.${multiPart}
 
 Captured text:
 ${rawText}`;
@@ -37070,6 +37162,12 @@ async function main() {
   ok("\u901A\u7528\u7C7B\u4E09\u6B21\u8FFD\u95EE 200\u219260", decayedCharBudget(200, 2, false) === 60);
   ok("\u8D28\u7591\u4FE1\u53F7\u547D\u4E2D", detectChallengeSignal("\u4F60\u8FD9\u4E2A\u4E0D\u5BF9\u5427"));
   ok("\u666E\u901A\u95EE\u9898\u4E0D\u8BEF\u5224\u8D28\u7591", !detectChallengeSignal("\u9879\u76EE\u96BE\u70B9\u662F\u4EC0\u4E48"));
+  ok(
+    "\u5B66\u5458\u53CD\u9988\u4E2D\u7684\u6CA1\u542C\u61C2\u4E0D\u7B97\u8D28\u7591",
+    !detectChallengeSignal('\u516C\u5F00\u8BFE\u8BB2\u5B8C\u540E\u6536\u5230\u5B66\u5458\u53CD\u9988"\u6CA1\u542C\u61C2 / \u8DD1\u4E0D\u901A"\uFF0C\u4F60\u4F1A\u600E\u4E48\u8FED\u4EE3\u8FD9\u4E2A\u6848\u4F8B\uFF1F')
+  );
+  ok("\u8F6C\u8FF0\u5B66\u5458\u53CD\u9988\u4E0D\u7B97\u8D28\u7591", !detectChallengeSignal("\u5B66\u5458\u53CD\u9988\u8BF4\u6CA1\u542C\u61C2\uFF0C\u7B2C\u4E8C\u904D\u600E\u4E48\u8BB2\uFF1F"));
+  ok("\u9762\u8BD5\u5B98\u76F4\u63A5\u8D28\u7591\u4ECD\u547D\u4E2D", detectChallengeSignal("\u6211\u6CA1\u542C\u61C2\uFF0C\u4F60\u91CD\u65B0\u8BF4\u4E00\u904D"));
   console.log("");
   console.log("==================== L. \u4E00\u952E\u5907\u6218\u89E3\u6790 ====================");
   const prepPlan = parsePrepPlan('{"hotwords":["Redis","LangChain"],"qa":[{"question":"\u7F13\u5B58\u96EA\u5D29\u600E\u4E48\u9632","answer":"\u8FC7\u671F\u6253\u6563\u3001\u4E92\u65A5\u56DE\u6E90\u3001\u903B\u8F91\u8FC7\u671F\u3002"}]}');
@@ -37489,6 +37587,10 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   ok("\u7B97\u6CD5 LENGTH \u884C\u540C\u6B65 800", LENGTH_INSTRUCTIONS.algorithm.includes("\u2264800"));
   ok("\u8BBE\u8BA1 LENGTH \u884C\u540C\u6B65 400", LENGTH_INSTRUCTIONS.design.includes("\u2264400"));
   ok(
+    "\u8BBE\u8BA1\u591A\u5206\u9879\u6709 250 \u5B57\u4E0B\u9650\u63D0\u793A",
+    LENGTH_INSTRUCTIONS.design.includes("FLOOR") && LENGTH_INSTRUCTIONS.design.includes("under 250")
+  );
+  ok(
     "\u7CFB\u7EDF\u8BBE\u8BA1\u9898\u88AB\u5224 design",
     classifyQuestionType({
       text: "\u5982\u679C\u8981\u628A SQLite \u8FC1\u5230 MySQL\uFF0C\u6838\u5FC3\u8868\u548C\u7D22\u5F15\u600E\u4E48\u8BBE\u8BA1\uFF1F",
@@ -37620,6 +37722,14 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
     "\u672A\u77E5\u6280\u672F\u515C\u5E95\u51FA\u73B0\u5728\u5BA2\u89C2\u9898",
     objectiveTechnicalPrompt.includes("AutoGen/CrewAI/LangGraph")
   );
+  ok(
+    "\u6280\u672F\u9898\u8981\u6C42\u8BB2\u6280\u672F\u672C\u8EAB\u5E76\u89E3\u6790\u5D4C\u5957\u65B0\u9879\u76EE",
+    objectiveTechnicalPrompt.includes("technology itself") && objectiveTechnicalPrompt.includes("\u6211\u63A8\u6D4B\u5B83\u7684\u6838\u5FC3\u673A\u5236")
+  );
+  ok(
+    "\u5F3A\u7ED1\u5B9A\u7981\u6B62\u72EC\u5360\u6027\u5938\u5927",
+    strongProjectPrompt.includes("\u7981\u6B62\u72EC\u5360\u6027\u5938\u5927") && strongProjectPrompt.includes("\u5B8C\u5168\u662F\u6211\u4E00\u4E2A\u4EBA")
+  );
   const objectiveConceptPrompt = buildSystemPrompt({
     context: "",
     knowledgeBases: [],
@@ -37679,6 +37789,14 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
     "\u8BBE\u8BA1\u9898\u6CE8\u5165\u534A\u7ED1\u5B9A\u89C4\u5219",
     hybridDesignPrompt.includes("SYSTEM DESIGN (HYBRID)") && hybridDesignPrompt.includes("general best practice")
   );
+  ok(
+    "\u8BBE\u8BA1\u9898\u5148\u8BB2\u901A\u7528\u65B9\u6848\u4E14\u7981\u6B62\u5957\u7B80\u5386",
+    hybridDesignPrompt.includes("FIRST PRINCIPLE") && hybridDesignPrompt.includes("resume must not be the subject")
+  );
+  ok(
+    "\u8BBE\u8BA1\u9898\u8981\u6C42\u89E3\u6790\u5D4C\u5957\u65B0\u9879\u76EE",
+    hybridDesignPrompt.includes("claude-mem") && hybridDesignPrompt.includes("\u6211\u63A8\u6D4B\u5B83\u7684\u6838\u5FC3\u673A\u5236")
+  );
   const greetingPrompt3 = buildSystemPrompt({
     context: "",
     knowledgeBases: [],
@@ -37691,9 +37809,104 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   );
   ok(
     "\u5168\u5C40\u591A\u95EE\u9898\u8986\u76D6\u89C4\u5219",
-    greetingPrompt3.includes("MULTI-PART COVERAGE") && greetingPrompt3.includes("answer every one")
+    greetingPrompt3.includes("MULTI-PART COVERAGE") && greetingPrompt3.includes("answer every item") && greetingPrompt3.includes("1. 2. 3.") && greetingPrompt3.includes("first line of the answer must start with") && greetingPrompt3.includes("\u5173\u4E8EXX")
   );
   const cls3 = (text) => classifyQuestionType({ text, isDuplicate: false, hasScreenshot: false });
+  eq(
+    "Q1 Youtu-Agent \u4E09\u5929\u6848\u4F8B \u2192 design",
+    cls3("\u817E\u8BAF 10 \u6708\u5E95\u521A\u5F00\u6E90\u4E86 Youtu-Agent\uFF08\u53F7\u79F0\u4E24\u6B65\u90E8\u7F72\u3001\u5F00\u7BB1\u5373\u7528\u7684 Agent \u6846\u67B6\uFF09\uFF0C\u516C\u53F8\u516C\u5F00\u8BFE\u8981\u7B2C\u4E00\u65F6\u95F4\u8DDF\u8BB2\uFF0C\u4F60\u62FF\u5230\u8FD9\u4E2A\u65B0\u9879\u76EE\u540E\uFF0C\u600E\u4E48\u5728 3 \u5929\u5185\u505A\u51FA\u4E00\u4E2A\u80FD\u4E0A\u8BFE\u73B0\u573A\u6F14\u793A\u3001\u4E14\u5B66\u5458\u80FD\u590D\u73B0\u7684\u6848\u4F8B\uFF1F"),
+    "design"
+  );
+  eq(
+    "Q3 Qwen \u5B8C\u6574\u90E8\u7F72\u6D41\u7A0B \u2192 design",
+    cls3("\u62FF\u5230 Qwen3.8-Flash-Next \u8FD9\u7C7B\u591A\u6A21\u6001 MoE \u6743\u91CD\uFF0C\u4ECE\u4E0B\u8F7D\u5230\u4E0A\u7EBF\u4E00\u4E2A\u53EF\u7528\u7684\u63A8\u7406\u670D\u52A1\uFF0C\u5B8C\u6574\u6D41\u7A0B\u600E\u4E48\u8D70\uFF1F\uFF08\u6743\u91CD\u683C\u5F0F\u3001\u63A8\u7406\u6846\u67B6\u3001\u91CF\u5316\u3001API \u5C01\u88C5\uFF09"),
+    "design"
+  );
+  eq(
+    "Q5 \u516C\u5F00\u8BFE\u53CD\u9988\u8FED\u4EE3 \u2192 design",
+    cls3('\u516C\u5F00\u8BFE\u8BB2\u5B8C\u540E\u6536\u5230\u5B66\u5458\u53CD\u9988"\u6CA1\u542C\u61C2 / \u8DD1\u4E0D\u901A"\uFF0C\u4F60\u4F1A\u600E\u4E48\u8FED\u4EE3\u8FD9\u4E2A\u6848\u4F8B\uFF1F\u4F60\u7684\u8FED\u4EE3\u4F9D\u636E\u662F\u4EC0\u4E48\uFF1F'),
+    "design"
+  );
+  const q5Parts = extractExplicitParts(
+    '\u516C\u5F00\u8BFE\u8BB2\u5B8C\u540E\u6536\u5230\u5B66\u5458\u53CD\u9988"\u6CA1\u542C\u61C2 / \u8DD1\u4E0D\u901A"\uFF0C\u4F60\u4F1A\u600E\u4E48\u8FED\u4EE3\u8FD9\u4E2A\u6848\u4F8B\uFF1F\u4F60\u7684\u8FED\u4EE3\u4F9D\u636E\u662F\u4EC0\u4E48\uFF1F'
+  );
+  ok(
+    "Q5 \u62BD\u51FA\u6CA1\u542C\u61C2/\u8DD1\u4E0D\u901A/\u8FED\u4EE3\u4F9D\u636E\u4E09\u9879",
+    q5Parts.includes("\u6CA1\u542C\u61C2") && q5Parts.includes("\u8DD1\u4E0D\u901A") && q5Parts.some((part) => part.includes("\u8FED\u4EE3\u4F9D\u636E"))
+  );
+  const q11Parts = extractExplicitParts(
+    '\u5B98\u7F51\u8981\u4E0A\u7EBF\u4E00\u4E2A"AI \u8BFE\u7A0B\u52A9\u624B"\u5165\u53E3\uFF0C\u4ECE\u9700\u6C42\u5230\u4E0A\u7EBF\u4F60\u600E\u4E48\u89C4\u5212\uFF08\u63A5\u53E3\u3001\u524D\u7AEF\u3001\u8054\u8C03\u3001\u6D4B\u8BD5\u3001\u76D1\u63A7\uFF09\uFF1F'
+  );
+  ok(
+    "Q11 \u62BD\u51FA\u63A5\u53E3/\u524D\u7AEF/\u8054\u8C03/\u6D4B\u8BD5/\u76D1\u63A7\u4E94\u9879",
+    q11Parts.length === 5 && q11Parts.includes("\u63A5\u53E3") && q11Parts.includes("\u524D\u7AEF") && q11Parts.includes("\u8054\u8C03") && q11Parts.includes("\u6D4B\u8BD5") && q11Parts.includes("\u76D1\u63A7")
+  );
+  ok(
+    "Q1 \u63CF\u8FF0\u6027\u62EC\u53F7\u4E0D\u7B97\u5206\u9879",
+    extractExplicitParts(
+      "\u817E\u8BAF 10 \u6708\u5E95\u521A\u5F00\u6E90\u4E86 Youtu-Agent\uFF08\u53F7\u79F0\u4E24\u6B65\u90E8\u7F72\u3001\u5F00\u7BB1\u5373\u7528\u7684 Agent \u6846\u67B6\uFF09\uFF0C\u516C\u53F8\u516C\u5F00\u8BFE\u8981\u7B2C\u4E00\u65F6\u95F4\u8DDF\u8BB2\uFF0C\u4F60\u62FF\u5230\u8FD9\u4E2A\u65B0\u9879\u76EE\u540E\uFF0C\u600E\u4E48\u5728 3 \u5929\u5185\u505A\u51FA\u4E00\u4E2A\u80FD\u4E0A\u8BFE\u73B0\u573A\u6F14\u793A\u3001\u4E14\u5B66\u5458\u80FD\u590D\u73B0\u7684\u6848\u4F8B\uFF1F"
+    ).length === 0
+  );
+  const q5UserPrompt = buildQuestionPrompt(
+    '\u516C\u5F00\u8BFE\u8BB2\u5B8C\u540E\u6536\u5230\u5B66\u5458\u53CD\u9988"\u6CA1\u542C\u61C2 / \u8DD1\u4E0D\u901A"\uFF0C\u4F60\u4F1A\u600E\u4E48\u8FED\u4EE3\u8FD9\u4E2A\u6848\u4F8B\uFF1F\u4F60\u7684\u8FED\u4EE3\u4F9D\u636E\u662F\u4EC0\u4E48\uFF1F',
+    "zh-CN",
+    "python",
+    "design"
+  );
+  ok(
+    "Q5 \u7528\u6237\u6D88\u606F\u5F3A\u5236\u9010\u9879\u7F16\u53F7",
+    q5UserPrompt.includes("REQUIRED PARTS") && q5UserPrompt.includes("1. \u6CA1\u542C\u61C2") && q5UserPrompt.includes("2. \u8DD1\u4E0D\u901A") && q5UserPrompt.includes("MANDATORY FORMAT") && q5UserPrompt.includes("Start the answer with") && q5UserPrompt.includes("340-410 characters") && q5UserPrompt.includes("Do not exceed 420") && q5UserPrompt.includes("overrides the earlier 400-character design cap")
+  );
+  const q11UserPrompt = buildQuestionPrompt(
+    '\u5B98\u7F51\u8981\u4E0A\u7EBF\u4E00\u4E2A"AI \u8BFE\u7A0B\u52A9\u624B"\u5165\u53E3\uFF0C\u4ECE\u9700\u6C42\u5230\u4E0A\u7EBF\u4F60\u600E\u4E48\u89C4\u5212\uFF08\u63A5\u53E3\u3001\u524D\u7AEF\u3001\u8054\u8C03\u3001\u6D4B\u8BD5\u3001\u76D1\u63A7\uFF09\uFF1F',
+    "zh-CN",
+    "python",
+    "design"
+  );
+  ok(
+    "Q11 \u5206\u70B9\u9AA8\u67B6\u4FDD\u7559\u76D1\u63A7\u5E76\u9650\u5236\u603B\u957F",
+    q11UserPrompt.includes("5. \u76D1\u63A7") && q11UserPrompt.includes("Do not exceed 460") && q11UserPrompt.includes("never drop the last item")
+  );
+  ok(
+    "\u591A\u5206\u9879 design \u9884\u7B97\u968F\u5206\u9879\u6570\u653E\u5BBD",
+    charBudgetForParts("design", 2) === 400 && charBudgetForParts("design", 3) === 420 && charBudgetForParts("design", 5) === 460 && charBudgetForParts("technical", 5) === 200
+  );
+  const q18UserPrompt = buildQuestionPrompt(
+    "\u628A\u4F60\u81EA\u5DF1\u505A\u8FC7\u7684\u4E00\u4E2A\u9879\u76EE\u6216\u5B66\u8FC7\u7684\u4E00\u4E2A\u65B0\u6280\u672F\uFF0C\u8BB2\u6210 10 \u5206\u949F\u80FD\u8BB2\u6E05\u695A\u7684\u5185\u5BB9\uFF0C\u4F60\u4F1A\u600E\u4E48\u7EC4\u7EC7\uFF1F\u600E\u4E48\u8BC1\u660E\u4F60\u662F\u771F\u7684\u61C2\u800C\u4E0D\u662F\u80CC\u7684\uFF1F",
+    "zh-CN",
+    "python",
+    "project"
+  );
+  ok("\u9879\u76EE\u53D9\u4E8B\u9898\u4E0D\u5F3A\u5236\u5206\u70B9", !q18UserPrompt.includes("REQUIRED PARTS"));
+  const singlePartPrompt = buildQuestionPrompt(
+    "Agent \u4E0A\u7EBF\u540E\u600E\u4E48\u505A\u76D1\u63A7\uFF1F",
+    "zh-CN",
+    "python",
+    "design"
+  );
+  ok("\u5355\u9879\u95EE\u9898\u4E0D\u6CE8\u5165\u5206\u70B9\u6307\u4EE4", !singlePartPrompt.includes("REQUIRED PARTS"));
+  const algoMultiPrompt = buildQuestionPrompt(
+    "\u5199\u4E00\u4E2A\u51FD\u6570\uFF0C\u8F93\u5165\u6570\u7EC4\uFF1F\u8FD4\u56DE\u6700\u5927\u5B50\u6570\u7EC4\u548C\uFF1F",
+    "zh-CN",
+    "python",
+    "algorithm"
+  );
+  ok("\u7B97\u6CD5\u9898\u4E0D\u6CE8\u5165\u5206\u70B9\u6307\u4EE4", !algoMultiPrompt.includes("REQUIRED PARTS"));
+  eq(
+    "Q11 \u8BFE\u7A0B\u52A9\u624B\u89C4\u5212 \u2192 design",
+    cls3('\u5B98\u7F51\u8981\u4E0A\u7EBF\u4E00\u4E2A"AI \u8BFE\u7A0B\u52A9\u624B"\u5165\u53E3\uFF0C\u4ECE\u9700\u6C42\u5230\u4E0A\u7EBF\u4F60\u600E\u4E48\u89C4\u5212\uFF08\u63A5\u53E3\u3001\u524D\u7AEF\u3001\u8054\u8C03\u3001\u6D4B\u8BD5\u3001\u76D1\u63A7\uFF09\uFF1F'),
+    "design"
+  );
+  eq(
+    "Q14 \u6743\u9650\u63A7\u5236 \u2192 design",
+    cls3("\u5B98\u7F51\u548C\u540E\u53F0\u600E\u4E48\u505A\u6743\u9650\u63A7\u5236\uFF1F\u8FD0\u8425\u3001\u8BB2\u5E08\u3001\u5B66\u5458\u7684\u89D2\u8272\u6743\u9650\u600E\u4E48\u5212\u5206\uFF1F"),
+    "design"
+  );
+  eq(
+    "Q16 claude-mem \u4E0A\u4E0B\u6587 \u2192 design",
+    cls3('\u8BFE\u7A0B\u91CC\u5D4C\u5165\u4E00\u4E2A"\u968F\u5802\u95EE\u7B54 AI"\uFF0C\u4F60\u4F1A\u600E\u4E48\u8BBE\u8BA1\u5B83\u7684\u4E0A\u4E0B\u6587\u7BA1\u7406\uFF08\u8BFE\u7A0B\u5185\u5BB9\u3001\u5B66\u5458\u8FDB\u5EA6\u3001\u5386\u53F2\u5BF9\u8BDD\uFF09\uFF1F\u50CF claude-mem\u3001context-mode \u8FD9\u7C7B"\u8BB0\u5FC6\u4E0E\u4E0A\u4E0B\u6587\u4F18\u5316"\u5F00\u6E90\u9879\u76EE\uFF0C\u5BF9\u8FD9\u7C7B\u529F\u80FD\u6709\u4EC0\u4E48\u501F\u9274\uFF1F'),
+    "design"
+  );
   eq("Q28 \u65E0\u5B9E\u4E60 \u2192 behavioral", cls3("\u4F60\u6CA1\u6709\u76F8\u5173\u5B9E\u4E60\uFF0C\u51ED\u4EC0\u4E48\u8BA4\u4E3A\u81EA\u5DF1\u80FD\u80DC\u4EFB\u8FD9\u4E2A\u5C97\u4F4D\uFF1F"), "behavioral");
   eq("Q30 \u4E3A\u4EC0\u4E48\u60F3\u52A0\u5165 \u2192 fit", cls3("\u4F60\u672A\u6765 1-3 \u5E74\u7684\u89C4\u5212\uFF1F\u4E3A\u4EC0\u4E48\u60F3\u52A0\u5165\u8D4B\u8303\u7A7A\u95F4\uFF1F"), "fit");
   eq(

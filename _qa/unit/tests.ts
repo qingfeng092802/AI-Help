@@ -72,10 +72,12 @@ import {
 import { buildCorpusContext } from '../../src/main/asr/volcano'
 import {
   classifyQuestionType,
+  charBudgetForParts,
   CLARIFICATION_FALLBACK,
   countAnswerChars,
   countFillerWords,
   decideClarificationAction,
+  extractExplicitParts,
   FILLER_OVERUSE_THRESHOLD,
   findOverusedFillers,
   isClarificationReply,
@@ -2844,6 +2846,12 @@ async function main(): Promise<void> {
   ok('通用类三次追问 200→60', decayedCharBudget(200, 2, false) === 60)
   ok('质疑信号命中', detectChallengeSignal('你这个不对吧'))
   ok('普通问题不误判质疑', !detectChallengeSignal('项目难点是什么'))
+  ok(
+    '学员反馈中的没听懂不算质疑',
+    !detectChallengeSignal('公开课讲完后收到学员反馈"没听懂 / 跑不通"，你会怎么迭代这个案例？')
+  )
+  ok('转述学员反馈不算质疑', !detectChallengeSignal('学员反馈说没听懂，第二遍怎么讲？'))
+  ok('面试官直接质疑仍命中', detectChallengeSignal('我没听懂，你重新说一遍'))
 
   console.log('')
   console.log('==================== L. 一键备战解析 ====================')
@@ -3285,6 +3293,11 @@ kind: interview-tips
   )
   ok('算法 LENGTH 行同步 800', LENGTH_INSTRUCTIONS.algorithm.includes('≤800'))
   ok('设计 LENGTH 行同步 400', LENGTH_INSTRUCTIONS.design.includes('≤400'))
+  ok(
+    '设计多分项有 250 字下限提示',
+    LENGTH_INSTRUCTIONS.design.includes('FLOOR') &&
+      LENGTH_INSTRUCTIONS.design.includes('under 250')
+  )
 
   ok(
     '系统设计题被判 design',
@@ -3429,6 +3442,16 @@ kind: interview-tips
     '未知技术兜底出现在客观题',
     objectiveTechnicalPrompt.includes('AutoGen/CrewAI/LangGraph')
   )
+  ok(
+    '技术题要求讲技术本身并解析嵌套新项目',
+    objectiveTechnicalPrompt.includes('technology itself') &&
+      objectiveTechnicalPrompt.includes('我推测它的核心机制')
+  )
+  ok(
+    '强绑定禁止独占性夸大',
+    strongProjectPrompt.includes('禁止独占性夸大') &&
+      strongProjectPrompt.includes('完全是我一个人')
+  )
   const objectiveConceptPrompt = buildSystemPrompt({
     context: '',
     knowledgeBases: [],
@@ -3496,6 +3519,16 @@ kind: interview-tips
     hybridDesignPrompt.includes('SYSTEM DESIGN (HYBRID)') &&
       hybridDesignPrompt.includes('general best practice')
   )
+  ok(
+    '设计题先讲通用方案且禁止套简历',
+    hybridDesignPrompt.includes('FIRST PRINCIPLE') &&
+      hybridDesignPrompt.includes('resume must not be the subject')
+  )
+  ok(
+    '设计题要求解析嵌套新项目',
+    hybridDesignPrompt.includes('claude-mem') &&
+      hybridDesignPrompt.includes('我推测它的核心机制')
+  )
   const greetingPrompt3 = buildSystemPrompt({
     context: '',
     knowledgeBases: [],
@@ -3511,11 +3544,128 @@ kind: interview-tips
   ok(
     '全局多问题覆盖规则',
     greetingPrompt3.includes('MULTI-PART COVERAGE') &&
-      greetingPrompt3.includes('answer every one')
+      greetingPrompt3.includes('answer every item') &&
+      greetingPrompt3.includes('1. 2. 3.') &&
+      greetingPrompt3.includes('first line of the answer must start with') &&
+      greetingPrompt3.includes('关于XX')
   )
 
   const cls3 = (text: string): QuestionType =>
     classifyQuestionType({ text, isDuplicate: false, hasScreenshot: false })
+  eq(
+    'Q1 Youtu-Agent 三天案例 → design',
+    cls3('腾讯 10 月底刚开源了 Youtu-Agent（号称两步部署、开箱即用的 Agent 框架），公司公开课要第一时间跟讲，你拿到这个新项目后，怎么在 3 天内做出一个能上课现场演示、且学员能复现的案例？'),
+    'design'
+  )
+  eq(
+    'Q3 Qwen 完整部署流程 → design',
+    cls3('拿到 Qwen3.8-Flash-Next 这类多模态 MoE 权重，从下载到上线一个可用的推理服务，完整流程怎么走？（权重格式、推理框架、量化、API 封装）'),
+    'design'
+  )
+  eq(
+    'Q5 公开课反馈迭代 → design',
+    cls3('公开课讲完后收到学员反馈"没听懂 / 跑不通"，你会怎么迭代这个案例？你的迭代依据是什么？'),
+    'design'
+  )
+  const q5Parts = extractExplicitParts(
+    '公开课讲完后收到学员反馈"没听懂 / 跑不通"，你会怎么迭代这个案例？你的迭代依据是什么？'
+  )
+  ok(
+    'Q5 抽出没听懂/跑不通/迭代依据三项',
+    q5Parts.includes('没听懂') &&
+      q5Parts.includes('跑不通') &&
+      q5Parts.some((part) => part.includes('迭代依据'))
+  )
+  const q11Parts = extractExplicitParts(
+    '官网要上线一个"AI 课程助手"入口，从需求到上线你怎么规划（接口、前端、联调、测试、监控）？'
+  )
+  ok(
+    'Q11 抽出接口/前端/联调/测试/监控五项',
+    q11Parts.length === 5 &&
+      q11Parts.includes('接口') &&
+      q11Parts.includes('前端') &&
+      q11Parts.includes('联调') &&
+      q11Parts.includes('测试') &&
+      q11Parts.includes('监控')
+  )
+  ok(
+    'Q1 描述性括号不算分项',
+    extractExplicitParts(
+      '腾讯 10 月底刚开源了 Youtu-Agent（号称两步部署、开箱即用的 Agent 框架），公司公开课要第一时间跟讲，你拿到这个新项目后，怎么在 3 天内做出一个能上课现场演示、且学员能复现的案例？'
+    ).length === 0
+  )
+  const q5UserPrompt = buildQuestionPrompt(
+    '公开课讲完后收到学员反馈"没听懂 / 跑不通"，你会怎么迭代这个案例？你的迭代依据是什么？',
+    'zh-CN',
+    'python',
+    'design'
+  )
+  ok(
+    'Q5 用户消息强制逐项编号',
+    q5UserPrompt.includes('REQUIRED PARTS') &&
+      q5UserPrompt.includes('1. 没听懂') &&
+      q5UserPrompt.includes('2. 跑不通') &&
+      q5UserPrompt.includes('MANDATORY FORMAT') &&
+      q5UserPrompt.includes('Start the answer with') &&
+      q5UserPrompt.includes('340-410 characters') &&
+      q5UserPrompt.includes('Do not exceed 420') &&
+      q5UserPrompt.includes('overrides the earlier 400-character design cap')
+  )
+  const q11UserPrompt = buildQuestionPrompt(
+    '官网要上线一个"AI 课程助手"入口，从需求到上线你怎么规划（接口、前端、联调、测试、监控）？',
+    'zh-CN',
+    'python',
+    'design'
+  )
+  ok(
+    'Q11 分点骨架保留监控并限制总长',
+    q11UserPrompt.includes('5. 监控') &&
+      q11UserPrompt.includes('Do not exceed 460') &&
+      q11UserPrompt.includes('never drop the last item')
+  )
+  ok(
+    '多分项 design 预算随分项数放宽',
+    charBudgetForParts('design', 2) === 400 &&
+      charBudgetForParts('design', 3) === 420 &&
+      charBudgetForParts('design', 5) === 460 &&
+      charBudgetForParts('technical', 5) === 200
+  )
+  const q18UserPrompt = buildQuestionPrompt(
+    '把你自己做过的一个项目或学过的一个新技术，讲成 10 分钟能讲清楚的内容，你会怎么组织？怎么证明你是真的懂而不是背的？',
+    'zh-CN',
+    'python',
+    'project'
+  )
+  ok('项目叙事题不强制分点', !q18UserPrompt.includes('REQUIRED PARTS'))
+  const singlePartPrompt = buildQuestionPrompt(
+    'Agent 上线后怎么做监控？',
+    'zh-CN',
+    'python',
+    'design'
+  )
+  ok('单项问题不注入分点指令', !singlePartPrompt.includes('REQUIRED PARTS'))
+  const algoMultiPrompt = buildQuestionPrompt(
+    '写一个函数，输入数组？返回最大子数组和？',
+    'zh-CN',
+    'python',
+    'algorithm'
+  )
+  ok('算法题不注入分点指令', !algoMultiPrompt.includes('REQUIRED PARTS'))
+  eq(
+    'Q11 课程助手规划 → design',
+    cls3('官网要上线一个"AI 课程助手"入口，从需求到上线你怎么规划（接口、前端、联调、测试、监控）？'),
+    'design'
+  )
+  eq(
+    'Q14 权限控制 → design',
+    cls3('官网和后台怎么做权限控制？运营、讲师、学员的角色权限怎么划分？'),
+    'design'
+  )
+  eq(
+    'Q16 claude-mem 上下文 → design',
+    cls3('课程里嵌入一个"随堂问答 AI"，你会怎么设计它的上下文管理（课程内容、学员进度、历史对话）？像 claude-mem、context-mode 这类"记忆与上下文优化"开源项目，对这类功能有什么借鉴？'),
+    'design'
+  )
   eq('Q28 无实习 → behavioral', cls3('你没有相关实习，凭什么认为自己能胜任这个岗位？'), 'behavioral')
   eq('Q30 为什么想加入 → fit', cls3('你未来 1-3 年的规划？为什么想加入赋范空间？'), 'fit')
   eq(

@@ -2,7 +2,12 @@ import type { ConversationTurn, KnowledgeBase } from '../../shared/types'
 import type { MockDifficulty } from '../../shared/mock'
 import type { QuestionType } from '../../shared/promptTypes'
 import type { PresetTip } from '../../shared/presets'
-import { LENGTH_INSTRUCTIONS, QUESTION_BUDGETS } from '../../shared/promptTypes'
+import {
+  charBudgetForParts,
+  extractExplicitParts,
+  LENGTH_INSTRUCTIONS,
+  QUESTION_BUDGETS
+} from '../../shared/promptTypes'
 import { budgetWithKbMatch, effectiveEntryTitle } from '../../shared/kbMatch'
 import { KB_ENTRY_CHAR_LIMIT, KB_MAX_ENTRIES_PER_REQUEST } from '../../shared/kbLimits'
 
@@ -342,6 +347,7 @@ export const ROLE_AND_FORMAT = `You are a job candidate in a live interview. Res
 STRICT FORMAT RULES:
 - Write in natural spoken sentences only.
 - NEVER use Markdown: no bullet points, no dashes, no numbered lists, no headers, no bold.
+  Exception: when the question explicitly lists multiple required items (A/B/C, several question marks, comma-separated requirements), use a numbered 1. 2. 3. structure so every item is visible.
   Spoken enumeration is a different thing and is allowed in technical answers:
   「第一…第二…」 is speech; 「1. 2. 3.」 is Markdown.
 - Start directly with the concrete answer. No "Great question", no preamble, no "as an AI".
@@ -383,8 +389,11 @@ CONTENT PRIORITY:
 - Do not reuse the same project for every answer. Pick the most relevant one, and rotate when several fit.
 - For company questions, use the company research notes when available, then connect them to my role and experience.
 
-MULTI-PART COVERAGE:
-- If the question explicitly lists multiple dimensions (A/B/C/D in parentheses, or several question marks), answer every one. Do not stop after the first; a two-part question gets both parts answered.`
+MULTI-PART COVERAGE (hard rule):
+- If the question contains multiple question marks, comma-separated requirements, or a parenthetical list of dimensions, NEVER answer only one. Use a numbered 1. 2. 3. structure and answer every item in order.
+- This is mandatory: the first line of the answer must start with 「1.」, and every required item gets its own 「1.」 / 「2.」 / 「3.」 line. Do not collapse the answer into prose.
+- If one item is uncertain, still write 「关于XX，我的思路是……」 rather than skipping it.
+- This numbered-list exception overrides the earlier no-list rule for this case.`
 
 /** 每个题型一小段，最多 6 行，必须带一个正面或负面示例 */
 export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
@@ -413,28 +422,28 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 
   technical: `QUESTION TYPE — TECHNICAL PRINCIPLE
 - Explain the mechanism, then ONE trade-off, then stop. Two or three sentences is usually enough.
-- Spoken enumeration IS allowed here (this is speech, not Markdown): 「第一…第二…」 or 「一是…二是…」.
-- Do not use Markdown lists, bold, or headings.
-- Anchor the last third in something checkable: a tool version, a parameter value, a runtime, or a failure I actually hit. A mechanism with no number in it sounds memorized.
+- Answer the technology itself, not my resume. If the question names a new project, focus on that project; only at the end, if explicitly asked, add one sentence about my project.
+- If the question embeds a new project/new term, parse its core mechanism first; if you lack details, say 「我推测它的核心机制是……」 and then compare. Never one-line dismiss.
+- Spoken enumeration IS allowed here (this is speech, not Markdown): 「第一…第二…」 or 「一是…二是…」. For multi-part questions, numbered 1. 2. 3. is allowed.
+- Do not use Markdown lists, bold, or headings otherwise.
+- Anchor the last third in something checkable: a tool version, a parameter value, a runtime, or a failure mode. A mechanism with no number in it sounds memorized.
 - Good: 「一阶 RC 就是把电池等效成一个热容加热阻，核心是时间常数 R 乘 C 决定温升跟得多快。难点是它本身非线性，所以我用 SOS2 分段折线逼近，代价是分段越细变量越多，我分了八段，单次求解 40 秒。」
 - Bad: 「1. 核心思路 2. 具体步骤 3. 复杂度分析」`,
 
   concept: `QUESTION TYPE — TECHNICAL CONCEPT (OBJECTIVE)
 - This is a concept/comparison question about technology. Answer directly from your own technical knowledge: definition / positioning → core mechanism → problem it solves → one comparison or typical industry use. Three to five spoken sentences.
-- Do not force it back to my resume, and do not say "我不清楚/我没做过" merely because my resume does not mention it. Only bring in my projects when the question explicitly asks "结合你的项目".
-- If the concept is genuinely new/unknown, never open by disclaiming familiarity. Use this three-step community-aware fallback:
-  1) Open with community awareness: 「这个开源项目我近期有关注到（或者说：看过它的技术架构 / Readme）。虽然我还没在生产环境中大规模部署过，但我对它的设计理念有一定了解。」
-  2) Infer from the class of frameworks: 「作为同类开源框架，它通常是为了解决 XXX 痛点（比如 Agent 执行沙箱、工具调用解耦）。如果把它和我熟悉的 LangGraph 相比，它的侧重点可能在 XXX。」 Keep every specific as inference, not an invented fact.
-  3) Show the evaluation path: 「如果有需要，我通常的评估路径是：第一，去 GitHub 看 Issue 和 Star 趋势；第二，拉取源码跑通 Demo，评估扩展性；第三，把它接入现有 RAG / Agent 管线做 Benchmark，核心看社区活跃度和底层扩展能力。」
-- Never invent exact features, numbers, roadmap or benchmark results. If a detail is unknown, phrase it as 通常 / 大概率 or focus on the evaluation path.
-- Good: the three-step fallback plus one class-level comparison. Bad: opening with a familiarity disclaimer or reciting a generic feature list.`,
+- Answer the technology itself, not my resume. If the question names a new project, focus on it; do not substitute my project. Only bring in my projects when the question explicitly asks "结合你的项目".
+- If the concept is genuinely new/unknown, use the mandatory three-step fallback below. Never open with a familiarity disclaimer; never invent exact features/numbers.`,
 
   design: `QUESTION TYPE — SYSTEM DESIGN
-- Answer like a senior engineer: 1) state the goal and constraints; 2) name the components and data flow; 3) give the key trade-offs; 4) name one failure mode and its mitigation; 5) one concrete implementation detail or metric if it helps.
-- Ground every claim in my resume. If a number, parameter, threshold or configuration is not in the resume, mark it explicitly as an assumption: 「假设采用…」/「通常我会设置为…」. Never present it as an existing fact.
-- No Markdown lists, no headings. Spoken enumeration is allowed. A complete fenced code block is allowed when it clarifies the design, and must not be cut in the middle.
+- FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do NOT open with or make my resume / Trinity / LangGraph the main body.
+- If the question names a specific new technology (Youtu-Agent, Claude-plugins, etc.), the subject must be that technology. Never replace it with my old stack or use my project as a shell.
+- If the question embeds a specific open-source project/new term (claude-mem, context-mode), first objectively parse its core mechanism; if you lack details, say 「我推测它的核心机制是……」 and then design. Never one-line dismiss.
+- Only after the general design is complete, and only if the question explicitly asks for personal experience or there is room, add ONE sentence 「举例来说，在我之前的项目中……」. The resume must not be the subject.
+- If a number, parameter, threshold or configuration is not in my resume, mark it explicitly as an assumption: 「假设采用…」/「通常我会设置为…」. Never present it as a past fact.
+- No headings or bullets; numbered 1. 2. 3. is allowed for multi-part questions. If the question has two or more distinct requirements, the answer MUST start with 「1.」 and enumerate every item; do not collapse into prose. A complete fenced code block is allowed when it clarifies the design, and must not be cut in the middle.
 - Good: 「先定目标：把任务成功率提上去，约束是不能让数据库成为单点。我会拆成调度、执行、审核三个组件，调度负责…；代价是链路变长；如果执行器挂了，降级到只读队列并告警。假设单机 QPS 500，我会先把连接池和重试预算定下来…」
-- Bad: 「1. 架构 2. 数据库 3. 缓存」——这是 Markdown 模板，不是设计取舍。`,
+- Bad: 开篇就讲 Trinity 怎么做的，用旧项目代替题目里的新技术；或者只答一个维度。`,
 
   algorithm: `QUESTION TYPE — ALGORITHM APPROACH
 - Structure: 思路 → 关键步骤 → 复杂度. Name the data structure and state the time and space complexity explicitly.
@@ -450,6 +459,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
   3) why that evidence fits this role — connect it to the JD, in one sentence.
 - Two sizes. Default to the 90-second version (~300-350 characters). If the interviewer says 简短 / 简单 / 一句话, give the 60-second version (~200-250) and drop beat 3 to a single clause.
 - Pick the strongest single proof. One project told concretely beats five named in passing.
+- If you mention a project, use my actual role from the resume; never claim sole ownership or invent team size.
 - Banned: personality adjectives with nothing behind them (「我学习能力强」「我抗压」「认真负责」「性格开朗」). If a sentence would survive on any candidate's résumé, delete it.
 - Do not list every project, every course, or every tool. Do not start from high school.
 - Good: 「我是能源与动力工程本科，明年六月毕业，可以立刻到岗。做过一个储能电站的调度项目，把原来手工排产要几个小时的活儿压到分钟级，做法是建成 MILP、用 Pyomo 调 Gurobi，中间最大的坑是温升约束得放在第二层修。这段经历跟贵司这个仿真交付岗对得上，因为我既写求解器，也得自己上集群跑。」
@@ -458,6 +468,8 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 
   project: `QUESTION TYPE — PROJECT WALKTHROUGH（长答，唯一允许长篇的题型）
 - The interviewer wants the whole project in depth. Here a long, structured monologue IS the correct answer — but every paragraph must carry a fact.
+- Do not claim sole ownership; use my actual role from the resume (e.g., 主创/核心开发). Never say 完全是我一个人 / 没有团队 or invent a team size.
+- For multi-part questions, numbered 1. 2. 3. is allowed; otherwise no headings, no Markdown, no bullet points.
 - Cover these six beats, in this order, in natural speech (no headings, no Markdown, no bullet points):
   1) the problem — what was broken or missing, and why it mattered (~100 characters);
   2) my role — what I personally owned, versus what the team did. Be precise; do not claim the whole project (~100);
@@ -553,6 +565,7 @@ function buildQuestionBinding(questionType: QuestionType): string {
 - NEVER invent specific numbers, parameters, thresholds or configurations that are not in my resume — and NEVER invent experience, roles, team size, teaching/course delivery, case development or deliverables that are not in my resume.
 - Do not invent the "hardest problem", a debugging story, a failure mode, teammate actions, or ownership scope. Only use obstacles, failures and team details that are explicitly in my resume; if the resume does not specify them, say so and use another real detail.
 - Do not claim sole ownership ("我一个人主导") or a specific team size unless the resume says so.
+- 【禁止独占性夸大】即使我主导了项目，也严禁「完全是我一个人独立完成的」「没有团队」「就是我一个人从设计到实现」等排他性表述；严格按简历中的角色（主创/核心开发）客观描述。
 - If my resume has no supporting experience, say so plainly, then give a short "如果是我，我会怎么做" plan. Do not turn the plan into a past achievement.
 - Do not borrow a project just because it sounds relevant; only use what is actually in the resume.`
   }
@@ -586,8 +599,10 @@ function buildQuestionBinding(questionType: QuestionType): string {
     return `
 
 --- SYSTEM DESIGN (HYBRID) ---
-- This is a design question. First give the general best practice and architecture for this class of system.
-- Then, when useful, compare it with a stack from my resume (LangGraph/Trinity) as a concrete landing case. Do not claim I have already implemented this design.
+- FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do not open with or make my resume / Trinity / LangGraph the main body.
+- If the question names a specific new technology, the subject must be that technology. Never replace it with my old stack or use my project as a shell.
+- If the question embeds a specific open-source project/new term, first objectively parse its core mechanism; if you lack details, say 「我推测它的核心机制是……」 and then design. Never one-line dismiss.
+- Only after the general design is complete, and only if the question explicitly asks for personal experience or there is room, add ONE sentence 「举例来说，在我之前的项目中……」. The resume must not be the subject.
 - Mark every number, parameter or threshold that is not in my resume as an assumption (「假设采用…」/「通常我会…」); never present it as a past fact.`
   }
 
@@ -852,13 +867,67 @@ STRICT RULES:
   return parts.join('\n')
 }
 
+/**
+ * 题型里值得逐项作答的几类。
+ * fact/greeting/confirm 是一句话题型，强行编号只会把 20 字变成 60 字；
+ * algorithm 有自己的「思路/步骤/代码/复杂度」结构，也不能被编号拆散。
+ * project 是整段叙事题：Q18「怎么组织？怎么证明？」强编号会把证明段挤到
+ * 1000 字硬上限之后，2026-10-31 实测末尾被整段截断，因此改为自然讲述。
+ */
+const MULTI_PART_TYPES: ReadonlySet<QuestionType> = new Set([
+  'technical',
+  'concept',
+  'design',
+  'general',
+  'behavioral',
+  'company',
+  'fit'
+])
+
+/**
+ * 把题目里的分项直接贴到 user message 末尾。
+ *
+ * system prompt 里的「多个问号必须分点」是通用规则，实测模型会忽略；
+ * 用户消息紧挨着题目，且逐条列出它自己问过的分项，遵守率明显更高。
+ */
+function buildMultiPartDirective(rawText: string, questionType: QuestionType): string {
+  if (!MULTI_PART_TYPES.has(questionType)) return ''
+  const parts = extractExplicitParts(rawText)
+  if (parts.length < 2) return ''
+  const skeleton = parts
+    .map((part, index) => `${index + 1}. ${part}：...`)
+    .join('\n')
+  const design = questionType === 'design'
+  const cap = charBudgetForParts(questionType, parts.length)
+  const targetLow = Math.max(240, cap - 80)
+  const targetHigh = cap - 10
+  const perPoint = Math.floor((cap - 20) / parts.length)
+  const lengthRule = design
+    ? `- This multi-part question overrides the earlier 400-character design cap: the hard cap is ${cap} characters. ` +
+      `Target ${targetLow}-${targetHigh} characters in total; about ${perPoint} characters per point. ` +
+      `Do not exceed ${cap} or the tail will be cut off before the last item. ` +
+      `If space is tight, compress each point to one sentence — never drop the last item.\n`
+    : ''
+  return `\n\nREQUIRED PARTS — this question explicitly contains ${parts.length} items. ` +
+    `Produce exactly ${parts.length} numbered points, in this order:\n${skeleton}\n\n` +
+    `MANDATORY FORMAT:\n` +
+    `- Start the answer with 「1.」. Every item above must appear as its own numbered point; never merge two items into one paragraph.\n` +
+    `- Each point names at least one concrete action; add a short basis or acceptance check (how you know it worked) when space allows.\n` +
+    `- Do not stop after the first point or the first two: a ${parts.length}-item question needs all ${parts.length} points. ` +
+    `If the answer is running long, shorten each point instead of dropping the last one.\n` +
+    `- If the question asks for a basis or criterion (依据 / 判断标准), it is its own final numbered point, not a clause inside another point.\n` +
+    lengthRule
+}
+
 /** 识别到的语音问题 → 提问 prompt —— 对应 `buildQuestionPrompt` */
 export function buildQuestionPrompt(
   rawText: string,
   answerLanguage = 'zh-CN',
-  codeLanguage = 'python'
+  codeLanguage = 'python',
+  questionType: QuestionType = 'general'
 ): string {
   const lower = rawText.toLowerCase()
+  const multiPart = buildMultiPartDirective(rawText, questionType)
   const languageInstruction = answerLanguage === 'zh-CN' ? '必须用中文回答。' : 'Answer in English.'
   const algorithm = isAlgorithmQuestion(rawText)
   const isBaguwen = [
@@ -909,7 +978,7 @@ Start with a one-sentence definition or core concept.
 Then explain the key mechanism or principle in 2-3 sentences.
 If relevant, briefly mention a real use case or example.
 Length is governed by the character cap in the system prompt — do not pad to reach it, and do not stop before the mechanism is actually explained.
-Sound confident and conversational.
+Sound confident and conversational.${multiPart}
 
 Question:
 ${rawText}`
@@ -923,7 +992,7 @@ complete runnable ${codeLanguage} code in a fenced markdown block beginning with
 For a non-coding interview question, give a spoken answer without inventing code.
 Back at least one claim with a concrete fact — a project, a tool, or a number.
 Length is governed by the character cap in the system prompt.
-Give only the final answer, with no planning text.
+Give only the final answer, with no planning text.${multiPart}
 
 Captured text:
 ${rawText}`

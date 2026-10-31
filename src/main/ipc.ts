@@ -23,9 +23,11 @@ import {
   questionSimilarity
 } from '../shared/utterances'
 import {
+  charBudgetForParts,
   CLARIFICATION_FALLBACK,
   countAnswerChars,
   decideClarificationAction,
+  extractExplicitParts,
   findOverusedFillers,
   isContinuationQuestion,
   maxTokensFor,
@@ -1078,7 +1080,7 @@ function registerAiHandlers(): void {
         }
 
         const userPrompt =
-          buildQuestionPrompt(question, settings.get('asrLanguage')) +
+          buildQuestionPrompt(question, settings.get('asrLanguage'), 'python', questionType) +
           (extraRules.length ? `\n\n${extraRules.join('\n')}` : '')
         /**
          * token 预算与提示词里的字数上限同向，映射表在 shared/promptTypes.ts。
@@ -1096,9 +1098,15 @@ function registerAiHandlers(): void {
           question
         )
         const challenged = detectChallengeSignal(question)
+        const explicitPartCount = extractExplicitParts(question).length
         const baseCharBudget = kbMatch
           ? budgetWithKbMatch(QUESTION_BUDGETS[questionType].maxChars, kbMatch.entryChars)
-          : QUESTION_BUDGETS[questionType].maxChars
+          : charBudgetForParts(questionType, explicitPartCount)
+        if (explicitPartCount >= 2) {
+          writeDiagLog(
+            `[multi_part] type=${questionType} parts=${explicitPartCount} budget=${baseCharBudget}`
+          )
+        }
         const charBudget = decayedCharBudget(baseCharBudget, followupDepth, challenged)
         const budgetOverride = followupDepth > 0 || challenged ? charBudget : undefined
         if (budgetOverride !== undefined) {
