@@ -121,7 +121,7 @@ const ALGORITHM =
  * 只收能明确指向方案设计的组合词。
  */
 const DESIGN =
-  /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|权限控制|角色权限|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|规划|流程|从需求到上线|联调|监控|怎么设计|怎么搭建|怎么评估|怎么检查|检查哪些|完整流程|怎么选型|怎么开发|如何开发|怎么接入|如何接入|怎么封装|如何封装|怎么部署|如何部署|怎么上线|如何上线|怎么发布|如何发布|从零搭建|开发.*(接口|插件)|插件.*(开发|测试)|方案|设计|评估|搭建)/i
+  /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|权限控制|角色权限|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|规划|流程|从需求到上线|联调|监控|怎么设计|怎么搭建|怎么评估|怎么检查|检查哪些|完整流程|怎么选型|怎么开发|如何开发|怎么接入|如何接入|怎么封装|如何封装|怎么部署|如何部署|怎么上线|如何上线|怎么发布|如何发布|从零搭建|开发.*(接口|插件)|插件.*(开发|测试)|怎么验证|如何验证|验证.*(效果|真实性|数字)|先验证.*(能力|哪些)|哪些能力|是否采用|方案|设计|评估|搭建)/i
 
 /**
  * 裸动作词只在「任务口吻」下判 design。
@@ -316,6 +316,7 @@ function collectExplicitParts(text: string): ExplicitPartsInfo {
     const value = raw
       .replace(/[「」“”"']/g, '')
       .replace(/^[\s、,，/／|]+|[\s、,，/／|]+$/g, '')
+      .replace(/[?？]+$/g, '')
       .trim()
     if (!value || value.length > maxLen || seen.has(value)) return
     seen.add(value)
@@ -329,8 +330,8 @@ function collectExplicitParts(text: string): ExplicitPartsInfo {
       .map((item) => item.trim())
       .filter(Boolean)
     const looksLikeList =
-      items.length >= 2 &&
-      items.every((item) => item.length <= 16 && !/[的了是]|怎么|如何|号称/.test(item))
+      items.length >= 3 &&
+      items.every((item) => item.length <= 16 && !/[的了是]|怎么|如何|号称|面向|支持/.test(item))
     if (looksLikeList) {
       parenItems = items
       items.forEach((item) => push(item))
@@ -344,6 +345,18 @@ function collectExplicitParts(text: string): ExplicitPartsInfo {
     if (slash) {
       push(slash[1])
       push(slash[2])
+    }
+  }
+
+  if (parts.length < 2) {
+    // 「怎么存储、怎么保证隐私和权限隔离」这类逗号并列要求，没有括号也要拆
+    const asks = source
+      .split(/[，,、]/)
+      .map((segment) => segment.trim())
+      .filter((segment) => segment.length >= 2 && segment.length <= 40)
+      .filter((segment) => /怎么|如何|哪些|什么|是否|能不能|多少|验证/.test(segment))
+    if (asks.length >= 2 && asks.length <= 4) {
+      asks.forEach((segment) => push(segment, 40))
     }
   }
 
@@ -402,7 +415,7 @@ export function hasParentheticalPartList(text: string, minItems = 3): boolean {
  * 是什么。非 concept 题型也要在开头补一段机制解析。
  */
 const NAMED_TECH =
-  /(Youtu-Agent|Claude[- ]?plugins?|claude-mem|context-mode|DeepSeek\s*Harness|DeepSeek[- ]?V\d[\w.-]*|Qwen[\w.-]*|LangGraph|LangChain|CrewAI|AutoGen|OpenClaw|Agent\s*Skills|MCP|A2A|Harness)/gi
+  /(Youtu-Agent|Claude[- ]?plugins?|claude-plugins-official|claude-mem|context-mode|DeepSeek\s*Harness|DeepSeek[- ]?V\d[\w.-]*|Qwen[\w.-]*|LangGraph|LangChain|CrewAI|AutoGen|OpenClaw|Agent\s*Skills|openJiuwen|hyperframes|openrig|security-audit-skill|hallmark|impeccable|VoiceStudio|MCP|A2A|Harness)/gi
 
 export function detectNamedTechs(text: string): string[] {
   const source = String(text ?? '')

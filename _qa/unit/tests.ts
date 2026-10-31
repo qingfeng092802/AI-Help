@@ -52,9 +52,11 @@ import {
 import { classifyByEnergy, DEFAULT_SPEAKER_GATING, trailingPeak } from '../../src/shared/speakerGate'
 import { correctText, detectShadowCorrection } from '../../src/shared/phonemeCorrector'
 import {
+  buildMockFeedbackSystemPrompt,
   buildQuestionPrompt,
   buildSelfIntroPrompt,
   buildSystemPrompt,
+  detectPrimaryCodeLanguage,
   isAlgorithmQuestion,
   knowledgeBaseTextWithStats,
   QUESTION_TYPE_BLOCKS
@@ -330,6 +332,23 @@ async function main(): Promise<void> {
   const algoPrompt = buildQuestionPrompt('反转链表', 'zh-CN')
   ok('算法题提示词含四段结构', ['思路', '步骤', '代码', '复杂度'].every((s) => algoPrompt.includes(s)))
   ok('算法题提示词要求 python 代码块', algoPrompt.includes('```python'))
+  const tsAlgoPrompt = buildQuestionPrompt('反转链表', 'zh-CN', 'TypeScript')
+  ok('算法题代码语言可动态指定', tsAlgoPrompt.includes('```TypeScript'))
+  const projectUserPrompt = buildQuestionPrompt('请介绍一下你的项目。', 'zh-CN', 'python', 'project')
+  const conceptUserPrompt = buildQuestionPrompt('MCP 和 A2A 的区别', 'zh-CN', 'python', 'concept')
+  ok(
+    '经历类用户消息强制首句带数字',
+    projectUserPrompt.includes('FIRST SENTENCE: the first sentence must contain one real result metric') &&
+      !conceptUserPrompt.includes('FIRST SENTENCE: the first sentence must contain one real result metric')
+  )
+  ok(
+    '从简历/JD 推断主力语言',
+    detectPrimaryCodeLanguage('简历：TypeScript、React、Electron；Python、FastAPI') ===
+      'TypeScript/Python' &&
+      detectPrimaryCodeLanguage('Python / FastAPI / LangGraph') === 'Python' &&
+      detectPrimaryCodeLanguage('Java / Spring Boot') === 'Java' &&
+      detectPrimaryCodeLanguage('') === 'Python'
+  )
 
   const kb: KnowledgeBase[] = [
     {
@@ -386,10 +405,76 @@ async function main(): Promise<void> {
   )
   ok('追问附录不随参数变化（空库也有）', buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [] }).includes('FOLLOW-UP HANDLING'))
   const lengthAtEnd = buildSystemPrompt({ context: '背景', knowledgeBases: kb, activeIDs: ['kb1'], recentTurns: turns })
-  const metricPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'technical' })
-  ok('首句量化要求出现在技术题', metricPrompt.includes('FIRST SENTENCE RULE'))
+  const orderPrompt = buildSystemPrompt({
+    context: '背景',
+    knowledgeBases: kb,
+    activeIDs: ['kb1'],
+    recentTurns: turns,
+    questionType: 'design',
+    kbFocus: { entryTitle: '启用条目', entryChars: 5 }
+  })
+  const orderIndex = (needle: string): number => orderPrompt.indexOf(needle)
+  ok(
+    'KV 固定前缀顺序：角色 → 背景 → 知识库 → 追问处理',
+    orderIndex('You are a job candidate') <
+      orderIndex('My Background, Target Role') &&
+      orderIndex('My Background, Target Role') < orderIndex('Selected Knowledge Bases') &&
+      orderIndex('Selected Knowledge Bases') < orderIndex('FOLLOW-UP HANDLING')
+  )
+  ok(
+    '动态段在固定前缀之后：历史 → 题型 → 长度 → 命中答案',
+    orderIndex('FOLLOW-UP HANDLING') < orderIndex('Recent Interview Conversation') &&
+      orderIndex('Recent Interview Conversation') < orderIndex('QUESTION TYPE — SYSTEM DESIGN') &&
+      orderIndex('QUESTION TYPE — SYSTEM DESIGN') < orderIndex('- LENGTH:') &&
+      orderIndex('- LENGTH:') < orderIndex('Answer Source For This Question')
+  )
+  const prefixOf = (text: string): string =>
+    text.slice(0, text.indexOf('--- Recent Interview Conversation ---'))
+  const prefixDesign = prefixOf(orderPrompt)
+  const prefixTechnical = prefixOf(
+    buildSystemPrompt({
+      context: '背景',
+      knowledgeBases: kb,
+      activeIDs: ['kb1'],
+      recentTurns: turns,
+      questionType: 'technical'
+    })
+  )
+  ok(
+    '固定前缀跨题型完全一致',
+    prefixDesign === prefixTechnical &&
+      prefixDesign.includes('FOLLOW-UP HANDLING') &&
+      !prefixDesign.includes('QUESTION TYPE')
+  )
+  for (const type of Object.keys(QUESTION_TYPE_BLOCKS) as QuestionType[]) {
+    const prompt = buildSystemPrompt({
+      context: '',
+      knowledgeBases: [],
+      activeIDs: [],
+      questionType: type
+    })
+    ok(`${type} 系统提示词无问号残留`, !/[?？]/.test(prompt))
+  }
+  const definitionPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'technical' })
+  const quantifiedPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'project' })
   const metricGreetingPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'greeting' })
-  ok('寒暄题不加首句量化要求', !metricGreetingPrompt.includes('FIRST SENTENCE RULE'))
+  ok(
+    '知识/设计类首句要求定义或结论，不强制数字',
+    definitionPrompt.includes('FIRST SENTENCE RULE') &&
+      definitionPrompt.includes('core definition or conclusion') &&
+      !definitionPrompt.includes('quantified detail')
+  )
+  ok(
+    '经历类首句强制量化细节',
+    quantifiedPrompt.includes('FIRST SENTENCE RULE') &&
+      quantifiedPrompt.includes('quantified detail') &&
+      quantifiedPrompt.includes('strongest quantified result')
+  )
+  ok(
+    '自我介绍首句必须带一个数字',
+    QUESTION_TYPE_BLOCKS.intro.includes('first sentence must carry one concrete number')
+  )
+  ok('寒暄题不加首句规则', !metricGreetingPrompt.includes('FIRST SENTENCE RULE'))
   ok('LENGTH 行在动态内容之后', lengthAtEnd.lastIndexOf('- HARD LENGTH CAP:') > lengthAtEnd.lastIndexOf('Selected Knowledge Bases'), String(lengthAtEnd.lastIndexOf('- HARD LENGTH CAP:')))
   ok('历史格式未被附录破坏', withHistory.includes('Interviewer: Q4') && withHistory.includes('My previous answer: A4'))
 
@@ -1995,7 +2080,7 @@ async function main(): Promise<void> {
   ok('technical 仍禁止 Markdown 列表', technicalPrompt.includes('NEVER use Markdown'))
   ok(
     '字数行排在题型分支之后',
-    technicalPrompt.indexOf('HARD LENGTH CAP') > technicalPrompt.indexOf('QUESTION TYPE — TECHNICAL')
+    technicalPrompt.lastIndexOf('HARD LENGTH CAP') > technicalPrompt.indexOf('QUESTION TYPE — TECHNICAL')
   )
   ok(
     '默认题型为 general',
@@ -3221,15 +3306,27 @@ kind: interview-tips
       introPrompt.system.includes('禁止编造')
   )
   ok(
-    '自我介绍：system 要求四段结构',
-    introPrompt.system.includes('教育背景') && introPrompt.system.includes('个人性格')
+    '自我介绍：system 要求三段结构且不再写个人性格',
+    introPrompt.system.includes('三段') &&
+      introPrompt.system.includes('身份背景') &&
+      introPrompt.system.includes('一个最硬的数据证据') &&
+      introPrompt.system.includes('与岗位的匹配') &&
+      !introPrompt.system.includes('个人性格')
   )
   ok(
-    '自我介绍：模板标题与用户给定一致',
+    '自我介绍：user 模板与三段式一致',
     introPrompt.user.startsWith(
-      '请结合以下【方法论指导】和【候选人简历】与【岗位JD】，生成一段 250 字左右的自我介绍。'
+      '请结合以下【方法论指导】和【候选人简历】与【岗位JD】，生成一段 250 字左右的三段式自我介绍：身份背景 → 一个最硬的数据证据 → 与岗位的匹配。'
     )
   )
+  const feedbackPrompt = buildMockFeedbackSystemPrompt('中文')
+  ok(
+    '建议答案用占位符而不是假数据',
+    feedbackPrompt.includes('[具体比例，例如 30%]') &&
+      feedbackPrompt.includes('[具体耗时]') &&
+      !feedbackPrompt.includes('大概三成')
+  )
+  ok('评分提示词无问号残留', !/[?？]/.test(feedbackPrompt))
 
   const tipPrompt = buildSystemPrompt({
     context: '',
@@ -3512,26 +3609,37 @@ kind: interview-tips
     questionType: 'company'
   })
   ok('公司题注入客观直答', objectiveCompanyPrompt.includes('OBJECTIVE KNOWLEDGE (DIRECT)'))
-  const hybridDesignPrompt = buildSystemPrompt({
+  const designPromptFull = buildSystemPrompt({
     context: '',
     knowledgeBases: [],
     activeIDs: [],
     questionType: 'design'
   })
   ok(
-    '设计题注入半绑定规则',
-    hybridDesignPrompt.includes('SYSTEM DESIGN (HYBRID)') &&
-      hybridDesignPrompt.includes('general best practice')
+    '设计题不再注入重复的 HYBRID 绑定',
+    !designPromptFull.includes('SYSTEM DESIGN (HYBRID)') &&
+      designPromptFull.includes('general best practice')
   )
   ok(
     '设计题先讲通用方案且禁止套简历',
-    hybridDesignPrompt.includes('FIRST PRINCIPLE') &&
-      hybridDesignPrompt.includes('resume must not be the subject')
+    designPromptFull.includes('FIRST PRINCIPLE') &&
+      designPromptFull.includes('my resume projects or existing tech stack the main body')
+  )
+  ok(
+    '设计题每个判断标准必须写判定句',
+    designPromptFull.includes('every criterion needs its own decision rule') &&
+      designPromptFull.includes('For a judgment question') &&
+      designPromptFull.includes('For a pipeline or production question')
+  )
+  ok(
+    '设计题已泛化，不再硬编码 Trinity/LangGraph',
+    !designPromptFull.includes('Trinity / LangGraph') &&
+      !designPromptFull.includes('Trinity 怎么做')
   )
   ok(
     '设计题要求解析嵌套新项目',
-    hybridDesignPrompt.includes('claude-mem') &&
-      hybridDesignPrompt.includes('我推测它的核心机制')
+    designPromptFull.includes('claude-mem') &&
+      designPromptFull.includes('我推测它的核心机制')
   )
   const greetingPrompt3 = buildSystemPrompt({
     context: '',
@@ -3557,6 +3665,8 @@ kind: interview-tips
     '全局禁止半途而废与结尾反问',
     greetingPrompt3.includes('严禁半途而废') &&
       greetingPrompt3.includes('测试上分两层') &&
+      greetingPrompt3.includes('四层楼') &&
+      greetingPrompt3.includes('三件事') &&
       greetingPrompt3.includes('禁止结尾反问') &&
       greetingPrompt3.includes('您问的是不是选型理由这块')
   )
@@ -3698,6 +3808,33 @@ kind: interview-tips
     'design'
   )
   eq('开发过哪些项目不被动作词劫持', cls3('你开发过哪些项目？挑一个讲讲。'), 'project')
+  eq(
+    'Q1 AgentOS 先验证哪些能力 → design',
+    cls3('openJiuwen 开源了企业级 AgentOS（面向多用户、支持跨环境部署），如果公司想基于它做学员服务系统，你会先验证它的哪些能力，再决定是否采用？'),
+    'design'
+  )
+  eq(
+    'Q4 context-mode 98% 验证 → design',
+    cls3('context-mode 宣称能把工具输出体积缩减 98%（沙箱化），这对 Agent 应用的成本和上下文管理有什么价值？你会怎么验证这个效果是否真实？'),
+    'design'
+  )
+  const q1Parts = extractExplicitParts(
+    'openJiuwen 开源了企业级 AgentOS（面向多用户、支持跨环境部署），如果公司想基于它做学员服务系统，你会先验证它的哪些能力，再决定是否采用？'
+  )
+  const q3Parts2 = extractExplicitParts(
+    'claude-mem 这类"跨会话记忆"工具如果接入公司的大模型应用，学员的长期记忆数据怎么存储、怎么保证隐私和权限隔离？'
+  )
+  const q4Parts = extractExplicitParts(
+    'context-mode 宣称能把工具输出体积缩减 98%（沙箱化），这对 Agent 应用的成本和上下文管理有什么价值？你会怎么验证这个效果是否真实？'
+  )
+  ok(
+    '逗号并列要求也能抽出分项',
+    q1Parts.length === 2 &&
+      q1Parts.some((part) => part.includes('哪些能力')) &&
+      q1Parts.some((part) => part.includes('是否采用')) &&
+      q3Parts2.length === 2 &&
+      q4Parts.length === 2
+  )
   const q9Parts = extractExplicitParts(
     '自研 vs 用开源 Agent 框架，决策时看哪些因素（可控性、社区、维护、锁定风险）？'
   )
@@ -3741,6 +3878,32 @@ kind: interview-tips
         'DeepSeek Harness"一切皆插件"，如果要给它开发一个自定义工具插件，插件需要实现哪些接口？怎么测试它？'
       ).includes('DeepSeek Harness')
   )
+  const hotNames = detectNamedTechs(
+    'openJiuwen / hyperframes / openrig / security-audit-skill / hallmark / impeccable / VoiceStudio'
+  )
+  ok(
+    '热点开源项目名全部识别',
+    hotNames.length === 7 &&
+      hotNames.includes('openJiuwen') &&
+      hotNames.includes('hyperframes') &&
+      hotNames.includes('openrig') &&
+      hotNames.includes('security-audit-skill') &&
+      hotNames.includes('hallmark') &&
+      hotNames.includes('impeccable') &&
+      hotNames.includes('VoiceStudio')
+  )
+  const q10Prompt = buildQuestionPrompt(
+    'VoiceStudio 这类开源语音工具可以做课程配音 / 口播，如果要给公开课做 AI 配音，你会怎么设计流程和验收标准（音色、语速、准确性）？',
+    'zh-CN',
+    'python',
+    'design'
+  )
+  ok(
+    'Q10 先解析 VoiceStudio 再分三维',
+    q10Prompt.includes('TECH PARSE') &&
+      q10Prompt.includes('VoiceStudio') &&
+      q10Prompt.includes('3. 准确性')
+  )
   const q9Prompt = buildQuestionPrompt(
     '自研 vs 用开源 Agent 框架，决策时看哪些因素（可控性、社区、维护、锁定风险）？',
     'zh-CN',
@@ -3751,7 +3914,9 @@ kind: interview-tips
     'Q9 用户消息点名四维并强制分点',
     q9Prompt.includes('4. 锁定风险') &&
       q9Prompt.includes('针对您提到的 可控性、社区、维护、锁定风险 四个维度') &&
-      q9Prompt.includes('OPENING (mandatory)')
+      q9Prompt.includes('OPENING (mandatory)') &&
+      q9Prompt.includes('explicit multiple requirements') &&
+      !q9Prompt.includes('without markdown or bullet points')
   )
   const q7Prompt = buildQuestionPrompt(
     'DeepSeek Harness"一切皆插件"，如果要给它开发一个自定义工具插件，插件需要实现哪些接口？怎么测试它？',
@@ -3766,6 +3931,7 @@ kind: interview-tips
       q7Prompt.includes('REQUIRED PARTS') &&
       q7Prompt.includes('测试它') &&
       q7Prompt.includes('final point needs at least') &&
+      q7Prompt.includes('HARD SPLIT') &&
       q7Prompt.includes('分三层') &&
       q7Prompt.includes('只写两层就结束视为失败答案')
   )

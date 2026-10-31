@@ -80,6 +80,7 @@ import {
   buildStructuredTechnicalSystemPrompt,
   buildSystemPrompt,
   DEFAULT_KB_LIMITS,
+  detectPrimaryCodeLanguage,
   knowledgeBaseTextWithStats,
   type KbTruncationInfo
 } from './ai/prompts'
@@ -1082,9 +1083,15 @@ function registerAiHandlers(): void {
           )
         }
 
+        const sessionContext = buildSessionContext(sessionId)
+        const codeLanguage = detectPrimaryCodeLanguage(sessionContext)
         const userPrompt =
-          buildQuestionPrompt(question, settings.get('asrLanguage'), 'python', questionType) +
-          (extraRules.length ? `\n\n${extraRules.join('\n')}` : '')
+          buildQuestionPrompt(
+            question,
+            settings.get('asrLanguage'),
+            codeLanguage,
+            questionType
+          ) + (extraRules.length ? `\n\n${extraRules.join('\n')}` : '')
         /**
          * token 预算与提示词里的字数上限同向，映射表在 shared/promptTypes.ts。
          * 寒暄再压一道 120 的上限：social 里可能夹着收尾话，题型却判成 general。
@@ -1130,7 +1137,7 @@ function registerAiHandlers(): void {
                 : baseTokens
 
         const systemPrompt = buildSystemPrompt({
-          context: buildSessionContext(sessionId),
+          context: sessionContext,
           knowledgeBases: database.listKnowledgeBases(),
           activeIDs: activeKBIds,
           recentTurns,
