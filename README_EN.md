@@ -1,4 +1,4 @@
-<!-- README_SYNC: source=working-tree; updated=2026-10-30 -->
+<!-- README_SYNC: source=working-tree; updated=2026-10-31 -->
 
 <p align="center">
   <a href="./README.md">简体中文</a> · English
@@ -6,60 +6,83 @@
 
 <h1 align="center">InterviewAssistant</h1>
 
-<p align="center"><b>Hear the question, get an answer you can actually say out loud.</b></p>
+<p align="center"><b>The interviewer stops talking, and a speakable 30–45 second answer is already on screen.</b></p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.0.20-blue">
-  <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2B-0078D6">
-  <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
-  <img alt="electron" src="https://img.shields.io/badge/Electron-33-47848F">
-  <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
-  <img alt="tests" src="https://img.shields.io/badge/tests-754%20passing-brightgreen">
+  For engineers interviewing over video: live transcription, per-question-type answer budgets,<br>
+  and data that stays local. It prompts; it never speaks for you.
 </p>
 
-![History](docs/images/history.png)
+<p align="center">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.1-blue">
+  <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
+  <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
+  <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
+  <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-765%20passing-brightgreen">
+</p>
 
----
+![History: questions, answers and scores for every session](docs/images/history.png)
 
-## What it is
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-it-solves">What it solves</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="docs/TROUBLESHOOTING.md">Troubleshooting</a>
+</p>
 
-A desktop sidekick that sits above your video call. While the interview runs, it transcribes what the
-interviewer says, decides whether that sentence was actually a question, and puts a **30–45 second answer**
-in a floating panel — specific, structured, and short enough to read once and say.
+## What it solves
 
-It is not a flashcard app and it does not write essays. It targets three concrete failures:
+The problem in an interview is rarely "I don't know". It is three more specific failures:
 
-- **You can't hear it** — compressed meeting audio, accents, and domain terms mangled into gibberish;
-- **You can't recall it** — you did the work, but under pressure all that comes out is "I did something similar";
-- **You can't phrase it** — the ideas are there, the structure isn't.
+- **You can't hear it**: compressed meeting audio, accents, and domain terms decoded into gibberish;
+- **You can't recall it**: you did the work, but under pressure all that comes out is "I did something similar";
+- **You can't phrase it**: the ideas are there, the structure isn't.
 
-**Built for** engineers preparing for interviews who have real project detail but lose it in the moment.
+This tool sits on your desktop, transcribes the interviewer live, decides whether a sentence is actually a question, and puts a **structured, specific, 30–45 second answer** in a floating panel above your screen.
 
-**Not for** auto-answering on your behalf (it only prompts; it never speaks), or interviews where
-assistive tools are explicitly disallowed.
+**Built for** engineers with real project detail who lose it in the moment, interviewing over video where assistive tools are allowed.
 
----
+**Not for** auto-answering on your behalf (it prompts; it never speaks), or interviews that explicitly forbid assistive tools.
 
-## Why not just ask a chatbot
+## How it differs from opening a chat window
 
-The usual workflow is: copy the question into another window, wait for 800 words, then try to compress
-them into something speakable. That doesn't survive an interview — you don't have 40 seconds to read.
+The usual workflow is: copy the question into another window, wait for a wall of text, then try to compress it into something speakable. An interview does not give you 40 seconds to read 800 words.
 
-| Step | Manual | With this tool |
+| Step | Manual | This project |
 | --- | --- | --- |
 | Hear the question | Ask them to repeat, or guess | Live transcription; domain terms corrected by a hotword list |
-| Structure the answer | Think while talking, drift | Per-question-type structure, conclusion first |
+| Decide whether to answer | You judge every sentence | One content gate in the main process drops fillers and short lines with no intent |
+| Structure the answer | Think while talking, drift | Per-question-type structure, conclusion first, a quantified detail up front |
 | Recall specifics | Whatever surfaces under pressure | Your knowledge base holds the detail; a hit is answered from the entry |
-| Control length | Too long and you get cut off | Every question type has a ceiling, and a floor |
-| Review later | From memory | Every session is stored and exportable |
+| Control length | Too long and you get cut off; too short and there is nothing | Every question type has a ceiling and a floor |
+| Review later | From memory | Every session is stored and exportable; weak questions can be imported in one click |
 
----
+## How it works during an interview
 
-## Four design decisions
+```text
+microphone / system loopback
+        |
+        v
+streaming ASR  (Volcano V3  or  Whisper API)
+        |
+        v
+content gate  -- filler / no intent -->  dropped (diagnostics only)
+        |
+        v
+question type  -->  char budget  (ceiling + floor)
+        |
+        +-- knowledge-base hit?  -- yes -->  raise budget, answer from entry
+        |
+        v
+model stream  -->  sentence-boundary trim  -->  overlay panel
+```
 
-### 1. A ceiling, and a floor
+## Five design decisions
 
-Each question type has its own character budget. "Be concise" is not a substitute for this:
+### 1. Every question type has a ceiling and a floor
+
+A ceiling alone is not enough: in testing the model stops at roughly half of it, producing answers that technically address the question but never develop it. So each tier also carries a floor — dropping below it means a required beat (usually the evidence) was skipped, and the prompt says so explicitly. Trimming cuts on sentence boundaries, never mid-phrase.
 
 | Type | Ceiling | Spoken length |
 | --- | --- | --- |
@@ -71,88 +94,77 @@ Each question type has its own character budget. "Be concise" is not a substitut
 | Self-introduction | 350 chars | 90 s |
 | Project deep dive | 1000 chars | 4–5 min |
 
-A ceiling alone is not enough: in testing the model stops at roughly half of it, producing answers that
-technically address the question but never develop it. So each tier also carries a **floor** — dropping
-below it means a required beat (usually the evidence) was skipped, and the prompt says so explicitly.
-Trimming cuts on sentence boundaries, never mid-phrase.
+When a question matches a knowledge-base entry, the ceiling is raised according to the entry's length, capped at 800 chars, and the model is told to carry proper nouns over verbatim.
 
-### 2. Fillers are dropped at the source
+### 2. Fillers are dropped at a single exit
 
-In one real session, 24 of 96 transcriptions were "mm", "yeah", "OK". The previous build triggered a full
-answer for each one — wasted tokens, and a history log full of noise.
-
-Now every finalized transcript goes through a single gate **in the main process**:
+Every finalized transcript goes through one gate in the **main process**:
 
 - greetings and sign-offs → social branch, output capped at 120 tokens;
 - under 2 characters once punctuation is stripped → drop;
-- nothing but fillers once leading/trailing fillers are removed → drop;
+- nothing but fillers once leading and trailing fillers are removed → drop;
 - 9 characters or fewer, with no interrogative, no question mark, no salary signal → drop.
 
-Dropped lines emit a diagnostic and nothing else — no history entry, no context, no tokens. One subtle
-rule: only strip "mm/ah/oh/yeah", **never** strip sentence-final particles — otherwise a legitimate
-short question gets killed with the filler.
+Dropped lines emit a diagnostic and nothing else — no history entry, no context, no tokens. Only "mm/ah/oh/yeah" are stripped; sentence-final particles are never stripped, otherwise a legitimate short question gets killed with the filler.
 
 ### 3. A knowledge-base hit raises the budget
 
-When a question matches a stored entry, the character ceiling is raised according to the entry's length,
-and the model is told to answer from that entry's points, carrying proper nouns over verbatim.
+Each entry can carry up to 8 aliases, because the same question gets asked a dozen ways ("what does const do", "explain const", "const vs let"). If the title doesn't match, the entry may as well not exist.
 
-Without this you get the failure users actually reported: a 272-character answer sitting in the knowledge
-base, the model summarising it into 140 characters, and the user concluding the tool never read their notes.
+2.0.0 uses the exact channel only by default; BM25 fallback can be enabled in settings. On 20 paraphrased questions, the miss rate dropped from 45% to 5%, with 0 false recalls on 10 unrelated questions. The trade-off is a possible irrelevant entry, so it stays off by default.
 
-Each entry can carry up to 8 aliases, because the same question gets asked a dozen ways
-("what does const do", "explain const", "const vs let"). If the title doesn't match, the entry may as
-well not exist.
+### 4. Follow-ups get shorter; challenges are capped at 140 characters
 
-### 4. The panel never steals focus
+Follow-up depth 0 / 1 / ≥2 uses 100% / 50% / 30% of the original budget. A challenge signal ("that's not right", "are you sure", "get to the point") caps the answer at 140 chars: answer the challenged point only, do not re-recite the whole project.
 
-The overlay is shown with `showInactive()`: clicking it does not push the interview window behind it,
-and mouse events still reach it. The trade-off is that it receives no keyboard events, so switching audio
-sources is done with global hotkeys (default `Alt+Shift+M` / `S` / `X`).
+### 5. The panel never steals focus, and stays out of screen shares
 
----
+The overlay is shown with `showInactive()`: clicking it does not push the interview window behind it, and mouse events still reach it. The trade-off is that it receives no keyboard events, so regenerating, expanding, and switching audio sources are done with global hotkeys:
 
-## How it works
-
-```text
-mic / system audio
-        |
-        v
-  speech-to-text   (Doubao streaming ASR  or  Whisper API)
-        |
-        v
-  content gate  --filler / no intent-->  dropped (diagnostics only)
-        |
-        v
-  question type  (general / technical / behavioral / intro / project / company)
-        |
-        +-- knowledge-base hit?  --yes-->  raise char budget, answer from the entry
-        |
-        v
-  model stream  -->  char-budget trim  -->  overlay panel
-```
-
----
-
-## Screens
-
-| Prepare | Settings |
+| Hotkey | Action |
 | --- | --- |
-| ![Prepare](docs/images/prepare.png) | ![Settings](docs/images/settings.png) |
+| `Alt+Shift+R` | Regenerate from another angle (overwrites the previous answer, keeps it on record) |
+| `Alt+Shift+D` | Expand technical detail |
+| `Alt+Shift+M` / `S` / `X` | Microphone / system audio / mute |
 
-The history view is the image at the top: every session's questions, answers, screenshots and scores,
-exportable as Markdown, plain text, or JSON.
+The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
 
----
+## New in 2.0.1
+
+Built-in interview material and one-click self-intro:
+
+- `resources/presets/` ships two read-only guides: self-introduction methodology and an interview pitfall guide. Both can be selected on the prep page.
+- Resume + JD + selected methodology → a ~250-character self-intro covering education, relevant experience, role fit and personality; anything over 300 characters is retried once and compressed under 280.
+- Behavioral questions inject the hamburger three-step playbook (stance → support → boundary) after the LENGTH line, without breaking the cache prefix.
+
+## New in 2.0.0
+
+2.0.0 is source-identical to 1.0.27 — only the version line changed. Capabilities added along this line:
+
+| Capability | Behavior | Default |
+| --- | --- | --- |
+| One-click prep | Generates hotwords (≤30) and likely questions (≤12) from the JD and selected knowledge bases; the guesses go into a separate "Predicted questions (AI)" base, marked as guesses, without overwriting existing material | Manual |
+| Review loop | Generates a review checklist from history; unmatched questions can be imported in one click; `kbMatched` / `kbImported` are included in Markdown / TXT / JSON exports | Manual |
+| Follow-up decay | 100% / 50% / 30%; challenge signals cap at 140 chars | On |
+| Knowledge-base cache | Caches normalization, character counts and title canonicalization; hot path at 1000 entries × 5000 chars went from 140.3 → 23.21 ms (local) | On |
+| BM25 fallback | Used only when the exact channel is empty and the user enables it; 20 questions: 45% → 5% miss, 0/10 false recalls | Off |
+| Shadow ASR correction | Records suspected misheard terms only; never changes the original text or the prompt | Always on (record only) |
+| Speaker gating v0 | Binary decision from dual-channel energy; candidate text is stored silently; speakerphone degrades to unknown | Off (experimental) |
+| Content protection | Main window + overlay excluded from OS-level capture; waived when `IA_SCREENSHOT_MODE=1` | Manual (off by default) |
 
 ## Quick start
 
 ### Install
 
-Run `dist/InterviewAssistant-<version>-win-x64.exe`, or the portable build. The binary is unsigned
-(a personal project), so Windows SmartScreen will warn once — "More info" → "Run anyway".
+The packaged installer is `dist/InterviewAssistant-2.0.0-win-x64.exe`; the portable build is `dist/InterviewAssistant-2.0.0-portable.exe`. `dist/` is not tracked, so build it locally.
+
+The binary is unsigned (a personal project), so Windows SmartScreen may warn once: "More info" → "Run anyway".
+
+Silent install: `InterviewAssistant-2.0.0-win-x64.exe /S`, run it from PowerShell or CMD. Git Bash converts `/S` into a path and drops you into the installer wizard instead.
 
 ### From source
+
+Verified locally on Windows 11 x64 with Node.js 24.18.0.
 
 ```bash
 npm install
@@ -166,27 +178,29 @@ npm run build:win
 npm run dist
 ```
 
-`build:win` runs the full electron-builder pipeline; `dist` is the fallback for locked-down machines
-(it skips exe signing and icon editing, then patches them back in). See
-[Troubleshooting](docs/TROUBLESHOOTING.md).
+`build:win` runs the full electron-builder pipeline; `dist` is the fallback for locked-down machines (it skips exe signing and icon editing, then patches them back in). See [Troubleshooting](docs/TROUBLESHOOTING.md).
 
 ### Five steps to a working setup
 
-1. **Settings → API**: pick a provider (DeepSeek, or a local Ollama), paste the key, hit "Test connection".
+1. **Settings → API**: pick a provider (DeepSeek, OpenAI, Claude, Gemini, Volcano Ark, or a local Ollama), paste the key, hit "Test connection".
 2. **Settings → Speech**: choose Doubao streaming ASR or Whisper API, fill in credentials, test the connection.
-3. **Settings → Glossary**: add the domain terms for this interview (see below).
+3. **Settings → Glossary**: add the domain terms for this interview; or generate them in one-click prep first and edit.
 4. **Knowledge base**: create one, import PDF / DOCX / Markdown / TXT, or paste a URL.
 5. **Prepare**: fill in the role and job description, tick the knowledge bases to use, press "Start".
 
----
+## Screens
+
+| Prepare | Settings |
+| --- | --- |
+| ![Prepare](docs/images/prepare.png) | ![Settings](docs/images/settings.png) |
+
+The history view is the image at the top: every session's questions and answers, with scores. A review checklist can be generated, and sessions export as Markdown, plain text, or JSON.
 
 ## The glossary is worth the five minutes
 
-Speech recognition is unreliable on proper nouns — `Kubernetes` comes back as "CubairNets", and Chinese
-technical phrases get mangled into homophones. A wrong term steers the model in the wrong direction.
+Speech recognition is unreliable on proper nouns: `Kubernetes` comes back as "CubairNets", and Chinese technical phrases get mangled into homophones. A wrong term steers the model in the wrong direction.
 
-Measured with Whisper `small` (int8) on the same audio under controlled degradation (8 kHz round-trip
-resampling to simulate meeting bandwidth, plus white noise). Term hit count out of 9, without → with hotwords:
+Measured with Whisper `small` (int8) on the same audio under controlled degradation (8 kHz round-trip resampling to simulate meeting bandwidth, plus white noise). Term hit count out of 9, without → with hotwords:
 
 | Condition | English only | Chinese with English terms |
 | --- | --- | --- |
@@ -195,8 +209,7 @@ resampling to simulate meeting bandwidth, plus white noise). Term hit count out 
 | 8 kHz + 10 dB noise | 9 → 9 (+0) | **2 → 6 (+4)** |
 | 8 kHz + 5 dB noise | **5 → 9 (+4)** | **0 → 5 (+5)** |
 
-The pattern is unambiguous: **on clean audio hotwords change almost nothing; on bad audio they are the
-only thing that works.** Errors recovered:
+The pattern is unambiguous: **on clean audio hotwords change almost nothing; on bad audio they are the only thing that works.** Errors recovered:
 
 ```text
 lane chain        -> LangChain
@@ -208,58 +221,62 @@ NESER STORES      -> vector store
 
 Two limits worth knowing:
 
-1. **`RAG` never recovers.** In Chinese context it is consistently decoded as `react` / `Rat` — `react`
-   is a real English word, and the decoder prefers a real word over a prompt hint.
-2. **Hotwords fix terms, not sentences.** Adding English hotwords to clean audio can introduce new errors
-   in the surrounding Chinese. Fill in the terms for this specific interview; don't pile on everything.
+1. **`RAG` never recovers.** In Chinese context it is consistently decoded as `react` / `Rat` — `react` is a real English word, and the decoder prefers a real word over a prompt hint.
+2. **Hotwords fix terms, not sentences.** Adding English hotwords to clean audio can introduce new errors in the surrounding Chinese. Fill in the terms for this specific interview; don't pile on everything.
 
-One term per line, `Chinese=English` or `Chinese | English`; the paired form registers both spellings as
-separate hotwords since either may be misheard. A single term caps at 40 characters, and the UI lists
-exactly which terms were truncated rather than silently dropping them.
+One term per line, `Chinese=English` or `Chinese | English`; the paired form registers both spellings as separate hotwords. A single term caps at 40 characters, and the UI lists exactly which terms were truncated.
 
----
+## Tests and measurements
+
+| Check | Scope / method | Reading | Date |
+| --- | --- | --- | --- |
+| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 765 / 765 | 2026-10-31 |
+| UI e2e | Playwright driving real Electron, AI via a local stub | 24 / 24 | 2026-10-31 |
+| Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
+| BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |
+| DeepSeek prefix cache | Same multi-turn session, 3 rounds, length line moved after dynamic content | 0 → 128 tokens / turn | 1.0.26 |
+| Content protection | Win32 affinity read-back | on `0x11` / off `0x0` / waived `0x0` | 1.0.24 |
+
+These are single-machine readings meant to show the direction of a change, not universal results across machines or providers. Full methods, baselines and failures are in the [Changelog](CHANGELOG.md).
 
 ## Privacy and boundaries
 
-- **Data stays local**: transcripts, knowledge bases and screenshots live in the data directory
-  (default `Documents/InterviewAssistantData/`) as plain JSON plus PNG files. Back them up or delete them directly.
-- **Credentials are encrypted at rest** with OS-level protection; the UI only ever shows a mask, and logs
-  never contain plaintext.
+- **Data stays local**: transcripts, knowledge bases and screenshots live in the data directory (default `Documents/InterviewAssistantData/`) as plain JSON plus PNG files. Back them up or delete them directly.
+- **Credentials are encrypted at rest**: API keys are protected with OS-level encryption (DPAPI on Windows); the UI only shows a mask, and logs never contain plaintext.
 - **No telemetry**: no usage reporting, no analytics.
-- **Two outbound paths only**: audio goes to the speech provider you chose; question text and matched
-  knowledge-base excerpts go to the model provider you chose. Nothing else leaves the machine.
-- **Screen-share protection is best-effort**: it excludes OS-level capture (works with Zoom, Teams, Tencent
-  Meeting and similar). A phone camera pointed at the screen is out of scope.
+- **Two outbound paths only**: audio goes to the speech provider you chose; question text and matched knowledge-base excerpts go to the model provider you chose. Nothing else leaves the machine.
+- **Screen-share protection is best-effort**: it excludes OS-level capture. A phone camera pointed at the screen or an external capture card is out of scope.
 - **It prompts, it does not answer for you**: there is no auto-speak, auto-click, or meeting participation.
 
-Check your interview's rules, local law, and the terms of any third-party service before using live
-prompting, recording, system audio, or screen capture.
-
----
+Check your interview's rules, local law, and the terms of any third-party service before using live prompting, recording, system audio, or screen capture.
 
 ## Known limitations
 
-- Windows only.
-- Screenshot Q&A needs a vision-capable model. DeepSeek has no public multimodal model; selecting it
-  surfaces a clear message instead of failing silently.
+- Windows x64 only.
+- Screenshot Q&A needs a vision-capable model. DeepSeek has no public multimodal model; selecting it surfaces a clear message.
+- **Screenshot Q&A in Chinese**: this build does not include local Chinese OCR. With a text-only model such as DeepSeek, paste the question text instead; if it cannot be copied, use the built-in text extraction in QQ / WeChat, or configure a vision-capable model.
 - System-audio capture requires the app producing sound to use the **default output device**.
-- No speaker diarization — the gate judges whether a sentence is worth answering, not who said it.
+- Speaker gating v0 is **experimental and off by default**: a binary decision from dual-channel energy peaks over the last 2 seconds; it does not tell multiple interviewers apart. Speakerphone degrades to unknown; headset validation is still pending. Turn it off if answers stop triggering.
+- Audio is not captured by default; when starting recognition you normally choose "system audio" — only that path goes to ASR, and the other is used for level measurement only when gating is on.
+- BM25 fallback is off by default and may introduce a few irrelevant entries when enabled.
+- Shadow ASR correction only records suspected terms; it never changes the prompt text.
 - Doubao hotwords cap at roughly 100 tokens; the rest is truncated in order.
+- **Silent install**: run `/S` from PowerShell or CMD; Git Bash converts it into a path. If it fails, use the wizard by double-clicking, or switch to the portable build.
+- **Launching from a terminal**: some IDEs and agent shells inject `ELECTRON_RUN_AS_NODE=1`, which makes the GUI boot in Node mode and exit silently. Double-clicking is unaffected; clear the variable before launching from a terminal.
 
 More detail in [Troubleshooting](docs/TROUBLESHOOTING.md).
-
----
 
 ## Layout
 
 ```text
+resources/presets/            # built-in read-only interview material
 src/
 ├── main/                      # main process
 │   ├── index.ts               # entry: single instance, permissions, global hotkeys, tray
 │   ├── windows.ts             # main window / overlay / region picker
-│   ├── ipc.ts                 # all IPC handlers and orchestration
+│   ├── ipc.ts                 # IPC handlers and high-level orchestration
 │   ├── capture.ts             # screenshots and scaling
-│   ├── ai/                    # six provider adapters and prompt assembly
+│   ├── ai/                    # provider adapters and prompt assembly
 │   ├── asr/                   # Volcano V3 protocol / VAD state machine / Whisper segmentation
 │   ├── knowledge/             # file, web and GitHub import
 │   ├── search/                # web search for company research
@@ -269,51 +286,58 @@ src/
 └── shared/                    # shared by both processes
     ├── promptTypes.ts         # question types, char budgets, trimming
     ├── kbMatch.ts             # knowledge-base matching
+    ├── followupBudget.ts      # follow-up depth and challenge budget
+    ├── phonemeCorrector.ts    # shadow ASR correction
+    ├── speakerGate.ts         # dual-channel energy gating
+    ├── prepPlan.ts            # one-click prep parsing
+    ├── kbLimits.ts            # knowledge-base limits
+    ├── stealth.ts             # content protection policy
     ├── mock.ts                # four-dimension mock-interview scoring
     ├── utterances.ts          # transcript classification and dedup
     ├── hotwords.ts            # glossary parsing and token budget
     └── export.ts              # export formats
 ```
 
----
-
 ## Stack
 
 | Area | Choice |
 | --- | --- |
-| Client | Electron 33, React 18, TypeScript, TailwindCSS |
+| Client | Electron 45, React 18, TypeScript 5.9, TailwindCSS 3.4 |
 | Audio | Web Audio API, Chromium loopback |
-| Speech | Volcano Engine streaming ASR (V3 binary protocol), Whisper API |
+| Speech | Volcano Engine streaming ASR (V3), Whisper API |
 | Screenshots | Electron desktopCapturer |
 | Document parsing | pdfjs-dist, hand-written ZIP reader (DOCX) |
 | Storage | JSON files (no native deps) + OS-level credential encryption |
 | Models | Ollama, DeepSeek, OpenAI, Claude, Gemini, Volcano Ark |
-
----
+| Build | electron-vite 2.3, electron-builder 25 |
 
 ## Development and tests
 
 ```bash
 node _qa/unit/run.cjs
-node _qa/e2e/run.cjs main.js
-node _qa/e2e/run.cjs filler-guard-main.js
-node _qa/e2e/run.cjs mock-main.js
-node _qa/e2e/run.cjs export-main.js
+npm run build && npm run test:e2e
 ```
 
-754 assertions today: 605 unit tests (pure logic and the data layer) and 149 end-to-end
-(25 main acceptance, 34 filler gate, 63 mock interview, 27 export).
+The unit runner bundles `tests.ts` and the real source modules with esbuild into CJS; the e2e suite drives a real Electron instance with all AI calls going to a local `127.0.0.1` stub, so it cannot hit a paid API by accident. Architecture detail is in the [project overview](docs/PROJECT-OVERVIEW.md).
 
-The e2e scripts spawn Electron with a cleaned environment so an injected `ELECTRON_RUN_AS_NODE`
-cannot make the app boot in Node mode, and they syntax-check the entry first — a syntax error in the
-main process pops a dialog and hangs instead of exiting like Node would. Cases that need a real model
-and real quota are skipped unless you set `IA_ALLOW_REAL_API=1`.
+Pre-release manual scripts (output goes to `_qa/data/`):
 
-The screenshots in this README are produced by `node _qa/e2e/run.cjs screenshot-main.js` against
-throwaway temporary data, so real user data is never captured.
+| Script | Purpose | Network |
+| --- | --- | --- |
+| `_qa/manual/kv-cache-ab.js` | Prefix-cache A/B (about 6 requests) | Needs a real key |
+| `_qa/manual/real-api-smoke.js` | One-click prep + first-sentence metric + pills | Needs a real key |
+| `_qa/manual/review-ui-smoke.js` | Review panel + one-click import (isolated data) | Needs a real key |
+| `_qa/manual/kb-recall.js` | Miss rate on 20 paraphrased questions | None |
+| `_qa/manual/real-preset-smoke.cjs` | Built-in presets: real self-intro + behavioral smoke (isolated data) | Needs a real key |
+| `_qa/manual/build-asr-samples.js` + `phoneme-correct.js` | Offline correction evaluation | None |
+| `_qa/manual/ocr-winrt.js` | WinRT OCR bridge, Chinese/English evaluation | None |
 
----
+The screenshots in this README are produced by `node _qa/e2e/run.cjs screenshot-main.js` against throwaway temporary data, so real user data is never captured.
 
 ## License
 
-MIT (see `package.json`).
+[package.json](package.json) declares MIT, but the repository has no `LICENSE` file yet. Before distributing the source externally, add the MIT license text and align the README badge with it; internal use is unaffected.
+
+## Next
+
+Start with [Quick start](#quick-start); if something breaks, see [Troubleshooting](docs/TROUBLESHOOTING.md); version changes and measurements are in the [Changelog](CHANGELOG.md).

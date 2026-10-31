@@ -1,167 +1,170 @@
-<p align="center">  
-  简体中文 · <a href="./README_EN.md">English</a>  
+<!-- README_SYNC: source=working-tree; updated=2026-10-31 -->
+
+<p align="center">
+  简体中文 · <a href="./README_EN.md">English</a>
 </p>
 
 <h1 align="center">InterviewAssistant</h1>
 
-<p align="center"><b>听清面试官在问什么，给你一段能直接说出口的答案。</b></p>
+<p align="center"><b>面试官刚问完，提示板上就有一段 30–45 秒能直接说出口的答案。</b></p>
 
-<p align="center">  
-  <img alt="version" src="https://img.shields.io/badge/version-1.0.20-blue">  
-  <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2B-0078D6">  
-  <img alt="license" src="https://img.shields.io/badge/license-MIT-green">  
-  <img alt="electron" src="https://img.shields.io/badge/Electron-33-47848F">  
-  <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">  
-  <img alt="tests" src="https://img.shields.io/badge/tests-754%20passing-brightgreen">  
+<p align="center">
+  面向正在视频面试的技术人：实时转写问题，按题型给出有上限也有下限的回答；<br>
+  数据留在本地，只提示，不代答。
 </p>
 
-![历史记录](docs/images/history.png)
+<p align="center">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.1-blue">
+  <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
+  <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
+  <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
+  <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-765%20passing-brightgreen">
+</p>
 
----
+![历史记录：每场面试的问答与评分](docs/images/history.png)
 
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#它解决什么问题">它解决什么问题</a> ·
+  <a href="CHANGELOG.md">更新日志</a> ·
+  <a href="docs/TROUBLESHOOTING.md">故障排查</a>
+</p>
 
-## 手动验证脚本
+## 它解决什么问题
 
-发版前的人工验证脚本（都在 `_qa/manual/`，输出写到 `_qa/data/`）：
+面试里真正卡住人的不是「不知道」，而是三件更具体的事：
 
-```bash
-./node_modules/electron/dist/electron.exe _qa/manual/kv-cache-ab.js      # 方向 5：前缀缓存 A/B（约 6 次请求）
-./node_modules/electron/dist/electron.exe _qa/manual/real-api-smoke.js  # 一键备战 + 首句量化/胶囊
-./node_modules/electron/dist/electron.exe _qa/manual/review-ui-smoke.js # 复盘面板 + 一键入库（隔离数据）
-./node_modules/electron/dist/electron.exe _qa/manual/ocr-winrt.js        # 方向 3：WinRT OCR 桥接与中英识别评估
-node _qa/manual/kb-recall.js                                            # 方向 4：20 条隐晦问题漏召率
-node _qa/manual/build-asr-samples.js && node _qa/manual/phoneme-correct.js  # 方向 1：纠错离线评估
+- **听不清**：会议音频有压缩、有口音，专业术语被识别成一串错字；
+- **想不起**：项目明明做过，一紧张只剩「我做过一个类似的」；
+- **说不成句**：脑子里是散点，说出口没有结构，越说越乱。
+
+这个工具常驻桌面，把面试官的话实时转成文字，判断是不是一个问题，再在屏幕顶部的悬浮提示板里给出一段**有结构、带具体细节、30–45 秒能说完**的答案。
+
+**适合**：有真实项目细节、但临场组织不起来的技术面试者；用视频会议面试，允许使用辅助工具。
+
+**不适合**：需要自动替你说话的场景（它只提示，不代答）；面试方明确要求闭卷或禁止辅助工具的场合。
+
+## 和「临时开个聊天窗口」差在哪
+
+大多数人现在的做法是：把问题复制到另一个窗口，等模型吐出一大段，再自己压缩成能说出口的话。面试里没有 40 秒让你读 800 字。
+
+| 环节 | 手工流程 | 本项目 |
+| --- | --- | --- |
+| 听清问题 | 反复请对方重复，或事后猜 | 实时转写；专有名词靠热词表纠正 |
+| 判断该不该答 | 每句话都要自己判断 | 主进程统一内容门槛，语气词与无意图短句直接丢弃 |
+| 组织答案 | 边想边说，容易散 | 按题型给结构，结论先行，首句带量化细节 |
+| 记住细节 | 现场回忆，往往只剩「我做过」 | 知识库存项目细节，命中时按条目要点作答 |
+| 控制长度 | 说太长被打断，说太短没内容 | 每类题有字数上限，也有下限 |
+| 事后复盘 | 凭记忆 | 每场自动落库，可导出，可把没答好的题一键入库 |
+
+## 一次面试里它怎么工作
+
+```text
+microphone / system loopback
+        |
+        v
+streaming ASR  (Volcano V3  or  Whisper API)
+        |
+        v
+content gate  -- filler / no intent -->  dropped (diagnostics only)
+        |
+        v
+question type  -->  char budget  (ceiling + floor)
+        |
+        +-- knowledge-base hit?  -- yes -->  raise budget, answer from entry
+        |
+        v
+model stream  -->  sentence-boundary trim  -->  overlay panel
 ```
 
-前三个需要本机真实 DeepSeek Key（会产生少量 API 费用）；后两个不需要网络。
+## 五个关键设计
 
+### 1. 每类题有上限，也有下限
 
-## 它是什么
+只给上限不够：模型经常停在上限的一半，答案「答到了但没展开」。所以每一档还带一个下限，低于下限说明跳过了某个必备环节（通常是证据），提示词会明确要求补上。裁剪按整句砍，不会把词劈成两半。
 
-一个常驻桌面的面试辅助工具。面试进行时，它把对方说的话实时转成文字，判断这句话是不是一个问题，  
-然后在你屏幕顶部的一块悬浮面板里给出答案——**30 到 45 秒能说完、有具体细节、不用再改就能念**。
+| 题型 | 上限 | 大致时长 |
+| --- | --- | --- |
+| 问候 / 确认 | 20 字 | 一句话 |
+| 事实确认 | 60 字 | 一两句 |
+| 重复提问 | 80 字 | 只补一句增量 |
+| 通用 / 技术 / 行为 / 公司 | 200 字 | 30–45 秒 |
+| 算法题 | 250 字 | 60 秒 |
+| 自我介绍 | 350 字 | 90 秒 |
+| 项目深挖 | 1000 字 | 4–5 分钟 |
 
-它不做题库背诵，也不生成长篇大论。它解决的是三个很具体的问题：
+命中知识库时，上限按条目长度放宽，封顶 800 字；并要求专有名词原样带过来。
 
-- **听不清** —— 网络会议音质差、有口音、专业术语被识别成一串错字；
-- **想不起** —— 明明做过，一紧张只剩「我做过一个类似的项目」；
-- **说不成句** —— 脑子里是散点，说出来没有结构，越说越乱。
+### 2. 语气词在唯一出口被拦掉
 
-**适合**：正在准备技术面试、用视频会议面试、手上有真实项目细节但临场组织不起来的人。
+所有定稿转写只走一个出口，在**主进程**按内容门槛过滤：
 
-**不适合**：需要自动替你说话的场景（它只给提示，不代答）；面试方明确要求闭卷或禁止辅助工具的场合。
-
----
-
-## 和「随手问一句 AI」差在哪
-
-大多数人现在的做法是：把问题复制到另一个窗口，等模型吐出一大段，再自己压缩成能说出口的话。  
-这个流程在面试里行不通——你没有 40 秒去读一段 800 字的答案。
-
-| 环节   | 手工流程           | 用这个工具                 |
-| ---- | -------------- | --------------------- |
-| 听清问题 | 反复请对方重复，或者事后猜  | 实时转写；专有名词靠热词表纠正       |
-| 组织答案 | 边想边说，容易散       | 按题型给结构，结论先行           |
-| 记住细节 | 现场回忆，往往只剩「我做过」 | 知识库存着你的项目细节，命中时按原文要点答 |
-| 控制长度 | 说太长被打断，说太短没内容  | 每类题有字数上限，也有下限         |
-| 事后复盘 | 凭记忆            | 每场自动存问答，可导出           |
-
-
-
----
-
-## 四个关键设计
-
-### 1. 答案有上限，也有下限
-
-每类问题有独立的字数预算，不是一句「简洁一点」能替代的：
-
-| 题型                | 上限     | 大致时长    |
-| ----------------- | ------ | ------- |
-| 问候 / 确认           | 20 字   | 一句话     |
-| 事实确认              | 60 字   | 一两句     |
-| 重复提问              | 80 字   | 只补一句增量  |
-| 通用 / 技术 / 行为 / 公司 | 200 字  | 30–45 秒 |
-| 算法题               | 250 字  | 60 秒    |
-| 自我介绍              | 350 字  | 90 秒    |
-| 项目深挖              | 1000 字 | 4–5 分钟  |
-
-只给上限不够：实测模型会停在上限的一半，答案变成「答到了但没展开」。所以每一档还带一个  
-**下限**——低于下限说明跳过了某个必备环节（通常是「证据」），提示词会明确要求补上。  
-裁剪时按整句砍，不会把一个词劈成两半。
-
-### 2. 语气词在源头拦掉
-
-一场真实面试的 96 条转写里，有 24 条是「嗯 / 对 / OK」。旧版本每一条都触发了一整段回答，  
-既浪费额度，又把历史记录冲成噪音。
-
-现在所有定稿文本只走一个出口，在**主进程**按内容门槛过滤：
-
-- 问候与收尾 → 走社交分支，输出上限压到 120 tokens；
+- 问候与收尾 → 社交分支，输出上限 120 tokens；
 - 去掉标点后不足 2 字 → 丢；
 - 去掉首尾语气词后整句都是语气词 → 丢；
-- 9 字以内、且没有疑问词、没有问号、没有薪资信号 → 丢。
+- 9 字以内，且没有疑问词、没有问号、没有薪资信号 → 丢。
 
-被丢掉的只回传一条诊断，不写历史、不进上下文、不花 token。细节上有一条容易踩的：  
-**只剥「嗯哦啊呀哈」，不剥「吧 / 呢 / 吗」**——否则「物理呢？」这种真问题会被误杀。
+被丢掉的只回传诊断，不写历史、不进上下文、不花 token。只剥「嗯哦啊呀哈」，不剥「吧 / 呢 / 吗」，否则「物理呢？」这种真问题会被误杀。
 
 ### 3. 知识库命中会放宽预算
 
-命中一条资料时，字数上限按条目长度放宽，并要求「按条目要点作答、专有名词原样带过来」。  
-不这么做就会出现这种情况：资料库里存了 272 字的答案，模型只答 140 字摘要，  
-用户以为 AI 根本没读资料库。
+一条资料可以配最多 8 个别名，因为同一道题有很多问法（「const 的作用」「const 是干嘛的」「说一下 const」），标题对不上就等于没存。
 
-一条资料可以配最多 8 个「其他叫法」，因为同一道题面试官有十几种问法  
-（「const 的作用」「const 是干嘛的」「说一下 const」），标题对不上就等于没存。
+2.0.0 默认只用精确通道；设置里可以打开 BM25 兜底。20 条隐晦问题的离线评测里，漏召从 45% 降到 5%，10 条无关问题误召回 0 条。代价是可能引入少量无关条目，所以默认关闭。
 
-### 4. 提示板不抢焦点
+### 4. 追问越深越短，被质疑压到 140 字
 
-提示板用 `showInactive()` 显示，点它不会把面试页面顶下去，鼠标事件照常可达。  
-代价是它收不到键盘事件，所以语音源切换只能走全局热键（默认 `Alt+Shift+M` / `S` / `X`）。
+追问深度 0 / 1 / ≥2 分别使用原预算的 100% / 50% / 30%；识别到「不对吧」「你确定」「说重点」这类质疑信号时，压到 140 字，只回答被质疑的那一点，不重新背一遍项目。
 
----
+### 5. 提示板不抢焦点，也尽量不进共享画面
 
-## 工作方式
+提示板用 `showInactive()` 显示，点它不会把面试页面顶下去，鼠标事件照常可达。代价是收不到键盘事件，所以换角度重答、展开细节、切换音频源都走全局热键：
 
-```text
-mic / system audio
-        |
-        v
-  speech-to-text   (Doubao streaming ASR  or  Whisper API)
-        |
-        v
-  content gate  --filler / no intent-->  dropped (diagnostics only)
-        |
-        v
-  question type  (general / technical / behavioral / intro / project / company)
-        |
-        +-- knowledge-base hit?  --yes-->  raise char budget, answer from the entry
-        |
-        v
-  model stream  -->  char-budget trim  -->  overlay panel
-```
+| 热键 | 作用 |
+| --- | --- |
+| `Alt+Shift+R` | 换角度重答（覆盖上一轮，旧答案留档） |
+| `Alt+Shift+D` | 展开技术细节 |
+| `Alt+Shift+M` / `S` / `X` | 麦克风 / 系统音频 / 静音 |
 
----
+提示板页有「屏幕共享时隐藏提示板」开关（默认关闭）。开启后，主窗口和提示板都会设置内容保护（Windows 上对应 `WDA_EXCLUDEFROMCAPTURE`），对 Zoom / Teams / 腾讯会议这类系统级画面捕获有效；手机拍屏、外接采集卡不在防护范围内。
 
-## 界面
+## 2.0.1 新增
 
-| 面试准备 | 设置 |
-| ---- | -- |
-| 面试准备 | 设置 |
+内置面经库与一键自我介绍：
 
-历史记录页见顶部首图：每场面试的问答、截图、评分都在这里，可导出为 Markdown / 纯文本 / JSON。
+- `resources/presets/` 出厂自带两份只读资料：自我介绍方法论、面试避坑指南；准备页可单独勾选。
+- 「候选人简历 + JD + 勾选的方法论」→ 约 250 字自我介绍，要求覆盖教育背景、相关经历、岗位匹配、个人性格；超过 300 字自动重试压到 280 字内。
+- 行为面题命中避坑资料时，在 LENGTH 行之后注入汉堡三步法（态度 → 支撑 → 边界），不影响前缀缓存。
 
----
+## 2.0.0 新增
+
+2.0.0 与 1.0.27 源码相同，只是版本线升级。这一版线补齐的能力：
+
+| 能力 | 行为 | 默认 |
+| --- | --- | --- |
+| 一键备战 | 按 JD 与勾选的知识库生成热词（≤30）和押题（≤12），押题写入单独的「本场押题（AI 推测）」库，标注为推测，不覆盖已有资料 | 手动触发 |
+| 复盘闭环 | 历史页生成复盘清单；没命中知识库的问题可一键入库；`kbMatched` / `kbImported` 随 Markdown / TXT / JSON 导出 | 手动触发 |
+| 追问预算衰减 | 100% / 50% / 30%；质疑信号压到 140 字 | 开 |
+| 知识库缓存 | 正文 normalize、计字、标题规范化缓存；1000 条×5000 字热路径 140.3 → 23.21 ms（本机） | 开 |
+| BM25 兜底 | 精确通道全空且手动开启时启用；20 题漏召 45% → 5%，负例误召回 0/10 | 关 |
+| ASR 影子纠错 | 只记录疑似错词，不改原文、不进提示词 | 常开（只记录） |
+| 说话人判定 v0 | 双路能量二元判断；候选人文本静默留档；外放场景降级为 unknown | 关（实验性） |
+| 内容保护 | 主窗口 + 提示板排除系统级画面捕获；`IA_SCREENSHOT_MODE=1` 时豁免 | 手动开启（默认关） |
 
 ## 快速开始
 
 ### 直接用
 
-装 `dist/InterviewAssistant-<版本>-win-x64.exe`，或者用免安装版 `portable.exe`。  
-首次运行系统可能提示「已保护你的电脑」——程序未做代码签名（个人项目），  
-点【更多信息】→【仍要运行】即可。
+打包后的安装包在 `dist/InterviewAssistant-2.0.0-win-x64.exe`，免安装版是 `dist/InterviewAssistant-2.0.0-portable.exe`。`dist/` 不入库，需要在本地构建。
+
+程序未做代码签名（个人项目），首次运行 Windows SmartScreen 可能提示「已保护你的电脑」：点【更多信息】→【仍要运行】。
+
+静默安装：`InterviewAssistant-2.0.0-win-x64.exe /S`，请在 PowerShell 或 CMD 中执行；Git Bash 会把 `/S` 当成路径转换，导致进入安装向导。
 
 ### 从源码
+
+本机验证环境：Windows 11 x64、Node.js 24.18.0。
 
 ```bash
 npm install
@@ -175,35 +178,38 @@ npm run build:win
 npm run dist
 ```
 
-`build:win` 走完整的 electron-builder 流程；`dist` 是受限环境用的备用路径  
-（跳过 exe 签名与图标编辑，再由脚本补回）。详见 [常见问题](docs/TROUBLESHOOTING.md)。
+`build:win` 走完整的 electron-builder 流程；`dist` 是受限环境用的备用路径（跳过 exe 签名与图标编辑，再由脚本补回）。详见 [故障排查](docs/TROUBLESHOOTING.md)。
 
 ### 五步配好
 
-1. **设置 → API 配置**：选服务商（推荐 DeepSeek，或本地 Ollama），填 Key，点「测试连接」。
+1. **设置 → API 配置**：选服务商（DeepSeek、OpenAI、Claude、Gemini、火山方舟，或本地 Ollama），填 Key，点「测试连接」。
 2. **设置 → 语音识别**：选豆包流式识别或 Whisper API，填凭证后点「测试语音识别连接」。
-3. **设置 → 术语表**：填本场会出现的专业术语，见下一节。
+3. **设置 → 术语表**：填本场会出现的专业术语；也可以先在一键备战里生成再改。
 4. **知识库**：新建资料，导入 PDF / DOCX / Markdown / TXT，或粘贴网页链接。
 5. **面试准备**：填岗位与 JD，勾选本场要用的知识库，点「开始面试」。
 
----
+## 界面
+
+| 面试准备 | 设置 |
+| --- | --- |
+| ![面试准备](docs/images/prepare.png) | ![设置](docs/images/settings.png) |
+
+历史记录页见顶部首图：每场面试的问答、评分都在这里。复盘清单可生成，问答与复盘可导出为 Markdown / 纯文本 / JSON。
 
 ## 术语表：为什么值得认真填
 
-语音识别对专有名词天然不可靠——`Kubernetes` 会被听成 “CubairNets”，  
-“服务间通信” 会被听成 “服务监通信”。术语错字会直接把模型带到错误方向。
+语音识别对专有名词天然不可靠：`Kubernetes` 会被听成 "CubairNets"，「服务间通信」会被听成「服务监通信」。错字会直接把模型带到错误方向。
 
-用 Whisper `small` (int8) 对同一段语音做可控降质（8kHz 往返重采样模拟会议软件带宽，  
-再叠白噪），对比「不加热词 / 加热词」的术语命中数（满分 9）：
+用 Whisper `small` (int8) 对同一段语音做可控降质（8kHz 往返重采样模拟会议带宽，再叠白噪），对比「不加热词 / 加热词」的术语命中数（满分 9）：
 
-| 条件             | 纯英文           | 中文夹英文         |
-| -------------- | ------------- | ------------- |
-| 原始合成语音         | 9 → 9（+0）     | 8 → 8（+0）     |
-| 8kHz 重采样       | 9 → 9（+0）     | 7 → 8（+1）     |
-| 8kHz + 10dB 白噪 | 9 → 9（+0）     | **2 → 6（+4）** |
-| 8kHz + 5dB 白噪  | **5 → 9（+4）** | **0 → 5（+5）** |
+| 条件 | 纯英文 | 中文夹英文 |
+| --- | --- | --- |
+| 原始合成语音 | 9 → 9（+0） | 8 → 8（+0） |
+| 8kHz 重采样 | 9 → 9（+0） | 7 → 8（+1） |
+| 8kHz + 10dB 白噪 | 9 → 9（+0） | **2 → 6（+4）** |
+| 8kHz + 5dB 白噪 | **5 → 9（+4）** | **0 → 5（+5）** |
 
-结论很明确：**音频好时热词几乎无感，音频差时它是唯一的救命手段**。被救回的典型错误：
+结论：**音频好时热词几乎无感，音频差时它是唯一的救命手段。** 被救回的典型错误：
 
 ```text
 lane chain        -> LangChain
@@ -215,113 +221,123 @@ NESER STORES      -> vector store
 
 两条必须知道的限制：
 
-1. **`RAG` 修不回来**。中文语境下它稳定被识别成 `react` / `Rat` —— `react` 是真实存在的英文词，  
-   解码器优先选它，提示词偏置压不过一个真实词。
-2. **热词只修术语，不修句子**。干净音频下加英文热词，中文部分反而可能出现新错误  
-   （「核心是」→「和心事」）。所以按本场面试的实际领域填，不要无脑堆。
+1. **`RAG` 修不回来**。中文语境下它稳定被识别成 `react` / `Rat`——`react` 是真实存在的英文词，解码器优先选它。
+2. **热词只修术语，不修句子**。干净音频下加英文热词，中文部分反而可能出现新错误。按本场面试的实际领域填，不要无脑堆。
 
-|                                                   |                            |
-| ------------------------------------------------- | -------------------------- |
-| 写法是一行一条，支持 `中文=English` 或 \`中文                    | English\` 对照；对照写法会把中英文各自作为 |
-| 一个热词，因为两种念法都可能被听错。单条上限 40 字符，超长会被截断，界面会明确列出是哪几个词。 |                            |
+写法是一行一条，支持 `中文=English` 或 `中文 | English` 对照；对照写法会把中英文各自作为一个热词。单条上限 40 字符，超长会被截断，界面会列出是哪几个词。
 
----
+## 实测与测试
+
+| 判据 | 范围 / 方法 | 读数 | 日期 |
+| --- | --- | --- | --- |
+| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 765 / 765 | 2026-10-31 |
+| UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 24 / 24 | 2026-10-31 |
+| 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
+| BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |
+| DeepSeek 前缀缓存 | 同一多轮会话 3 轮，字数约束后置 | 0 → 128 tokens / 轮 | 1.0.26 |
+| 内容保护 | Win32 affinity 读回 | 开 `0x11` / 关 `0x0` / 豁免 `0x0` | 1.0.24 |
+
+这些都是本机单机读数，用来证明改动方向，不代表所有机器、所有服务商的普遍效果。完整方法、基线和失败项见 [更新日志](CHANGELOG.md)。
 
 ## 隐私与边界
 
-- **数据都在本地**：问答记录、知识库、截图存在数据目录（默认 `文档/InterviewAssistantData/`），  
-  格式是普通 JSON + PNG 文件，可以直接备份、直接删。
-- **凭证加密存放**：API Key 经系统级加密后保存，界面只显示掩码，日志里不出现明文。
+- **数据都在本地**：问答记录、知识库、截图存在数据目录（默认 `文档/InterviewAssistantData/`），格式是普通 JSON + PNG 文件，可以直接备份、直接删。
+- **凭证加密存放**：API Key 经系统级加密（Windows 下是 DPAPI）保存，界面只显示掩码，日志里不出现明文。
 - **没有遥测**：不上报使用数据，不发统计数据。
-- **外发只有两处**：音频流发给所选识别服务商；问题文本与知识库命中片段发给所选模型服务商。  
-  除此之外没有第三个出口。
-- **屏幕共享保护是尽力而为**：它排除的是系统级画面捕获（Zoom / Teams / 腾讯会议等主流软件有效）。  
-  手机拍屏、外接采集卡不在防护范围内。
+- **外发只有两处**：音频流发给所选识别服务商；问题文本与知识库命中片段发给所选模型服务商。除此之外没有第三个出口。
+- **屏幕共享保护是尽力而为**：它排除的是系统级画面捕获。手机拍屏、外接采集卡不在防护范围内。
 - **它只给提示，不代答**：没有任何自动发言、自动点击或替你参加会议的能力。
 
 使用实时提示、录音、系统音频或屏幕捕获前，请确认符合面试方规则、当地法律与第三方服务条款。
 
----
-
 ## 已知限制
 
-- 只有 Windows 版本。
+- 只有 Windows x64 版本。
 - 截图问答需要支持图片输入的模型；DeepSeek 目前没有公开的多模态模型，选它时截图问答会给出明确提示。
-- **关于截图问答**：本工具默认不包含本地中文 OCR 功能（由于 Windows 各版本环境差异及性能权衡）。如果您使用 DeepSeek 等纯文本模型，建议直接复制题目文本粘贴；如果您遇到无法复制的题目，推荐使用 QQ/微信自带的截图提取文字功能，或配置支持视觉的多模态大模型。
+- **关于截图问答**：本工具默认不包含本地中文 OCR 功能。使用 DeepSeek 等纯文本模型时，建议直接复制题目文本粘贴；无法复制的题目，推荐使用 QQ / 微信自带的截图提取文字功能，或配置支持视觉的多模态大模型。
 - 系统音频捕获要求正在发声的应用使用**默认输出设备**，否则可能录不到。
-- 说话人判定 v0 为**实验性功能，默认关闭**：按最近 2 秒双路能量峰值做二元判断（麦克风明显高于系统回环、且系统接近底噪，才算候选人），不区分多个面试官。外放场景已验证会降级为 unknown；戴耳机的主路验收仍挂起。若出现回答不触发，请关闭此项。
-- 音频默认不采集；开始识别时通常选「系统音频」——只有这一路进 ASR，另一路（麦克风或回环）仅在开启门控时用于测电平。若开启「说话人门控」，部分外放/特殊声卡环境可能误判；发现 AI 不回答请关闭此项。
+- 说话人判定 v0 是**实验性功能，默认关闭**：按最近 2 秒双路能量峰值做二元判断，不区分多个面试官。外放场景已验证会降级为 unknown；戴耳机的主路验收仍挂起。出现回答不触发时请关闭此项。
+- 音频默认不采集；开始识别时通常选「系统音频」——只有这一路进 ASR，另一路仅在开启门控时用于测电平。
+- BM25 兜底默认关闭，开启后可能引入少量无关条目。
+- ASR 影子纠错只记录疑似错词，不修改提示词里的原文。
 - 豆包热词上限约 100 tokens，超出的按顺序截断。
-- **静默安装**：安装包支持 `/S`（`InterviewAssistant-<版本>-win-x64.exe /S`），请在 PowerShell 或 CMD 中执行；Git Bash 会把 `/S` 当成路径转换，导致进入安装向导。静默安装失败时可直接双击使用向导，或改用 portable 版。
+- **静默安装**：`/S` 请在 PowerShell 或 CMD 中执行；Git Bash 会把它当路径转换。静默安装失败时可直接双击使用向导，或改用 portable 版。
 - **命令行启动**：部分 IDE / 工作台会注入 `ELECTRON_RUN_AS_NODE=1`，此时 GUI 进程会以 Node 模式启动并静默退出。双击启动不受影响；命令行启动前请清除该变量。
-- **临时目录**：`.tmp-ui-audit/` 是本地取证目录，已加入 `.gitignore`；若被句柄占用删不掉，重启后手动删除即可。
 
-更多故障排查见 [常见问题](docs/TROUBLESHOOTING.md)。
-
----
+更多故障排查见 [故障排查](docs/TROUBLESHOOTING.md)。
 
 ## 项目结构
 
 ```text
+resources/presets/            # 内置只读面经资料
 src/
-├── main/                      # 主进程
-│   ├── index.ts               # 入口：单实例、权限、全局热键、托盘
-│   ├── windows.ts             # 主窗口 / 提示板 / 框选窗口
-│   ├── ipc.ts                 # 全部 IPC 处理器与高层编排
-│   ├── capture.ts             # 截图与缩放
-│   ├── ai/                    # 6 家服务商的调用适配与提示词组装
-│   ├── asr/                   # 火山引擎 V3 协议 / VAD 状态机 / Whisper 分段
-│   ├── knowledge/             # 文件、网页与 GitHub 导入
-│   ├── search/                # 公司调研的联网搜索
-│   └── store/                 # 数据、设置、凭证、截图
-├── preload/                   # contextBridge 白名单 API
-├── renderer/                  # 三个入口：主窗口 / 提示板 / 框选
-└── shared/                    # 主进程与渲染进程共用
-    ├── promptTypes.ts         # 题型分类、字数预算、裁剪规则
-    ├── kbMatch.ts             # 知识库命中检测
-    ├── mock.ts                # 模拟面试的四维打分
-    ├── utterances.ts          # 转写分类与去重
-    ├── hotwords.ts            # 术语表解析与 token 预算
-    └── export.ts              # 导出格式
+├── main/                      # main process
+│   ├── index.ts               # entry: single instance, permissions, global hotkeys, tray
+│   ├── windows.ts             # main window / overlay / region picker
+│   ├── ipc.ts                 # IPC handlers and high-level orchestration
+│   ├── capture.ts             # screenshots and scaling
+│   ├── ai/                    # provider adapters and prompt assembly
+│   ├── asr/                   # Volcano V3 protocol / VAD state machine / Whisper segmentation
+│   ├── knowledge/             # file, web and GitHub import
+│   ├── search/                # web search for company research
+│   └── store/                 # data, settings, credentials, screenshots
+├── preload/                   # contextBridge allowlist
+├── renderer/                  # three entries: main window / overlay / region
+└── shared/                    # shared by both processes
+    ├── promptTypes.ts         # question types, char budgets, trimming
+    ├── kbMatch.ts             # knowledge-base matching
+    ├── followupBudget.ts      # follow-up depth and challenge budget
+    ├── phonemeCorrector.ts    # shadow ASR correction
+    ├── speakerGate.ts         # dual-channel energy gating
+    ├── prepPlan.ts            # one-click prep parsing
+    ├── kbLimits.ts            # knowledge-base limits
+    ├── stealth.ts             # content protection policy
+    ├── mock.ts                # four-dimension mock-interview scoring
+    ├── utterances.ts          # transcript classification and dedup
+    ├── hotwords.ts            # glossary parsing and token budget
+    └── export.ts              # export formats
 ```
-
----
 
 ## 技术栈
 
-| 模块   | 技术                                          |
-| ---- | ------------------------------------------- |
-| 客户端  | Electron 33、React 18、TypeScript、TailwindCSS |
-| 音频   | Web Audio API、Chromium loopback             |
-| 语音识别 | 火山引擎流式 ASR（V3 二进制协议）、Whisper API            |
-| 截图   | Electron desktopCapturer                    |
-| 文档解析 | pdfjs-dist、自研 ZIP 解析器（DOCX）                 |
-| 存储   | JSON 文件（零原生依赖）+ 系统级凭证加密                     |
-| 外部模型 | Ollama、DeepSeek、OpenAI、Claude、Gemini、火山方舟   |
-
----
+| 模块 | 技术 |
+| --- | --- |
+| 客户端 | Electron 45、React 18、TypeScript 5.9、TailwindCSS 3.4 |
+| 音频 | Web Audio API、Chromium loopback |
+| 语音识别 | 火山引擎流式 ASR（V3）、Whisper API |
+| 截图 | Electron desktopCapturer |
+| 文档解析 | pdfjs-dist、自研 ZIP 解析器（DOCX） |
+| 存储 | JSON 文件（零原生依赖）+ 系统级凭证加密 |
+| 外部模型 | Ollama、DeepSeek、OpenAI、Claude、Gemini、火山方舟 |
+| 构建 | electron-vite 2.3、electron-builder 25 |
 
 ## 开发与测试
 
 ```bash
 node _qa/unit/run.cjs
-node _qa/e2e/run.cjs main.js
-node _qa/e2e/run.cjs filler-guard-main.js
-node _qa/e2e/run.cjs mock-main.js
-node _qa/e2e/run.cjs export-main.js
+npm run build && npm run test:e2e
 ```
 
-当前共 754 条断言：单元测试 605 条（纯逻辑与数据层），e2e 149 条  
-（主验收 25、语气词拦截 34、模拟面试 63、导出 27）。
+单测用 esbuild 把 `tests.ts` 连同真实源码模块打成 CJS 再跑；e2e 用 Playwright 驱动真实 Electron，AI 全部走 `127.0.0.1` 本地 Stub，不会误打真实 API。架构细节见 [项目概览](docs/PROJECT-OVERVIEW.md)。
 
-e2e 脚本用干净的环境变量启动 Electron，避免外部注入的 `ELECTRON_RUN_AS_NODE`  
-让应用以 Node 模式启动；启动前还会做一次语法预检——主进程里的语法错误不会像 Node 那样退出，  
-而是弹框后一直挂着。需要真实模型与额度的用例默认跳过，确认要跑时加 `IA_ALLOW_REAL_API=1`。
+发版前的人工验证脚本（输出写到 `_qa/data/`）：
+
+| 脚本 | 用途 | 网络 |
+| --- | --- | --- |
+| `_qa/manual/kv-cache-ab.js` | 前缀缓存 A/B（约 6 次请求） | 需要真实 Key |
+| `_qa/manual/real-api-smoke.js` | 一键备战 + 首句量化 + 胶囊 | 需要真实 Key |
+| `_qa/manual/review-ui-smoke.js` | 复盘面板 + 一键入库（隔离数据） | 需要真实 Key |
+| `_qa/manual/kb-recall.js` | 20 条隐晦问题漏召率 | 不需要 |
+| `_qa/manual/real-preset-smoke.cjs` | 内置面经：自我介绍 + 行为面真实冒烟（隔离数据） | 需要真实 Key |
+| `_qa/manual/build-asr-samples.js` + `phoneme-correct.js` | 纠错离线评估 | 不需要 |
+| `_qa/manual/ocr-winrt.js` | WinRT OCR 桥接与中英识别评估 | 不需要 |
 
 README 里的截图由 `node _qa/e2e/run.cjs screenshot-main.js` 用一次性临时数据生成，不碰真实数据。
 
----
-
 ## 许可
 
-MIT License（见 `package.json`）。
+[package.json](package.json) 声明 MIT，但仓库目前没有 `LICENSE` 文件。若要把源码对外分发，建议先补一份 MIT 许可证原文，并把 README 徽章与许可证文件对齐；仓库内部使用不受影响。
+
+## 下一步
+
+先按[快速开始](#快速开始)跑起来；遇到问题看[故障排查](docs/TROUBLESHOOTING.md)；版本变更与实测数字见[更新日志](CHANGELOG.md)。
