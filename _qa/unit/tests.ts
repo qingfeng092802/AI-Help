@@ -1020,7 +1020,7 @@ async function main(): Promise<void> {
     ['algorithm', '手撕一下反转链表'],
     ['algorithm', '这道题的思路是什么'],
     ['algorithm', '这个解法的时间复杂度是多少'],
-    ['technical', '这个调度算法怎么设计的'],
+    ['design', '这个调度算法怎么设计的'],
     ['technical', 'TCP 和 UDP 的区别'],
     ['technical', '你的 tech stack 有哪些'],
     // 带技术词的是非题归技术，不归 fact
@@ -1334,6 +1334,8 @@ async function main(): Promise<void> {
     project: 'PROJECT WALKTHROUGH',
     fact: 'FACT / YES-NO',
     design: 'SYSTEM DESIGN',
+    concept: 'TECHNICAL CONCEPT',
+    fit: 'FIT / MOTIVATION',
     algorithm: 'ALGORITHM APPROACH',
     technical: 'TECHNICAL PRINCIPLE'
   }
@@ -2551,8 +2553,8 @@ async function main(): Promise<void> {
     classifyQuestionType({ text, isDuplicate: false, hasScreenshot: false })
   eq('「你对我们公司有什么了解？」→ company', q('你对我们公司有什么了解？'), 'company')
   eq('「了解我们公司吗」→ company', q('了解我们公司吗'), 'company')
-  eq('「为什么想来我们公司」→ company', q('为什么想来我们公司'), 'company')
-  eq('「为什么选择我们」→ company', q('为什么选择我们'), 'company')
+  eq('「为什么想来我们公司」→ fit', q('为什么想来我们公司'), 'fit')
+  eq('「为什么选择我们」→ fit', q('为什么选择我们'), 'fit')
   eq('「你对我们团队有什么印象」→ company', q('你对我们团队有什么印象'), 'company')
   eq('「你了解我们公司的产品吗」→ company', q('你了解我们公司的产品吗'), 'company')
   // 反例：带技术词的仍归技术，带「团队」的仍归行为面
@@ -2569,7 +2571,7 @@ async function main(): Promise<void> {
     QUESTION_TYPE_BLOCKS.company.includes('COMPANY / MOTIVATION')
   )
 
-  // --- 2. AI 应用岗词汇归 technical ---
+  // --- 2. AI 应用岗词汇归 technical / concept ---
   const aiQuestions = [
     '请解释一下什么是大语言模型？它和传统的自然语言处理模型有什么本质区别？',
     '目前业界主流的闭源和开源大语言模型有什么？请分别举例，有几个代表性？',
@@ -2580,10 +2582,15 @@ async function main(): Promise<void> {
     '微调和 RAG 应该怎么选'
   ]
   for (const item of aiQuestions) {
-    eq(`AI 词汇归技术题：${item.slice(0, 16)}…`, q(item), 'technical')
+    const type = q(item)
+    ok(
+      `AI 词汇归技术/概念题：${item.slice(0, 16)}…`,
+      type === 'technical' || type === 'concept',
+      type
+    )
   }
   // 反例：刻意不收「模型」这个泛词
-  eq('「你这个模型怎么评估」不该被当成技术题', q('你这个模型怎么评估'), 'general')
+  eq('「你这个模型怎么评估」→ design', q('你这个模型怎么评估'), 'design')
 
   // --- 3. 空壳调研摘要 ---
   ok(
@@ -3367,6 +3374,171 @@ kind: interview-tips
     behavioralPrompt.includes('【行为面事实红线】') &&
       behavioralPrompt.includes('禁止捏造虚假经历')
   )
+
+  console.log('')
+  console.log('==================== X. 2.0.3 动态约束 ====================')
+  const strongBehavioralPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'behavioral'
+  })
+  ok(
+    '行为面注入强简历约束',
+    strongBehavioralPrompt.includes('RESUME-BOUND (STRONG)') &&
+      strongBehavioralPrompt.includes('NEVER invent experience')
+  )
+  const strongFitPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'fit'
+  })
+  ok(
+    '求职动机注入强简历约束',
+    strongFitPrompt.includes('RESUME-BOUND (STRONG)') &&
+      strongFitPrompt.includes('FIT / MOTIVATION')
+  )
+  const strongIntroPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'intro'
+  })
+  ok('自我介绍注入强简历约束', strongIntroPrompt.includes('RESUME-BOUND (STRONG)'))
+  const strongProjectPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'project'
+  })
+  ok('项目题注入强简历约束', strongProjectPrompt.includes('RESUME-BOUND (STRONG)'))
+
+  const objectiveTechnicalPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'technical'
+  })
+  ok(
+    '技术题注入客观直答',
+    objectiveTechnicalPrompt.includes('OBJECTIVE KNOWLEDGE (DIRECT)') &&
+      objectiveTechnicalPrompt.includes('do not force it back to my resume')
+  )
+  ok(
+    '未知技术兜底出现在客观题',
+    objectiveTechnicalPrompt.includes('AutoGen/CrewAI/LangGraph')
+  )
+  const objectiveConceptPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'concept'
+  })
+  ok(
+    '技术概念题注入客观直答和兜底',
+    objectiveConceptPrompt.includes('TECHNICAL CONCEPT (OBJECTIVE)') &&
+      objectiveConceptPrompt.includes('OBJECTIVE KNOWLEDGE (DIRECT)') &&
+      objectiveConceptPrompt.includes('AutoGen/CrewAI/LangGraph')
+  )
+  ok('concept 预算 400', QUESTION_BUDGETS.concept.maxChars === 400)
+  ok('concept LENGTH 400', LENGTH_INSTRUCTIONS.concept.includes('≤400'))
+  const objectiveGeneralPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'general'
+  })
+  ok('通用题注入客观直答', objectiveGeneralPrompt.includes('OBJECTIVE KNOWLEDGE (DIRECT)'))
+  const objectiveAlgorithmPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'algorithm'
+  })
+  ok('算法题注入客观直答', objectiveAlgorithmPrompt.includes('OBJECTIVE KNOWLEDGE (DIRECT)'))
+  const objectiveCompanyPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'company'
+  })
+  ok('公司题注入客观直答', objectiveCompanyPrompt.includes('OBJECTIVE KNOWLEDGE (DIRECT)'))
+  const hybridDesignPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'design'
+  })
+  ok(
+    '设计题注入半绑定规则',
+    hybridDesignPrompt.includes('SYSTEM DESIGN (HYBRID)') &&
+      hybridDesignPrompt.includes('general best practice')
+  )
+  const greetingPrompt3 = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'greeting'
+  })
+  ok(
+    '寒暄不注入三类绑定',
+    !greetingPrompt3.includes('RESUME-BOUND (STRONG)') &&
+      !greetingPrompt3.includes('OBJECTIVE KNOWLEDGE (DIRECT)') &&
+      !greetingPrompt3.includes('SYSTEM DESIGN (HYBRID)')
+  )
+  ok(
+    '全局多问题覆盖规则',
+    greetingPrompt3.includes('MULTI-PART COVERAGE') &&
+      greetingPrompt3.includes('answer every one')
+  )
+
+  const cls3 = (text: string): QuestionType =>
+    classifyQuestionType({ text, isDuplicate: false, hasScreenshot: false })
+  eq('Q28 无实习 → behavioral', cls3('你没有相关实习，凭什么认为自己能胜任这个岗位？'), 'behavioral')
+  eq('Q30 为什么想加入 → fit', cls3('你未来 1-3 年的规划？为什么想加入赋范空间？'), 'fit')
+  eq(
+    'Q39 OpenClaw → concept',
+    cls3('你了解 OpenClaw 或类似的智能体框架吗？和 DeepSeek Harness 相比有什么特点？'),
+    'concept'
+  )
+  eq(
+    'Q46 四维度评估 → design',
+    cls3('一个新开源模型发布后，你会从哪些维度判断它是否适合接入公司的业务应用（评估、成本、兼容性、风险）？'),
+    'design'
+  )
+  eq(
+    'Q47 Harness → concept',
+    cls3('你了解 DeepSeek Harness 吗？"一切皆插件"的架构解决了传统 Agent 开发的什么问题？'),
+    'concept'
+  )
+  eq(
+    'Q63 记忆设计 → design',
+    cls3('一个 Agent 的短期记忆、长期记忆分别存在哪？记忆的写入、检索、遗忘策略怎么设计？'),
+    'design'
+  )
+  eq(
+    'Q71 30分钟演示 → design',
+    cls3('如果让你用最新开源技术给公司公开课做一个 30 分钟的演示案例，你会做什么？怎么设计？'),
+    'design'
+  )
+  eq('Q33 MCP 概念 → concept', cls3('什么是 MCP？它解决了什么问题？和 Function Calling 有什么区别？'), 'concept')
+  eq(
+    'Q53 Agent Skill 概念 → concept',
+    cls3('什么是 Agent Skill？它和 MCP 工具、Prompt 模板有什么区别？'),
+    'concept'
+  )
+  eq('Q58 A2A 概念 → concept', cls3('什么是 A2A 协议？它和 MCP 各自解决什么问题？'), 'concept')
+  eq('Q29 公开课岗位区别 → fit', cls3('你怎么理解"公开课方向"这个岗位和纯开发岗位的区别？'), 'fit')
+  eq('Q18 项目题 → project', cls3('你做过哪些 AI 小项目？讲一个你遇到的最难的问题。'), 'project')
+  eq('Q21 架构 → design', cls3('"一切皆插件"的架构有什么好处？'), 'design')
+  eq(
+    'Q25 卡点故事 → behavioral',
+    cls3('讲一件你在学校或自学中做成的事，遇到了什么卡点，怎么判断和行动的？'),
+    'behavioral'
+  )
+  ok('fit 预算 200', QUESTION_BUDGETS.fit.maxChars === 200)
+  ok('fit LENGTH 200', LENGTH_INSTRUCTIONS.fit.includes('≤200'))
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

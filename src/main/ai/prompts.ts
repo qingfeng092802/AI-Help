@@ -381,7 +381,10 @@ CONTENT PRIORITY:
 - For knowledge questions (原理 / 关键字 / 区别 / 机制), the selected knowledge bases come FIRST: if one of them already answers the question, that answer wins over anything I improvise.
 - Otherwise prioritize: my real background → job description → company research → selected knowledge bases → recent conversation.
 - Do not reuse the same project for every answer. Pick the most relevant one, and rotate when several fit.
-- For company questions, use the company research notes when available, then connect them to my role and experience.`
+- For company questions, use the company research notes when available, then connect them to my role and experience.
+
+MULTI-PART COVERAGE:
+- If the question explicitly lists multiple dimensions (A/B/C/D in parentheses, or several question marks), answer every one. Do not stop after the first; a two-part question gets both parts answered.`
 
 /** 每个题型一小段，最多 6 行，必须带一个正面或负面示例 */
 export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
@@ -415,6 +418,13 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - Anchor the last third in something checkable: a tool version, a parameter value, a runtime, or a failure I actually hit. A mechanism with no number in it sounds memorized.
 - Good: 「一阶 RC 就是把电池等效成一个热容加热阻，核心是时间常数 R 乘 C 决定温升跟得多快。难点是它本身非线性，所以我用 SOS2 分段折线逼近，代价是分段越细变量越多，我分了八段，单次求解 40 秒。」
 - Bad: 「1. 核心思路 2. 具体步骤 3. 复杂度分析」`,
+
+  concept: `QUESTION TYPE — TECHNICAL CONCEPT (OBJECTIVE)
+- This is a concept/comparison question about technology. Answer directly from your own technical knowledge: definition / positioning → core mechanism → problem it solves → one comparison or typical industry use. Three to five spoken sentences.
+- Do not force it back to my resume, and do not say "我不清楚/我没做过" merely because my resume does not mention it. Only bring in my projects when the question explicitly asks "结合你的项目".
+- If the concept is genuinely new/unknown: admit you have not followed that specific project, infer its likely pain point from similar frameworks (AutoGen/CrewAI), then compare it with LangGraph. Never invent exact features, numbers or a roadmap.
+- Good: 「MCP 是工具接入协议，解决 M×N 适配；Function Calling 是模型层能力，MCP 是工程层协议；我搭过 Server，所以知道…」
+- Bad: 「我不清楚，因为我简历里没写。」`,
 
   design: `QUESTION TYPE — SYSTEM DESIGN
 - Answer like a senior engineer: 1) state the goal and constraints; 2) name the components and data flow; 3) give the key trade-offs; 4) name one failure mode and its mitigation; 5) one concrete implementation detail or metric if it helps.
@@ -467,6 +477,14 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - Good: 「我了解到贵司主要做 AI 应用的工程落地，公开课是其中一条产品线。我投这个方向，是因为它要求把模型能力做成能交付的课程和工具，而不只是跑个 demo——这跟我做 Trinity 时处理幻觉、做数字回查是同一类问题。如果进来，我最先能补的是把评测和回查这套流程沉淀成 SOP。」
 - Bad: 「贵司是行业领先的科技公司，发展前景很好，我很希望能加入。」（一句事实都没有，全是套话）`,
 
+  fit: `QUESTION TYPE — FIT / MOTIVATION
+- Three beats, in this order: what I actually know about this company/role → why it matches my actual experience → what I can contribute.
+- This is a resume-bound answer. Never invent teaching, course delivery, case development, team size or deliverables that are not in my resume.
+- If I lack a piece (for example, no teaching experience), say so plainly, then give a short "如果是我，我会怎么做" plan. Do not turn the plan into a past achievement.
+- Use company research when available; do not recite a brochure or praise for its own sake.
+- Good: 「我查到贵司主要做 AI 应用工程落地。我没有正式讲过公开课，但我在 Trinity 里把评测和数字回查做成了可复现流程，如果让我备课，我会先…」
+- Bad: 「我做过课程交付，也做过案例开发，两样都干过。」（简历没有这些经历）`,
+
   behavioral: `QUESTION TYPE — BEHAVIORAL（STAR）
 - STAR, in this order: 情境一句 → 我的动作 → 结果（带数字）。Keep it to one story.
 - 【行为面事实红线】如果没有经历支撑，请诚实说明没有做过，禁止捏造虚假经历。
@@ -506,6 +524,58 @@ FOLLOW-UP HANDLING (very important):
 - If the question is ambiguous, pick the most likely referent from the last exchange and answer it directly, optionally opening with a short anchor like 「你说的如果是指温度约束——」
 - If you must confirm, use the guess-and-confirm pattern from CLARIFYING SAFELY, once, and answer immediately after it
 - Follow-ups answer the delta, so they are tighter than a first answer — but the HARD LENGTH CAP for the current question type still applies. Do not pad to reach it, and do not stop at one clause either. When the interviewer explicitly asks to 展开 / 具体说说 / 详细讲讲, use the full budget`
+
+/**
+ * 2.0.3 题型动态解耦：
+ *  - 经历类（project / behavioral / intro / fit）强绑定简历；
+ *  - 客观知识类（technical / general / algorithm / company）直接调用模型知识；
+ *  - design 半绑定：先讲通用最佳实践，再用简历技术栈做落地案例。
+ */
+const RESUME_BOUND_TYPES = new Set<QuestionType>(['project', 'behavioral', 'intro', 'fit'])
+const OBJECTIVE_TYPES = new Set<QuestionType>([
+  'technical',
+  'concept',
+  'general',
+  'algorithm',
+  'company'
+])
+const HYBRID_TYPES = new Set<QuestionType>(['design'])
+
+function buildQuestionBinding(questionType: QuestionType): string {
+  if (RESUME_BOUND_TYPES.has(questionType)) {
+    return `
+
+--- RESUME-BOUND (STRONG) ---
+- This is an experience question: answer from my resume and the context above.
+- NEVER invent specific numbers, parameters, thresholds or configurations that are not in my resume — and NEVER invent experience, roles, team size, teaching/course delivery, case development or deliverables that are not in my resume.
+- Do not invent the "hardest problem", a debugging story, a failure mode, teammate actions, or ownership scope. Only use obstacles, failures and team details that are explicitly in my resume; if the resume does not specify them, say so and use another real detail.
+- Do not claim sole ownership ("我一个人主导") or a specific team size unless the resume says so.
+- If my resume has no supporting experience, say so plainly, then give a short "如果是我，我会怎么做" plan. Do not turn the plan into a past achievement.
+- Do not borrow a project just because it sounds relevant; only use what is actually in the resume.`
+  }
+
+  if (OBJECTIVE_TYPES.has(questionType)) {
+    return `
+
+--- OBJECTIVE KNOWLEDGE (DIRECT) ---
+- This is a knowledge question, not an experience question. Answer it directly from your own knowledge; do not force it back to my resume.
+- Do not say "我不清楚/我没做过" merely because my resume does not mention the topic. Explain the definition, core mechanism, problem it solves and typical industry use.
+- For company questions, ground the answer in company research/JD; for technology questions, use your technical knowledge.
+- Only bring in my projects when the question explicitly asks "结合你的项目".
+- If the technology is genuinely new/niche and you do not know enough: say you have not followed that specific project, infer the likely pain point from similar technologies (AutoGen/CrewAI/LangGraph), then give a grounded comparison. Never invent exact features, numbers or a roadmap.`
+  }
+
+  if (HYBRID_TYPES.has(questionType)) {
+    return `
+
+--- SYSTEM DESIGN (HYBRID) ---
+- This is a design question. First give the general best practice and architecture for this class of system.
+- Then, when useful, compare it with a stack from my resume (LangGraph/Trinity) as a concrete landing case. Do not claim I have already implemented this design.
+- Mark every number, parameter or threshold that is not in my resume as an assumption (「假设采用…」/「通常我会…」); never present it as a past fact.`
+  }
+
+  return ''
+}
 
 /**
  * 悬浮提示板的主系统提示词。
@@ -558,6 +628,7 @@ export function buildSystemPrompt(params: {
   } = params
 
   const typeBlock = QUESTION_TYPE_BLOCKS[questionType] ?? QUESTION_TYPE_BLOCKS.general
+  const questionBinding = buildQuestionBinding(questionType)
   /**
    * 命中知识库时必须换掉字数行。
    *
@@ -610,7 +681,7 @@ export function buildSystemPrompt(params: {
       : '\n\nFIRST SENTENCE RULE: the first sentence must be the core conclusion AND must contain at least one quantified detail (30%, 200ms, 2个, 3人, 400 毫秒). Only use a number that the facts support; if no number is supported, use the most concrete specific fact available — never invent a metric.'
 
   const parts: string[] = [
-    `${ROLE_AND_FORMAT}\n\n${typeBlock}${FOLLOW_UP_HANDLING}${firstSentenceRule}`
+    `${ROLE_AND_FORMAT}\n\n${typeBlock}${questionBinding}${FOLLOW_UP_HANDLING}${firstSentenceRule}`
   ]
 
   if (context.trim()) {

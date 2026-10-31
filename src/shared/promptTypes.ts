@@ -19,11 +19,13 @@ export type QuestionType =
   | 'duplicate'
   | 'fact'
   | 'technical'
+  | 'concept'
   | 'design'
   | 'algorithm'
   | 'intro'
   | 'project'
   | 'company'
+  | 'fit'
   | 'behavioral'
   | 'screenshot'
   | 'general'
@@ -34,11 +36,13 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   duplicate: '重复提问',
   fact: '事实/是非',
   technical: '技术原理',
+  concept: '技术概念',
   design: '系统设计',
   algorithm: '算法思路',
   intro: '自我介绍',
   project: '项目介绍',
   company: '公司了解',
+  fit: '求职动机',
   behavioral: '行为面',
   screenshot: '截图',
   general: '通用'
@@ -117,7 +121,7 @@ const ALGORITHM =
  * 只收能明确指向方案设计的组合词。
  */
 const DESIGN =
-  /(系统设计|方案设计|整体架构|架构设计|技术选型|选型|权限隔离|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|记忆设计|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由)/i
+  /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|怎么设计|怎么搭建|怎么评估|方案|设计|评估|搭建)/i
 
 /**
  * 行为面信号：冲突、失败、团队、动机、自我评价。
@@ -126,7 +130,7 @@ const DESIGN =
  * 项目介绍要的是完整技术叙事，两者结构和篇幅差五倍，混在一起必然有一头走形。
  */
 const BEHAVIORAL =
-  /(冲突|失败|团队|最难|挑战|压力|缺点|优点|不足|短板|离职|辞职|职业规划|加班|领导|同事|沟通|协作|承担责任|犯错|复盘|最有成就|成就|遗憾|为什么离开|换工作|抗压|跨部门|独立完成|带人|管理经验|遇到的最大困难)/
+  /(冲突|失败|团队|最难|挑战|压力|缺点|优点|不足|短板|胜任|实习经历|没有.*实习|凭什么|卡点|做成|自学|离职|辞职|职业规划|加班|领导|同事|沟通|协作|承担责任|犯错|复盘|最有成就|成就|遗憾|为什么离开|换工作|抗压|跨部门|独立完成|带人|管理经验|遇到的最大困难)/
 
 /**
  * 项目介绍：单独成类，**唯一允许长篇大论的题型**。
@@ -160,6 +164,37 @@ const PROJECT =
  */
 const COMPANY =
   /(对(我们|贵|你们|咱们)(公司|团队|这边)|(了解|知道|听说|关注)(过)?(我们|贵|你们|咱们)(公司|团队)|为什么(想|要)?(来|选择|加入|投)(我们|贵公司|贵司|咱们)|(我们|贵|你们|咱们)(公司|团队)(的)?(业务|产品|方向|情况|印象))/
+
+/**
+ * 求职动机（fit）：为什么想加入 / 为什么选择我们 / 为什么投这个岗位。
+ *
+ * 必须单列：这是**强绑定简历**题（用户 2026-10-31 要求），
+ * 不能用 company 的客观口径，也不能落进 general 被 200 字档随意糊弄。
+ * 顺序放在 COMPANY 之前：`为什么想加入我们` 既有公司词也有动机。
+ */
+const FIT =
+  /(为什么(想|要)?(加入|选择|来|投)|为什么选择(我们|贵司|贵公司|这个岗位|这个团队|这个方向)|求职动机|为什么想进|选择我们的理由|为什么对我们公司感兴趣|为什么想加入|公开课方向|(岗位|方向).{0,8}区别)/
+
+/**
+ * 客观技术概念（concept）：MCP / A2A / LangGraph / Harness / Agent Skills 等。
+ *
+ * 这类题问的是「是什么、解决什么问题、有什么区别」，应该直接调用模型自身
+ * 技术知识，不因为简历里没写就装不懂；只有当题目带「怎么设计/怎么搭建/评估」
+ * 这类设计动作时，才让位给 design。
+ */
+const CONCEPT_TRIGGER =
+  /(你了解|了解.*吗|是什么|什么是|有什么区别|和.*区别|有些?什么区别|解决了什么问题|核心机制|原理是什么|异同|怎么理解|有何不同|有什么不同|怎么通信|怎么协作|怎么配合|怎么工作|如何防止|怎么防止|怎样防止)/
+const CONCEPT_SUBJECT =
+  /(MCP|A2A|LangGraph|LangChain|CrewAI|AutoGen|ADK|Harness|Agent\s*Skills|Skill|OpenClaw|DeepSeek|Qwen|Transformer|RAG|Function\s*Calling|ReAct|Agent|SSE|API|Python|GIL|asyncio|MySQL|Redis|SQLite|数据库|索引|框架|协议|模型|算法|技术|Prompt|Memory)/i
+const CONCEPT_NEGATIVE = /(怎么设计|怎么搭建|方案设计|架构设计|落地|评估|设计成)/
+
+function isConceptQuestion(core: string): boolean {
+  return (
+    CONCEPT_TRIGGER.test(core) &&
+    CONCEPT_SUBJECT.test(core) &&
+    !CONCEPT_NEGATIVE.test(core)
+  )
+}
 
 /**
  * 简单事实 / 是非题：一句话能答完的，别展开成故事。
@@ -198,14 +233,20 @@ const INTRO =
  *   2. isDuplicate    → duplicate    （重复提问的约束最强：只答增量）
  *   3. 问候命中        → greeting
  *   4. 确认命中        → confirm
- *   5. 算法强信号      → algorithm    （必须先于 technical，见 ALGORITHM 注释）
- *   6. 技术词命中      → technical
- *   7. 是非 / 事实命中 → fact         （晚于 technical：带技术词的是非题归技术）
- *   8. 自我介绍命中    → intro
- *   9. 项目介绍命中    → project      （晚于 intro：「介绍自己的项目」不算自我介绍）
- *  10. 公司了解命中    → company      （晚于 technical：「你们公司用什么技术栈」归技术）
- *  11. 行为词命中      → behavioral
- *  12. 其余            → general
+ *   5. 算法强信号      → algorithm    （必须先于 concept/technical，见 ALGORITHM 注释）
+ *   6. 求职动机        → fit          （强绑定简历，先于 company/behavioral）
+ *   7. 公司了解        → company      （客观知识；你了解我们公司吗）
+ *   8. 技术概念        → concept      （MCP/A2A/Harness/Agent Skills 等客观直答）
+ *   9. 设计动作        → design       （怎么设计/搭建/评估/架构；400 字）
+ *  10. 技术词命中      → technical    （原理机制；200 字）
+ *  11. 是非 / 事实命中 → fact         （晚于 technical：带技术词的是非题归技术）
+ *  12. 自我介绍命中    → intro
+ *  13. 项目介绍命中    → project      （晚于 intro：「介绍自己的项目」不算自我介绍）
+ *  14. 行为词命中      → behavioral
+ *  15. 其余            → general
+ *
+ * concept 先于 design：`你了解 MCP 吗` 是客观概念题，不该被 `架构` 之类的词
+ * 误判成系统设计；只有题目带「怎么设计/搭建/评估」等动作时才走 design。
  *
  * 问候必须排在确认之前：「好的」既是确认也可能是开场应答，问候的措辞更具体。
  * 技术必须排在行为之前：「团队用什么技术栈」里同时有「团队」和「技术栈」，
@@ -222,12 +263,14 @@ export function classifyQuestionType(input: QuestionTypeInput): QuestionType {
   if (GREETING_PARTS.test(core)) return 'greeting'
   if (CONFIRM_PARTS.test(core)) return 'confirm'
   if (ALGORITHM.test(core)) return 'algorithm'
+  if (FIT.test(core)) return 'fit'
+  if (COMPANY.test(core)) return 'company'
+  if (isConceptQuestion(core)) return 'concept'
   if (DESIGN.test(core)) return 'design'
   if (TECHNICAL.test(core)) return 'technical'
   if (FACT.test(core)) return 'fact'
   if (INTRO.test(core)) return 'intro'
   if (PROJECT.test(core)) return 'project'
-  if (COMPANY.test(core)) return 'company'
   if (BEHAVIORAL.test(core)) return 'behavioral'
   return 'general'
 }
@@ -403,6 +446,8 @@ export const QUESTION_BUDGETS: Record<QuestionType, QuestionBudget> = {
   duplicate: { maxChars: 80, minTokens: 200 },
   fact: { maxChars: 60, minTokens: 200 },
   technical: { maxChars: 200, minTokens: 500 },
+  /** 客观技术概念：400 字，给「定义 → 机制 → 解决什么 → 对比」留出空间 */
+  concept: { maxChars: 400, minTokens: 1000 },
   /** 系统设计：400 字，够讲清组件/取舍/失败模式，但不至于变成论文 */
   design: { maxChars: 400, minTokens: 1000 },
   /** 算法：800 字 + 1800 tokens，给完整代码块留出空间 */
@@ -410,6 +455,8 @@ export const QUESTION_BUDGETS: Record<QuestionType, QuestionBudget> = {
   intro: { maxChars: 350, minTokens: 900 },
   project: { maxChars: 1000, minTokens: 2500 },
   company: { maxChars: 200, minTokens: 550 },
+  /** 求职动机：和 behavioral 同档，强绑定简历 */
+  fit: { maxChars: 200, minTokens: 500 },
   behavioral: { maxChars: 200, minTokens: 500 },
   general: { maxChars: 200, minTokens: 500 },
   screenshot: { maxChars: 0, minTokens: 800 }
@@ -608,6 +655,8 @@ export const LENGTH_INSTRUCTIONS: Record<QuestionType, string> = {
     '- HARD LENGTH CAP: ≤60 Chinese characters (one sentence, two at most). Lead with the answer itself — 「是」/「不是」/「能实习六个月」— then one clause of qualification only if it changes the answer. A yes/no question is not an invitation to tell a story.',
   technical:
     '- HARD LENGTH CAP: ≤200 Chinese characters (about five to six spoken sentences, roughly 40 seconds). Aim for 180-190, never past 200. Mechanism, then one trade-off, then a checkable detail — a tool, a parameter, or a number. Stop when the mechanism is clear; do not pad the extra room with restatement.',
+  concept:
+    '- HARD LENGTH CAP: ≤400 Chinese characters (about 90 seconds) for an objective technical concept. Cover: definition / positioning → core mechanism → problem it solves → one comparison or industry use. Answer directly from technical knowledge, not from my resume. A complete fenced code block may exceed the cap and must not be trimmed. If the concept is genuinely unknown, use the fallback: admit it, infer from similar frameworks, then compare with LangGraph; never invent exact features or numbers.',
   design:
     '- HARD LENGTH CAP: ≤400 Chinese characters (about 90 seconds) when the answer is prose. Structure: goal and constraints → components / data flow → key trade-offs → one failure mode and mitigation. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption («假设采用…» / «通常我会设置为…»); never present it as an existing fact.',
   algorithm:
@@ -620,6 +669,8 @@ export const LENGTH_INSTRUCTIONS: Record<QuestionType, string> = {
     '- HARD LENGTH CAP: ≤200 Chinese characters (about five to six spoken sentences, roughly 45 seconds). STAR: the situation, what I did, the result — and the result carries a number. If you run over, delete the last sentence entirely.',
   company:
     '- HARD LENGTH CAP: ≤200 Chinese characters (about five spoken sentences, roughly 45 seconds). Three beats: what I actually know about this company → why that direction matters to me → what I could contribute in this role. FLOOR: under 120 characters means you skipped the evidence beat and fell back on flattery. Hard rule: never invent specifics — no product names, customer names, funding rounds, headcount, or org details that are not in the material above. If the material says nothing about the company, say plainly that you could not find much public information, then give your read on the direction they are clearly hiring for; an honest "我查到的不多，但从 JD 看…" beats a fabricated company profile every time. Do not recite a company brochure and do not compliment for its own sake.',
+  fit:
+    '- HARD LENGTH CAP: ≤200 Chinese characters (about five spoken sentences, roughly 45 seconds). Three beats: what I actually know about this company/role → why it matches my actual experience → what I can contribute. This is a resume-bound answer: never invent teaching, course delivery, case development, team size or deliverables that are not in my resume. If I lack a piece, say so plainly and give a short "如果是我，我会怎么做" plan. Do not turn a plan into a past achievement.',
   general:
     '- HARD LENGTH CAP: ≤200 Chinese characters (about five to six spoken sentences, roughly 45 seconds). Aim for 170-190, never past 200. Answer the question, then back it with one concrete fact — a project, a tool, or a number — and if the question has two parts, both parts get answered. A bare capability adjective (「我学习能力强」) is not an answer. FLOOR: under 150 characters almost always means the answer stopped at a preference — no reason, no example. Fill that gap with the reason and one specific instance, never with adjectives or restatement. The extra room is for substance, not padding: if a sentence could be deleted without losing a fact, delete it. If it reads longer than six sentences, delete the last one entirely.',
   screenshot:
