@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.3-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.4-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-828%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-832%20passing-brightgreen">
 </p>
 
 ![History: questions, answers and scores for every session](docs/images/history.png)
@@ -128,6 +128,12 @@ The overlay is shown with `showInactive()`: clicking it does not push the interv
 | `Alt+Shift+M` / `S` / `X` | Microphone / system audio / mute |
 
 The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
+
+## Fixes in 2.0.4
+
+- For an unfamiliar open-source project such as OpenClaw, concept questions no longer open with "I haven't followed it / I don't know"; they use a three-step fallback: community awareness → class-level inference → GitHub/Star, source Demo, Benchmark evaluation path.
+- Familiarity disclaimers are banned; the fallback must be 300-400 characters with all three beats.
+- Real smoke: Q39 76→67 / 386 chars (three beats complete, but the Harness comparison is weak), Q47 84→85 / 394 chars (plugin architecture + Trinity transfer complete).
 
 ## Fixes in 2.0.3
 
@@ -245,7 +251,7 @@ One term per line, `Chinese=English` or `Chinese | English`; the paired form reg
 
 | Check | Scope / method | Reading | Date |
 | --- | --- | --- | --- |
-| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 828 / 828 | 2026-10-31 |
+| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 832 / 832 | 2026-10-31 |
 | UI e2e | Playwright driving real Electron, AI via a local stub | 24 / 24 | 2026-10-31 |
 | Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |
