@@ -1,4 +1,4 @@
-# 项目 Prompt 导出（v2.0.10）
+# 项目 Prompt 导出（v2.0.11）
 
 > 导出时间：2026-10-31
 > 源码：`src/main/ai/prompts.ts`、`src/shared/promptTypes.ts`
