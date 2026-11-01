@@ -31690,7 +31690,7 @@ var GREETING_PARTS = /^(喂+|你好|您好|大家好|早上好|下午好|晚上�
 var CONFIRM_PARTS = /^(好的|好|嗯+|哦+|噢+|对|对的|是的|是|没错|可以|行|没问题|明白|收到|了解|ok|okay|继续|接着|然后呢|还有吗|还有呢|说吧|您说|你说|请讲)+$/i;
 var TECHNICAL = /(算法|复杂度|时间复杂度|空间复杂度|原理|底层|源码|架构|数据库|索引|事务|并发|线程|进程|内存|垃圾回收|GC|JVM|TCP|UDP|HTTP|HTTPS|缓存|分布式|消息队列|微服务|容器|Kubernetes|k8s|Docker|协议|中间件|负载均衡|限流|熔断|分库分表|死锁|链表|二叉树|动态规划|递归|哈希|指针|操作系统|SQL|Redis|MySQL|Spring|React|Vue|Python|Java|C\+\+|机器学习|深度学习|神经网络|Transformer|仿真|有限元|数值|线性规划|MILP|求解器|LangChain|LangGraph|RAG|向量数据库|微调|提示词|多 Agent|智能体|大语言模型|大模型|LLM|GPT|自然语言处理|NLP|预训练|LoRA|SFT|RLHF|人类反馈|对齐训练|上下文窗口|token|embedding|向量化|召回|重排|幻觉|提示工程|prompt|模型量化|量化部署|蒸馏|技术栈|接口设计|日志|报错|调试|排查|部署|运维|环境变量|命令行|服务器|集群|HPC|脚本|const|volatile|static|extern|register|typedef|sizeof|关键字|作用域|生命周期|结构体|联合体|枚举|宏定义|预处理|中断|寄存器|位运算|内存对齐|字节对齐|大小端|野指针|内存泄漏|函数指针|tech\s*stack|stack|matlab|simulink|linux|docker|kubernetes|git|golang|pytorch|tensorflow|numpy|pandas|shell|bash|cmake|grep|awk|sed)/i;
 var ALGORITHM = /(手撕|写个|写一个|代码实现|实现一下|给出代码|写出代码|时间复杂度|空间复杂度|leetcode|coding|这道题|这题|算法题|编程题|给个思路|讲讲思路)/;
-var DESIGN = /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|权限控制|角色权限|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|规划|流程|从需求到上线|联调|监控|怎么设计|怎么搭建|怎么评估|怎么检查|检查哪些|完整流程|怎么选型|怎么开发|如何开发|怎么接入|如何接入|怎么封装|如何封装|怎么部署|如何部署|怎么上线|如何上线|怎么发布|如何发布|从零搭建|开发.*(接口|插件)|插件.*(开发|测试)|怎么验证|如何验证|验证.*(效果|真实性|数字)|先验证.*(能力|哪些)|哪些能力|是否采用|方案|设计|评估|搭建)/i;
+var DESIGN = /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|权限控制|角色权限|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|会话管理|上下文管理|上下文同步|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|规划|流程|从需求到上线|联调|监控|怎么设计|怎么搭建|怎么评估|怎么检查|检查哪些|完整流程|怎么选型|怎么开发|如何开发|怎么接入|如何接入|怎么封装|如何封装|怎么部署|如何部署|怎么上线|如何上线|怎么发布|如何发布|从零搭建|开发.*(接口|插件)|插件.*(开发|测试)|怎么验证|如何验证|验证.*(效果|真实性|数字)|先验证.*(能力|哪些)|哪些能力|是否采用|方案|设计|评估|搭建)/i;
 var ACTION_TASK = /(?:怎么|如何|从零|完整流程|流程|步骤|方案).{0,16}(?:开发|接入|封装|部署|上线|发布)|(?:开发|接入|封装|部署|上线|发布).{0,16}(?:怎么|如何|流程|步骤|方案|接口|测试)/;
 var BEHAVIORAL = /(冲突|失败|团队|最难|挑战|压力|缺点|优点|不足|短板|胜任|实习经历|没有.*实习|凭什么|卡点|做成|自学|离职|辞职|职业规划|加班|领导|同事|沟通|协作|承担责任|犯错|复盘|最有成就|成就|遗憾|为什么离开|换工作|抗压|跨部门|独立完成|带人|管理经验|遇到的最大困难)/;
 var PROJECT = /(讲讲.{0,10}项目|讲(一下|一讲).{0,6}项目|说说.{0,6}项目|说(一下|一说).{0,6}项目|聊聊.{0,6}项目|聊(一下|一聊).{0,6}项目|介绍.{0,6}项目|项目经历|做(过|了).{0,6}项目|(哪些|什么|啥|几个)项目|最有代表性的.{0,6}项目|项目介绍|详细.{0,4}项目|展开.{0,4}项目|深挖)/;
@@ -31766,6 +31766,15 @@ function collectExplicitParts(text) {
     }
   }
   if (parts.length < 2) {
+    const respectively = source.match(
+      /([^，。？?]{2,60})分别(?:怎么|如何|要|是|做|设计|处理|承担|负责)/
+    );
+    if (respectively) {
+      const list = respectively[1].split(/[、,，]/).map((item) => item.trim()).filter((item) => item.length >= 2 && item.length <= 16);
+      if (list.length >= 2) list.forEach((item) => push(item));
+    }
+  }
+  if (parts.length < 2) {
     const asks = source.split(/[，,、]/).map((segment) => segment.trim()).filter((segment) => segment.length >= 2 && segment.length <= 40).filter((segment) => /怎么|如何|哪些|什么|是否|能不能|多少|验证/.test(segment));
     if (asks.length >= 2 && asks.length <= 4) {
       asks.forEach((segment) => push(segment, 40));
@@ -31787,7 +31796,29 @@ function collectExplicitParts(text) {
       clauses.forEach((clause) => push(clauseLabel(clause), 40));
     }
   }
-  return { parts: parts.length >= 2 ? parts : [], parenItems };
+  const expanded = [];
+  const expandedSeen = /* @__PURE__ */ new Set();
+  for (const part of parts) {
+    const implication = part.match(
+      /^(?:这)?(?:对|在)?(.{2,16})和(.{2,16})(?:意味着什么|有什么影响|的影响)$/
+    );
+    if (!implication) {
+      expanded.push(part);
+      expandedSeen.add(part);
+      continue;
+    }
+    for (const aspect of [implication[1], implication[2]]) {
+      const label = `${aspect.trim()}\u5F71\u54CD`;
+      if (label && !expandedSeen.has(label)) {
+        expanded.push(label);
+        expandedSeen.add(label);
+      }
+    }
+  }
+  return {
+    parts: (expanded.length >= 2 ? expanded : parts).slice(0, 8),
+    parenItems
+  };
 }
 function extractExplicitParts(text) {
   return collectExplicitParts(text).parts;
@@ -38354,6 +38385,26 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   ok(
     "\u9017\u53F7\u5E76\u5217\u8981\u6C42\u4E5F\u80FD\u62BD\u51FA\u5206\u9879",
     q1Parts.length === 2 && q1Parts.some((part) => part.includes("\u54EA\u4E9B\u80FD\u529B")) && q1Parts.some((part) => part.includes("\u662F\u5426\u91C7\u7528")) && q3Parts2.length === 2 && q4Parts.length === 2
+  );
+  const q3s = '\u4E3A\u4EC0\u4E48 Super-agent \u8981\u628A"\u4F1A\u8BDD\u7BA1\u7406\u4E0E\u4E0A\u4E0B\u6587\u540C\u6B65"\u4ECE\u4EBA\u624B\u4E0A\u79FB\u5230\u7CFB\u7EDF\u5E95\u5C42\uFF1F\u8FD9\u5BF9\u7528\u6237\u4F53\u9A8C\u548C Agent \u5F62\u6001\u610F\u5473\u7740\u4EC0\u4E48\uFF1F';
+  const q5s = '\u56E2\u961F\u7FA4\u804A\u91CC\u6CA1\u4EBA @ AI\uFF0C\u5B83\u4E5F\u80FD\u4E3B\u52A8\u8BC6\u522B\u7F3A\u9677\u3001\u540E\u53F0\u590D\u73B0\u95EE\u9898\u3001\u5B9A\u4F4D\u5E76\u63D0\u4EA4\u4FEE\u590D PR\u2014\u2014\u8FD9\u79CD"\u4E3B\u52A8 Agent"\u5728\u5DE5\u7A0B\u4E0A\u600E\u4E48\u5B9E\u73B0\uFF1F\u89E6\u53D1\u673A\u5236\u3001\u4EFB\u52A1\u4F18\u5148\u7EA7\u3001\u6743\u9650\u8FB9\u754C\u5206\u522B\u600E\u4E48\u8BBE\u8BA1\uFF1F';
+  eq("Q3 Super-agent \u4F1A\u8BDD\u7BA1\u7406 \u2192 design", cls3(q3s), "design");
+  eq("Q5 \u4E3B\u52A8 Agent \u4E09\u5757 \u2192 design", cls3(q5s), "design");
+  const q3HoldParts = extractExplicitParts(q3s);
+  const q5HoldParts = extractExplicitParts(q5s);
+  ok(
+    "Q3 \u62C6\u51FA\u7528\u6237\u4F53\u9A8C\u5F71\u54CD\u4E0E Agent \u5F62\u6001\u5F71\u54CD",
+    q3HoldParts.length === 3 && q3HoldParts.includes("\u7528\u6237\u4F53\u9A8C\u5F71\u54CD") && q3HoldParts.includes("Agent \u5F62\u6001\u5F71\u54CD")
+  );
+  ok(
+    "Q5 \u62C6\u51FA\u89E6\u53D1\u673A\u5236\u3001\u4F18\u5148\u7EA7\u3001\u6743\u9650\u8FB9\u754C",
+    q5HoldParts.length === 3 && q5HoldParts.includes("\u89E6\u53D1\u673A\u5236") && q5HoldParts.includes("\u4EFB\u52A1\u4F18\u5148\u7EA7") && q5HoldParts.includes("\u6743\u9650\u8FB9\u754C")
+  );
+  const q3Prompt2 = buildQuestionPrompt(q3s, "zh-CN", "python", "design");
+  const q5Prompt2 = buildQuestionPrompt(q5s, "zh-CN", "python", "design");
+  ok(
+    "Q3/Q5 \u7528\u6237\u6D88\u606F\u9010\u9879\u7F16\u53F7",
+    q3Prompt2.includes("3. Agent \u5F62\u6001\u5F71\u54CD") && q5Prompt2.includes("3. \u6743\u9650\u8FB9\u754C") && q5Prompt2.includes("Sentence cap per point")
   );
   const q9Parts = extractExplicitParts(
     "\u81EA\u7814 vs \u7528\u5F00\u6E90 Agent \u6846\u67B6\uFF0C\u51B3\u7B56\u65F6\u770B\u54EA\u4E9B\u56E0\u7D20\uFF08\u53EF\u63A7\u6027\u3001\u793E\u533A\u3001\u7EF4\u62A4\u3001\u9501\u5B9A\u98CE\u9669\uFF09\uFF1F"

@@ -3889,6 +3889,34 @@ kind: interview-tips
       q3Parts2.length === 2 &&
       q4Parts.length === 2
   )
+  const q3s = '为什么 Super-agent 要把"会话管理与上下文同步"从人手上移到系统底层？这对用户体验和 Agent 形态意味着什么？'
+  const q5s =
+    '团队群聊里没人 @ AI，它也能主动识别缺陷、后台复现问题、定位并提交修复 PR——这种"主动 Agent"在工程上怎么实现？触发机制、任务优先级、权限边界分别怎么设计？'
+  eq('Q3 Super-agent 会话管理 → design', cls3(q3s), 'design')
+  eq('Q5 主动 Agent 三块 → design', cls3(q5s), 'design')
+  const q3HoldParts = extractExplicitParts(q3s)
+  const q5HoldParts = extractExplicitParts(q5s)
+  ok(
+    'Q3 拆出用户体验影响与 Agent 形态影响',
+    q3HoldParts.length === 3 &&
+      q3HoldParts.includes('用户体验影响') &&
+      q3HoldParts.includes('Agent 形态影响')
+  )
+  ok(
+    'Q5 拆出触发机制、优先级、权限边界',
+    q5HoldParts.length === 3 &&
+      q5HoldParts.includes('触发机制') &&
+      q5HoldParts.includes('任务优先级') &&
+      q5HoldParts.includes('权限边界')
+  )
+  const q3Prompt2 = buildQuestionPrompt(q3s, 'zh-CN', 'python', 'design')
+  const q5Prompt2 = buildQuestionPrompt(q5s, 'zh-CN', 'python', 'design')
+  ok(
+    'Q3/Q5 用户消息逐项编号',
+    q3Prompt2.includes('3. Agent 形态影响') &&
+      q5Prompt2.includes('3. 权限边界') &&
+      q5Prompt2.includes('Sentence cap per point')
+  )
   const q9Parts = extractExplicitParts(
     '自研 vs 用开源 Agent 框架，决策时看哪些因素（可控性、社区、维护、锁定风险）？'
   )

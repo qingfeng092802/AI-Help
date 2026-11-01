@@ -121,7 +121,7 @@ const ALGORITHM =
  * 只收能明确指向方案设计的组合词。
  */
 const DESIGN =
-  /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|权限控制|角色权限|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|规划|流程|从需求到上线|联调|监控|怎么设计|怎么搭建|怎么评估|怎么检查|检查哪些|完整流程|怎么选型|怎么开发|如何开发|怎么接入|如何接入|怎么封装|如何封装|怎么部署|如何部署|怎么上线|如何上线|怎么发布|如何发布|从零搭建|开发.*(接口|插件)|插件.*(开发|测试)|怎么验证|如何验证|验证.*(效果|真实性|数字)|先验证.*(能力|哪些)|哪些能力|是否采用|方案|设计|评估|搭建)/i
+  /(系统设计|方案设计|整体架构|架构设计|架构|技术选型|选型|权限隔离|权限控制|角色权限|越权|限流|熔断|分表|分库|分片|缓存.*一致|向量库.*一致|元数据.*一致|不一致|脏检索|双写|延迟删|并发修改|并发冲突|高并发|打满|扩展性|容量|迁移|迁到|核心表|表结构|索引怎么设计|消息队列|任务状态|会话锁|会话管理|上下文管理|上下文同步|上下文膨胀|上下文压缩|上下文污染|记忆设计|记忆|长期|短期|长任务|可观测性|trace|回放|周报|演示|公开课|30分钟|检索链路|入库流程|Chunk|Overlap|评测集|评测指标|任务完成率|MCP|A2A|工具.*(注册|校验|容错|超时)|容错策略|重试|退避|失败.*(降级|接管)|路由|规划|流程|从需求到上线|联调|监控|怎么设计|怎么搭建|怎么评估|怎么检查|检查哪些|完整流程|怎么选型|怎么开发|如何开发|怎么接入|如何接入|怎么封装|如何封装|怎么部署|如何部署|怎么上线|如何上线|怎么发布|如何发布|从零搭建|开发.*(接口|插件)|插件.*(开发|测试)|怎么验证|如何验证|验证.*(效果|真实性|数字)|先验证.*(能力|哪些)|哪些能力|是否采用|方案|设计|评估|搭建)/i
 
 /**
  * 裸动作词只在「任务口吻」下判 design。
@@ -374,6 +374,20 @@ function collectExplicitParts(text: string): ExplicitPartsInfo {
   }
 
   if (parts.length < 2) {
+    // 「触发机制、任务优先级、权限边界分别怎么设计」这类“分别”清单
+    const respectively = source.match(
+      /([^，。？?]{2,60})分别(?:怎么|如何|要|是|做|设计|处理|承担|负责)/
+    )
+    if (respectively) {
+      const list = respectively[1]
+        .split(/[、,，]/)
+        .map((item) => item.trim())
+        .filter((item) => item.length >= 2 && item.length <= 16)
+      if (list.length >= 2) list.forEach((item) => push(item))
+    }
+  }
+
+  if (parts.length < 2) {
     // 「怎么存储、怎么保证隐私和权限隔离」这类逗号并列要求，没有括号也要拆
     const asks = source
       .split(/[，,、]/)
@@ -413,7 +427,34 @@ function collectExplicitParts(text: string): ExplicitPartsInfo {
     }
   }
 
-  return { parts: parts.length >= 2 ? parts : [], parenItems }
+  /**
+   * Q3：「对用户体验和 Agent 形态意味着什么」是一个问句里的两个影响面。
+   * 拆成两个编号项，避免模型只写用户体验、漏掉 Agent 形态。
+   */
+  const expanded: string[] = []
+  const expandedSeen = new Set<string>()
+  for (const part of parts) {
+    const implication = part.match(
+      /^(?:这)?(?:对|在)?(.{2,16})和(.{2,16})(?:意味着什么|有什么影响|的影响)$/
+    )
+    if (!implication) {
+      expanded.push(part)
+      expandedSeen.add(part)
+      continue
+    }
+    for (const aspect of [implication[1], implication[2]]) {
+      const label = `${aspect.trim()}影响`
+      if (label && !expandedSeen.has(label)) {
+        expanded.push(label)
+        expandedSeen.add(label)
+      }
+    }
+  }
+
+  return {
+    parts: (expanded.length >= 2 ? expanded : parts).slice(0, 8),
+    parenItems
+  }
 }
 
 export function extractExplicitParts(text: string): string[] {
