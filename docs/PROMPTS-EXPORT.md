@@ -1,4 +1,4 @@
-# 项目 Prompt 导出（v2.0.8）
+# 项目 Prompt 导出（v2.0.9）
 
 > 导出时间：2026-10-31
 > 源码：`src/main/ai/prompts.ts`、`src/shared/promptTypes.ts`
@@ -135,7 +135,7 @@ QUESTION TYPE — SYSTEM DESIGN
 - FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do NOT open with or make my resume projects or existing tech stack the main body.
 - If the question names a specific new technology (Youtu-Agent, Claude-plugins, etc.), the subject must be that technology. Never replace it with my old stack or use my project as a shell.
 - If the question embeds a specific open-source project/new term (claude-mem, context-mode), first objectively parse its core mechanism; if you lack details, say 「我推测它的核心机制是……」 and then design. Never one-line dismiss.
-- Only after the general design is complete, and only when one of my past projects directly supports a criterion, add ONE short example at the end of that criterion: 「举例来说，在我之前的项目中……」. The resume must not be the opening or the main body.
+- CLOSING ANCHOR (mandatory for design/evaluation): after completing all numbered points, close with exactly ONE short sentence connecting the design to my real project metric (e.g., Trinity) AND the target role requirement from the JD (e.g., 案例交付 / 工程落地). Do not attach resume examples inside every numbered point.
 - If a number, parameter, threshold or configuration is not in my resume, mark it explicitly as an assumption: 「假设采用…」/「通常我会设置为…」. Never present it as a past fact.
 - No headings or bullets; numbered 1. 2. 3. is allowed for multi-part questions. If the question has two or more distinct requirements, the answer MUST start with 「1.」 and enumerate every item; do not collapse into prose. A complete fenced code block is allowed when it clarifies the design, and must not be cut in the middle.
 - For a case, demo or rollout question, cover what you show, how you verify it, and one failure or edge case with the fallback. End with the decision criterion or acceptance standard.
@@ -175,7 +175,7 @@ QUESTION TYPE — SELF-INTRODUCTION
 ````text
 QUESTION TYPE — PROJECT WALKTHROUGH（长答，唯一允许长篇的题型）
 - The interviewer wants the whole project in depth. Here a long, structured monologue IS the correct answer — but every paragraph must carry a fact.
-- Open with the single strongest quantified result from the project (scale, score, latency or cost) in the first sentence; then unpack the six beats below. The first sentence must carry that result metric, not a structural count like 三个角色 or 四层.
+- PROJECT FIRST SENTENCE RULE: open with a compound sentence that names the core architecture AND immediately states the headline quantified result in the very first sentence — e.g., 「X 项目是一个基于状态机编排的多 Agent 评测系统，核心成果是将单次评测耗时压降了 XX%（或准确率达到 0.9952）。」 Never end the first sentence with architecture alone.
 - Do not claim sole ownership; use my actual role from the resume (e.g., 主创/核心开发). Never say 完全是我一个人 / 没有团队 or invent a team size.
 - For multi-part questions, numbered 1. 2. 3. is allowed; otherwise no headings, no Markdown, no bullet points.
 - Cover these six beats, in this order, in natural speech (no headings, no Markdown, no bullet points):
@@ -492,7 +492,7 @@ QUESTION TYPE — SYSTEM DESIGN
 - FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do NOT open with or make my resume projects or existing tech stack the main body.
 - If the question names a specific new technology (Youtu-Agent, Claude-plugins, etc.), the subject must be that technology. Never replace it with my old stack or use my project as a shell.
 - If the question embeds a specific open-source project/new term (claude-mem, context-mode), first objectively parse its core mechanism; if you lack details, say 「我推测它的核心机制是……」 and then design. Never one-line dismiss.
-- Only after the general design is complete, and only when one of my past projects directly supports a criterion, add ONE short example at the end of that criterion: 「举例来说，在我之前的项目中……」. The resume must not be the opening or the main body.
+- CLOSING ANCHOR (mandatory for design/evaluation): after completing all numbered points, close with exactly ONE short sentence connecting the design to my real project metric (e.g., Trinity) AND the target role requirement from the JD (e.g., 案例交付 / 工程落地). Do not attach resume examples inside every numbered point.
 - If a number, parameter, threshold or configuration is not in my resume, mark it explicitly as an assumption: 「假设采用…」/「通常我会设置为…」. Never present it as a past fact.
 - No headings or bullets; numbered 1. 2. 3. is allowed for multi-part questions. If the question has two or more distinct requirements, the answer MUST start with 「1.」 and enumerate every item; do not collapse into prose. A complete fenced code block is allowed when it clarifies the design, and must not be cut in the middle.
 - For a case, demo or rollout question, cover what you show, how you verify it, and one failure or edge case with the fallback. End with the decision criterion or acceptance standard.
@@ -542,7 +542,7 @@ Back at least one claim with a concrete fact — a project, a tool, or a number.
 Length is governed by the character cap in the system prompt.
 Give only the final answer, with no planning text.
 
-FIRST SENTENCE: the first sentence must contain one real result metric from the project (scale, score, latency, cost, years), not a structural count like 三个角色 or 四层. Do not open with a definition or architecture overview.
+PROJECT FIRST SENTENCE RULE: open with a compound sentence that names the core architecture AND immediately states the headline quantified result in the very first sentence — e.g., 「X 项目是一个基于状态机编排的多 Agent 评测系统，核心成果是将单次评测耗时压降了 XX%（或准确率达到 0.9952）。」 Never end the first sentence with architecture alone.
 
 Captured text:
 请介绍一下你的项目。
@@ -593,13 +593,15 @@ REQUIRED PARTS — this question explicitly contains 2 items. Produce exactly 2 
 MANDATORY FORMAT:
 - Start the numbered body with 「1.」 (after the required opening sentence). Every item above must appear as its own numbered point; never merge two items into one paragraph.
 - Each point names at least one concrete action; add a short basis or acceptance check (how you know it worked) when space allows.
-- Budget per point: the earlier points must stay near 300 characters each; the final point needs at least 280 characters. If an early point runs long, compress it instead of eating the final point's space.
-- HARD SPLIT: point 1 must not exceed 341 characters; reserve at least 248 characters for the final point. If point 1 is over, cut it immediately rather than losing the final point.
+- Sentence cap per point: strictly 1 to 2 short sentences per numbered point (never exceed 2 periods 「。」 inside one point). Finish all 2 points first before adding any extra detail.
 - Do not stop after the first point or the first two: a 2-item question needs all 2 points. If the answer is running long, shorten each point instead of dropping the last one.
 - If you promise a sub-count inside a point (分两层 / 分三层 / 分三类 / 分三步 / 四层楼 / 三件事 / 四个维度), enumerate every one immediately. Writing 「分三层」 and then stopping after the second layer is a failed answer (只写两层就结束视为失败答案).
 - If the question asks for a basis or criterion (依据 / 判断标准), it is its own final numbered point, not a clause inside another point.
-- This multi-part question overrides the earlier 400-character design cap: the hard cap is 620 characters. Target 540-610 characters in total; about 300 characters per point. Do not exceed 620 or the tail will be cut off before the last item. If space is tight, compress each point to one sentence — never drop the last item.
+- CLOSING ANCHOR: after the last numbered point, add exactly one short sentence linking this design to my real project metric and the target role requirement from the JD. Do not attach resume examples inside every numbered point.
+- This multi-part question overrides the earlier 400-character design cap: the hard cap is 620 characters. Do not exceed 620.
 
+
+CLOSING ANCHOR (mandatory): after all numbered points, add exactly one short sentence linking this design to my real project metric and the target role requirement from the JD. Do not attach resume examples inside every numbered point.
 
 Question:
 DeepSeek Harness“一切皆插件”，如果要给它开发一个自定义工具插件，插件需要实现哪些接口？怎么测试它？
@@ -623,13 +625,15 @@ MANDATORY FORMAT:
 - OPENING (mandatory): the question lists 4 dimensions in parentheses. The first sentence of the body must name every one of them — 「针对您提到的 可控性、社区、维护、锁定风险 四个维度，我的看法是……」 — and only then start the numbered points. If a TECH PARSE block appears above, do the tech parse first, then this dimension sentence, then 「1.」.
 - Start the numbered body with 「1.」 (after the required opening sentence). Every item above must appear as its own numbered point; never merge two items into one paragraph.
 - Each point names at least one concrete action; add a short basis or acceptance check (how you know it worked) when space allows.
-- Budget per point: the earlier points must stay near 105 characters each; the final point needs at least 85 characters. If an early point runs long, compress it instead of eating the final point's space.
-- HARD SPLIT: point 1 must not exceed 243 characters; reserve at least 176 characters for the final point. If point 1 is over, cut it immediately rather than losing the final point.
+- Sentence cap per point: strictly 1 to 2 short sentences per numbered point (never exceed 2 periods 「。」 inside one point). Finish all 4 points first before adding any extra detail.
 - Do not stop after the first point or the first two: a 4-item question needs all 4 points. If the answer is running long, shorten each point instead of dropping the last one.
 - If you promise a sub-count inside a point (分两层 / 分三层 / 分三类 / 分三步 / 四层楼 / 三件事 / 四个维度), enumerate every one immediately. Writing 「分三层」 and then stopping after the second layer is a failed answer (只写两层就结束视为失败答案).
 - If the question asks for a basis or criterion (依据 / 判断标准), it is its own final numbered point, not a clause inside another point.
-- This multi-part question overrides the earlier 400-character design cap: the hard cap is 440 characters. Target 360-430 characters in total; about 105 characters per point. Do not exceed 440 or the tail will be cut off before the last item. If space is tight, compress each point to one sentence — never drop the last item.
+- CLOSING ANCHOR: after the last numbered point, add exactly one short sentence linking this design to my real project metric and the target role requirement from the JD. Do not attach resume examples inside every numbered point.
+- This multi-part question overrides the earlier 400-character design cap: the hard cap is 440 characters. Do not exceed 440.
 
+
+CLOSING ANCHOR (mandatory): after all numbered points, add exactly one short sentence linking this design to my real project metric and the target role requirement from the JD. Do not attach resume examples inside every numbered point.
 
 Question:
 自研 vs 用开源 Agent 框架，决策时看哪些因素（可控性、社区、维护、锁定风险）？

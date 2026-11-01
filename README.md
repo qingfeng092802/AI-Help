@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.8-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.9-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-907%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-915%20passing-brightgreen">
 </p>
 
 ![历史记录：每场面试的问答与评分](docs/images/history.png)
@@ -128,6 +128,15 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 | `Alt+Shift+M` / `S` / `X` | 麦克风 / 系统音频 / 静音 |
 
 提示板页有「屏幕共享时隐藏提示板」开关（默认关闭）。开启后，主窗口和提示板都会设置内容保护（Windows 上对应 `WDA_EXCLUDEFROMCAPTURE`），对 Zoom / Teams / 腾讯会议这类系统级画面捕获有效；手机拍屏、外接采集卡不在防护范围内。
+
+## 2.0.9 修复
+
+- design 改为单点收尾锚点：全部编号项写完后只用一句连到真实项目指标和 JD 岗位要求，不再在每个分项里塞简历例证。
+- 分项改用句数约束（每点 1–2 句），并在裁剪器里加编号保护锁：不允许把最后一个 `N.` 及其第一句裁掉。
+- project 首句改为「架构 + 结果」复合句；「简历里的/你做的项目/平台」优先判 project，Q1 不再被 concept 抢走。
+- DeepSeek 流式响应接入 `usage`，打印真实 `[KV-Cache] Hit` 命中率；评分调用显式 `temperature: 0`。
+- 同一 10 题两跑：2.0.8 均分 80.05，2.0.9 均分 81.00；Q5 +10、Q7 +15.5、Q8 +9、Q10 持平，Q9 一次早停拉低均值。
+- 单测 915 / 915，e2e 24 / 24；完整对比见 `docs/PROMPT-COMPARISON-2.0.8-vs-2.0.9.md`。
 
 ## 2.0.8 修复
 
@@ -277,7 +286,7 @@ NESER STORES      -> vector store
 
 | 判据 | 范围 / 方法 | 读数 | 日期 |
 | --- | --- | --- | --- |
-| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 907 / 907 | 2026-10-31 |
+| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 915 / 915 | 2026-10-31 |
 | UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 24 / 24 | 2026-10-31 |
 | 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |
