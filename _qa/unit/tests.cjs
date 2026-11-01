@@ -31696,6 +31696,7 @@ var BEHAVIORAL = /(冲突|失败|团队|最难|挑战|压力|缺点|优点|不�
 var PROJECT = /(讲讲.{0,10}项目|讲(一下|一讲).{0,6}项目|说说.{0,6}项目|说(一下|一说).{0,6}项目|聊聊.{0,6}项目|聊(一下|一聊).{0,6}项目|介绍.{0,6}项目|项目经历|做(过|了).{0,6}项目|(哪些|什么|啥|几个)项目|最有代表性的.{0,6}项目|项目介绍|详细.{0,4}项目|展开.{0,4}项目|深挖)/;
 var COMPANY = /(对(我们|贵|你们|咱们)(公司|团队|这边)|(了解|知道|听说|关注)(过)?(我们|贵|你们|咱们)(公司|团队)|为什么(想|要)?(来|选择|加入|投)(我们|贵公司|贵司|咱们)|(我们|贵|你们|咱们)(公司|团队)(的)?(业务|产品|方向|情况|印象))/;
 var FIT = /(为什么(想|要)?(加入|选择|来|投)|为什么选择(我们|贵司|贵公司|这个岗位|这个团队|这个方向)|求职动机|为什么想进|选择我们的理由|为什么对我们公司感兴趣|为什么想加入|公开课方向|(岗位|方向).{0,8}区别)/;
+var RESUME_OWN_PROJECT = /(简历里|简历中的|你(?:做|主创|负责)的|你的).{0,40}(项目|平台|系统)/;
 var CONCEPT_TRIGGER = /(你了解|了解.*吗|是什么|什么是|有什么区别|和.*区别|有些?什么区别|解决了什么问题|核心机制|原理是什么|异同|怎么理解|有何不同|有什么不同|怎么通信|怎么协作|怎么配合|怎么工作|如何防止|怎么防止|怎样防止)/;
 var CONCEPT_SUBJECT = /(MCP|A2A|LangGraph|LangChain|CrewAI|AutoGen|ADK|Harness|Agent\s*Skills|Skill|OpenClaw|DeepSeek|Qwen|Transformer|RAG|Function\s*Calling|ReAct|Agent|SSE|API|Python|GIL|asyncio|MySQL|Redis|SQLite|数据库|索引|框架|协议|模型|算法|技术|Prompt|Memory)/i;
 var CONCEPT_NEGATIVE = /(怎么设计|怎么搭建|方案设计|架构设计|落地|评估|设计成)/;
@@ -31715,6 +31716,7 @@ function classifyQuestionType(input) {
   if (ALGORITHM.test(core)) return "algorithm";
   if (FIT.test(core)) return "fit";
   if (COMPANY.test(core)) return "company";
+  if (RESUME_OWN_PROJECT.test(core)) return "project";
   if (isConceptQuestion(core)) return "concept";
   if (hasParentheticalPartList(text)) return "design";
   if (ACTION_TASK.test(core)) return "design";
@@ -31919,6 +31921,28 @@ function fillByClause(sentence, budget) {
 function containsCodeFence(text) {
   return String(text ?? "").includes("```");
 }
+function numberedItemMarkers(text) {
+  const source = String(text ?? "");
+  const markers = [];
+  const pattern = /(?:^|[\s。；;！？!?])[\t ]*([1-9]\d*)\.\s+/g;
+  for (const match of source.matchAll(pattern)) {
+    const raw = match[1];
+    const index = (match.index ?? 0) + match[0].indexOf(raw);
+    markers.push({ index, number: Number(raw) });
+  }
+  return markers;
+}
+function trimWouldDropLastNumberedItem(source, out) {
+  const markers = numberedItemMarkers(source);
+  if (markers.length < 2) return false;
+  const outMarkers = numberedItemMarkers(out);
+  if (outMarkers.length < markers.length) return true;
+  const last2 = markers[markers.length - 1];
+  const tail = source.slice(last2.index);
+  const sentenceEnd = tail.search(/[。！？!?；;\n]/);
+  const firstSentenceEnd = sentenceEnd >= 0 ? last2.index + sentenceEnd + 1 : source.length;
+  return countAnswerChars(out) < countAnswerChars(source.slice(0, firstSentenceEnd));
+}
 function trimToCharBudget(text, maxChars) {
   const source = String(text ?? "").trim();
   if (!source || maxChars <= 0) return { text: source, trimmed: false };
@@ -31937,6 +31961,9 @@ function trimToCharBudget(text, maxChars) {
     out = next;
   }
   if (!out) return { text: source, trimmed: false };
+  if (trimWouldDropLastNumberedItem(source, out)) {
+    return { text: source, trimmed: false };
+  }
   out = out.replace(DANGLING, "");
   if (!SENTENCE_END.test(out)) out += "\u3002";
   return { text: out, trimmed: out !== source };
@@ -32284,7 +32311,7 @@ var QUESTION_TYPE_BLOCKS = {
 - FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do NOT open with or make my resume projects or existing tech stack the main body.
 - If the question names a specific new technology (Youtu-Agent, Claude-plugins, etc.), the subject must be that technology. Never replace it with my old stack or use my project as a shell.
 - If the question embeds a specific open-source project/new term (claude-mem, context-mode), first objectively parse its core mechanism; if you lack details, say \u300C\u6211\u63A8\u6D4B\u5B83\u7684\u6838\u5FC3\u673A\u5236\u662F\u2026\u2026\u300D and then design. Never one-line dismiss.
-- Only after the general design is complete, and only when one of my past projects directly supports a criterion, add ONE short example at the end of that criterion: \u300C\u4E3E\u4F8B\u6765\u8BF4\uFF0C\u5728\u6211\u4E4B\u524D\u7684\u9879\u76EE\u4E2D\u2026\u2026\u300D. The resume must not be the opening or the main body.
+- CLOSING ANCHOR (mandatory for design/evaluation): after completing all numbered points, close with exactly ONE short sentence connecting the design to my real project metric (e.g., Trinity) AND the target role requirement from the JD (e.g., \u6848\u4F8B\u4EA4\u4ED8 / \u5DE5\u7A0B\u843D\u5730). Do not attach resume examples inside every numbered point.
 - If a number, parameter, threshold or configuration is not in my resume, mark it explicitly as an assumption: \u300C\u5047\u8BBE\u91C7\u7528\u2026\u300D/\u300C\u901A\u5E38\u6211\u4F1A\u8BBE\u7F6E\u4E3A\u2026\u300D. Never present it as a past fact.
 - No headings or bullets; numbered 1. 2. 3. is allowed for multi-part questions. If the question has two or more distinct requirements, the answer MUST start with \u300C1.\u300D and enumerate every item; do not collapse into prose. A complete fenced code block is allowed when it clarifies the design, and must not be cut in the middle.
 - For a case, demo or rollout question, cover what you show, how you verify it, and one failure or edge case with the fallback. End with the decision criterion or acceptance standard.
@@ -32315,7 +32342,7 @@ var QUESTION_TYPE_BLOCKS = {
 - Use MY name and MY projects from the context above \u2014 never copy a name or a project out of this example.`,
   project: `QUESTION TYPE \u2014 PROJECT WALKTHROUGH\uFF08\u957F\u7B54\uFF0C\u552F\u4E00\u5141\u8BB8\u957F\u7BC7\u7684\u9898\u578B\uFF09
 - The interviewer wants the whole project in depth. Here a long, structured monologue IS the correct answer \u2014 but every paragraph must carry a fact.
-- Open with the single strongest quantified result from the project (scale, score, latency or cost) in the first sentence; then unpack the six beats below. The first sentence must carry that result metric, not a structural count like \u4E09\u4E2A\u89D2\u8272 or \u56DB\u5C42.
+- PROJECT FIRST SENTENCE RULE: open with a compound sentence that names the core architecture AND immediately states the headline quantified result in the very first sentence \u2014 e.g., \u300CX \u9879\u76EE\u662F\u4E00\u4E2A\u57FA\u4E8E\u72B6\u6001\u673A\u7F16\u6392\u7684\u591A Agent \u8BC4\u6D4B\u7CFB\u7EDF\uFF0C\u6838\u5FC3\u6210\u679C\u662F\u5C06\u5355\u6B21\u8BC4\u6D4B\u8017\u65F6\u538B\u964D\u4E86 XX%\uFF08\u6216\u51C6\u786E\u7387\u8FBE\u5230 0.9952\uFF09\u3002\u300D Never end the first sentence with architecture alone.
 - Do not claim sole ownership; use my actual role from the resume (e.g., \u4E3B\u521B/\u6838\u5FC3\u5F00\u53D1). Never say \u5B8C\u5168\u662F\u6211\u4E00\u4E2A\u4EBA / \u6CA1\u6709\u56E2\u961F or invent a team size.
 - For multi-part questions, numbered 1. 2. 3. is allowed; otherwise no headings, no Markdown, no bullet points.
 - Cover these six beats, in this order, in natural speech (no headings, no Markdown, no bullet points):
@@ -32398,6 +32425,9 @@ var DEFINITION_FIRST_TYPES = /* @__PURE__ */ new Set([
   "general"
 ]);
 function buildFirstSentenceRule(questionType) {
+  if (questionType === "project") {
+    return "\n\nPROJECT FIRST SENTENCE RULE: open with a compound sentence that names the core architecture AND immediately states the headline quantified result in the very first sentence \u2014 e.g., \u300CX \u9879\u76EE\u662F\u4E00\u4E2A\u57FA\u4E8E\u72B6\u6001\u673A\u7F16\u6392\u7684\u591A Agent \u8BC4\u6D4B\u7CFB\u7EDF\uFF0C\u6838\u5FC3\u6210\u679C\u662F\u5C06\u5355\u6B21\u8BC4\u6D4B\u8017\u65F6\u538B\u964D\u4E86 XX%\uFF08\u6216\u51C6\u786E\u7387\u8FBE\u5230 0.9952\uFF09\u3002\u300D Never end the first sentence with architecture alone.";
+  }
   if (QUANTIFIED_FIRST_TYPES.has(questionType)) {
     return "\n\nFIRST SENTENCE RULE: the first sentence must be the core conclusion AND must contain at least one quantified detail (30%, 200ms, 2\u4E2A, 3\u4EBA, 400 \u6BEB\u79D2). Only use a number that the facts support; if no number is supported, use the most concrete specific fact available \u2014 never invent a metric.";
   }
@@ -32583,9 +32613,20 @@ var EXPERIENCE_FIRST_TYPES = /* @__PURE__ */ new Set([
 ]);
 function buildExperienceFirstSentenceDirective(questionType) {
   if (!EXPERIENCE_FIRST_TYPES.has(questionType)) return "";
+  if (questionType === "project") {
+    return `
+
+PROJECT FIRST SENTENCE RULE: open with a compound sentence that names the core architecture AND immediately states the headline quantified result in the very first sentence \u2014 e.g., \u300CX \u9879\u76EE\u662F\u4E00\u4E2A\u57FA\u4E8E\u72B6\u6001\u673A\u7F16\u6392\u7684\u591A Agent \u8BC4\u6D4B\u7CFB\u7EDF\uFF0C\u6838\u5FC3\u6210\u679C\u662F\u5C06\u5355\u6B21\u8BC4\u6D4B\u8017\u65F6\u538B\u964D\u4E86 XX%\uFF08\u6216\u51C6\u786E\u7387\u8FBE\u5230 0.9952\uFF09\u3002\u300D Never end the first sentence with architecture alone.`;
+  }
   return `
 
 FIRST SENTENCE: the first sentence must contain one real result metric from the project (scale, score, latency, cost, years), not a structural count like \u4E09\u4E2A\u89D2\u8272 or \u56DB\u5C42. Do not open with a definition or architecture overview.`;
+}
+function buildDesignClosingDirective(questionType) {
+  if (questionType !== "design") return "";
+  return `
+
+CLOSING ANCHOR (mandatory): after all numbered points, add exactly one short sentence linking this design to my real project metric and the target role requirement from the JD. Do not attach resume examples inside every numbered point.`;
 }
 function buildMultiPartDirective(rawText, questionType) {
   if (!MULTI_PART_TYPES.has(questionType)) return "";
@@ -32595,13 +32636,9 @@ function buildMultiPartDirective(rawText, questionType) {
   const design = questionType === "design";
   const techs = detectNamedTechs(rawText);
   const cap = charBudgetForParts(questionType, parts.length, techs.length > 0);
-  const targetLow = Math.max(240, cap - 80);
-  const targetHigh = cap - 10;
-  const perPoint = Math.floor((cap - 20) / parts.length);
-  const finalFloor = Math.max(60, perPoint - 20);
-  const firstCap = Math.ceil(cap * 0.55);
-  const finalReserve = Math.floor(cap * 0.4);
-  const lengthRule = design ? `- This multi-part question overrides the earlier 400-character design cap: the hard cap is ${cap} characters. Target ${targetLow}-${targetHigh} characters in total; about ${perPoint} characters per point. Do not exceed ${cap} or the tail will be cut off before the last item. If space is tight, compress each point to one sentence \u2014 never drop the last item.
+  const lengthRule = design ? `- This multi-part question overrides the earlier 400-character design cap: the hard cap is ${cap} characters. Do not exceed ${cap}.
+` : "";
+  const closingAnchor = design ? `- CLOSING ANCHOR: after the last numbered point, add exactly one short sentence linking this design to my real project metric and the target role requirement from the JD. Do not attach resume examples inside every numbered point.
 ` : "";
   const cnCount = ["\u96F6", "\u4E00", "\u4E8C", "\u4E09", "\u56DB", "\u4E94", "\u516D", "\u4E03", "\u516B", "\u4E5D", "\u5341"][parts.length] ?? String(parts.length);
   const openingRule = hasParentheticalPartList(rawText) ? `- OPENING (mandatory): the question lists ${parts.length} dimensions in parentheses. The first sentence of the body must name every one of them \u2014 \u300C\u9488\u5BF9\u60A8\u63D0\u5230\u7684 ${parts.join("\u3001")} ${cnCount}\u4E2A\u7EF4\u5EA6\uFF0C\u6211\u7684\u770B\u6CD5\u662F\u2026\u2026\u300D \u2014 and only then start the numbered points. If a TECH PARSE block appears above, do the tech parse first, then this dimension sentence, then \u300C1.\u300D.
@@ -32614,18 +32651,18 @@ ${skeleton}
 MANDATORY FORMAT:
 ${openingRule}- Start the numbered body with \u300C1.\u300D (after the required opening sentence). Every item above must appear as its own numbered point; never merge two items into one paragraph.
 - Each point names at least one concrete action; add a short basis or acceptance check (how you know it worked) when space allows.
-- Budget per point: the earlier points must stay near ${perPoint} characters each; the final point needs at least ${finalFloor} characters. If an early point runs long, compress it instead of eating the final point's space.
-- HARD SPLIT: point 1 must not exceed ${firstCap} characters; reserve at least ${finalReserve} characters for the final point. If point 1 is over, cut it immediately rather than losing the final point.
+- Sentence cap per point: strictly 1 to 2 short sentences per numbered point (never exceed 2 periods \u300C\u3002\u300D inside one point). Finish all ${parts.length} points first before adding any extra detail.
 - Do not stop after the first point or the first two: a ${parts.length}-item question needs all ${parts.length} points. If the answer is running long, shorten each point instead of dropping the last one.
 - If you promise a sub-count inside a point (\u5206\u4E24\u5C42 / \u5206\u4E09\u5C42 / \u5206\u4E09\u7C7B / \u5206\u4E09\u6B65 / \u56DB\u5C42\u697C / \u4E09\u4EF6\u4E8B / \u56DB\u4E2A\u7EF4\u5EA6), enumerate every one immediately. Writing \u300C\u5206\u4E09\u5C42\u300D and then stopping after the second layer is a failed answer (\u53EA\u5199\u4E24\u5C42\u5C31\u7ED3\u675F\u89C6\u4E3A\u5931\u8D25\u7B54\u6848).
 - If the question asks for a basis or criterion (\u4F9D\u636E / \u5224\u65AD\u6807\u51C6), it is its own final numbered point, not a clause inside another point.
-` + lengthRule;
+` + closingAnchor + lengthRule;
 }
 function buildQuestionPrompt(rawText, answerLanguage = "zh-CN", codeLanguage = "python", questionType = "general") {
   const lower = rawText.toLowerCase();
   const techParse = buildNamedTechDirective(rawText, questionType);
   const multiPart = buildMultiPartDirective(rawText, questionType);
   const experienceFirst = buildExperienceFirstSentenceDirective(questionType);
+  const designClosing = buildDesignClosingDirective(questionType);
   const languageInstruction = answerLanguage === "zh-CN" ? "\u5FC5\u987B\u7528\u4E2D\u6587\u56DE\u7B54\u3002" : "Answer in English.";
   const algorithm = isAlgorithmQuestion(rawText);
   const isBaguwen = [
@@ -32671,7 +32708,7 @@ ${languageInstruction}
 Do not use Markdown headings, bold, or bullet points; the numbered 1. 2. 3. structure required below is the only allowed list format.
 Answer every required item in order, and give each item a concrete action or reason.
 If the question asks for code, include complete runnable ${codeLanguage} code in a fenced block.
-Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}
+Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}
 
 Question:
 ${rawText}`;
@@ -32685,7 +32722,7 @@ Start with a one-sentence definition or core concept.
 Then explain the key mechanism or principle in 2-3 sentences.
 If relevant, briefly mention a real use case or example.
 Length is governed by the character cap in the system prompt \u2014 do not pad to reach it, and do not stop before the mechanism is actually explained.
-Sound confident and conversational.${techParse}${multiPart}${experienceFirst}
+Sound confident and conversational.${techParse}${multiPart}${experienceFirst}${designClosing}
 
 Question:
 ${rawText}`;
@@ -32698,7 +32735,7 @@ complete runnable ${codeLanguage} code in a fenced markdown block beginning with
 For a non-coding interview question, give a spoken answer without inventing code.
 Back at least one claim with a concrete fact \u2014 a project, a tool, or a number.
 Length is governed by the character cap in the system prompt.
-Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}
+Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}
 
 Captured text:
 ${rawText}`;
@@ -32743,6 +32780,19 @@ Do not include any text outside the JSON object.
 
 Return exactly this shape:
 {"score":0,"dimensions":{"content":0,"structure":0,"specificity":0,"fit":0},"feedback":"...","suggestedAnswer":"..."}`;
+}
+
+// src/main/ai/index.ts
+function formatCacheUsage(usage, label = "unknown") {
+  if (!usage || typeof usage !== "object") return null;
+  const record = usage;
+  const details = record.prompt_tokens_details;
+  const cached = details && typeof details === "object" ? Number(details.cached_tokens ?? 0) : 0;
+  const hitTokens = Number(record.prompt_cache_hit_tokens ?? cached ?? 0);
+  const totalPromptTokens = Number(record.prompt_tokens ?? 0);
+  if (!Number.isFinite(totalPromptTokens) || totalPromptTokens <= 0) return null;
+  const hitRate = (hitTokens / totalPromptTokens * 100).toFixed(1);
+  return `[KV-Cache] Hit: ${hitTokens}/${totalPromptTokens} tokens (${hitRate}%) | Type: ${label}`;
 }
 
 // src/main/store/migrate.ts
@@ -35238,8 +35288,8 @@ async function main() {
   const projectUserPrompt = buildQuestionPrompt("\u8BF7\u4ECB\u7ECD\u4E00\u4E0B\u4F60\u7684\u9879\u76EE\u3002", "zh-CN", "python", "project");
   const conceptUserPrompt = buildQuestionPrompt("MCP \u548C A2A \u7684\u533A\u522B", "zh-CN", "python", "concept");
   ok(
-    "\u7ECF\u5386\u7C7B\u7528\u6237\u6D88\u606F\u5F3A\u5236\u9996\u53E5\u5E26\u6570\u5B57",
-    projectUserPrompt.includes("FIRST SENTENCE: the first sentence must contain one real result metric") && !conceptUserPrompt.includes("FIRST SENTENCE: the first sentence must contain one real result metric")
+    "\u9879\u76EE\u9898\u7528\u6237\u6D88\u606F\u5F3A\u5236\u67B6\u6784+\u7ED3\u679C\u590D\u5408\u9996\u53E5",
+    projectUserPrompt.includes("PROJECT FIRST SENTENCE RULE") && projectUserPrompt.includes("Never end the first sentence with architecture alone") && !conceptUserPrompt.includes("PROJECT FIRST SENTENCE RULE")
   );
   ok(
     "\u4ECE\u7B80\u5386/JD \u63A8\u65AD\u4E3B\u529B\u8BED\u8A00",
@@ -35337,6 +35387,18 @@ async function main() {
     });
     ok(`${type} \u7CFB\u7EDF\u63D0\u793A\u8BCD\u65E0\u95EE\u53F7\u6B8B\u7559`, !/[?？]/.test(prompt));
   }
+  ok(
+    "KV cache \u65E5\u5FD7\u8BFB\u53D6 DeepSeek \u547D\u4E2D\u5B57\u6BB5",
+    formatCacheUsage({ prompt_tokens: 1e3, prompt_cache_hit_tokens: 850 }, "design") === "[KV-Cache] Hit: 850/1000 tokens (85.0%) | Type: design"
+  );
+  ok(
+    "KV cache \u65E5\u5FD7\u517C\u5BB9 cached_tokens \u5B57\u6BB5",
+    formatCacheUsage(
+      { prompt_tokens: 2e3, prompt_tokens_details: { cached_tokens: 1500 } },
+      "project"
+    )?.includes("1500/2000") === true
+  );
+  ok("\u6CA1\u6709 usage \u65F6\u4E0D\u6253\u65E5\u5FD7", formatCacheUsage(null, "design") === null);
   const definitionPrompt = buildSystemPrompt({ context: "", knowledgeBases: [], activeIDs: [], questionType: "technical" });
   const quantifiedPrompt = buildSystemPrompt({ context: "", knowledgeBases: [], activeIDs: [], questionType: "project" });
   const metricGreetingPrompt = buildSystemPrompt({ context: "", knowledgeBases: [], activeIDs: [], questionType: "greeting" });
@@ -35345,8 +35407,18 @@ async function main() {
     definitionPrompt.includes("FIRST SENTENCE RULE") && definitionPrompt.includes("core definition or conclusion") && !definitionPrompt.includes("quantified detail")
   );
   ok(
-    "\u7ECF\u5386\u7C7B\u9996\u53E5\u5F3A\u5236\u91CF\u5316\u7EC6\u8282",
-    quantifiedPrompt.includes("FIRST SENTENCE RULE") && quantifiedPrompt.includes("quantified detail") && quantifiedPrompt.includes("strongest quantified result")
+    "\u9879\u76EE\u9898\u9996\u53E5\u7528\u67B6\u6784+\u7ED3\u679C\u590D\u5408\u53E5",
+    quantifiedPrompt.includes("PROJECT FIRST SENTENCE RULE") && quantifiedPrompt.includes("Never end the first sentence with architecture alone")
+  );
+  const behavioralFirstPrompt = buildSystemPrompt({
+    context: "",
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: "behavioral"
+  });
+  ok(
+    "\u5176\u4ED6\u7ECF\u5386\u7C7B\u9996\u53E5\u4ECD\u5F3A\u5236\u91CF\u5316\u7EC6\u8282",
+    behavioralFirstPrompt.includes("FIRST SENTENCE RULE") && behavioralFirstPrompt.includes("quantified detail")
   );
   ok(
     "\u81EA\u6211\u4ECB\u7ECD\u9996\u53E5\u5FC5\u987B\u5E26\u4E00\u4E2A\u6570\u5B57",
@@ -36136,6 +36208,16 @@ async function main() {
   ok(
     "\u9879\u76EE\u4ECB\u7ECD\u8D85\u51FA\u4ECD\u4F1A\u88AB\u622A\u65AD",
     trimToCharBudget("\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D\u5341\u3002".repeat(120), QUESTION_BUDGETS.project.maxChars).trimmed === true
+  );
+  const numberedLong = `1. ${"\u7532".repeat(30)}\u30022. ${"\u4E59".repeat(30)}\u30023. ${"\u4E19".repeat(30)}\u3002`;
+  const numberedTrim = trimToCharBudget(numberedLong, 80);
+  ok(
+    "\u7F16\u53F7\u9879\u4FDD\u62A4\u9501\uFF1A\u4E0D\u628A\u6700\u540E\u4E00\u9879\u88C1\u6389",
+    numberedTrim.trimmed === false && numberedTrim.text.includes("3. ")
+  );
+  ok(
+    "\u9884\u7B97\u5185\u7684\u7F16\u53F7\u9879\u4E0D\u89E6\u53D1\u4FDD\u62A4\u9501",
+    trimToCharBudget("1. \u7532\u30022. \u4E59\u30023. \u4E19\u3002", 100).trimmed === false
   );
   ok(
     "\u4E8B\u5B9E\u9898\u9884\u7B97 \u226460 \u5B57",
@@ -38077,7 +38159,7 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   );
   ok(
     "\u8BBE\u8BA1\u9898\u6BCF\u4E2A\u5224\u65AD\u6807\u51C6\u5FC5\u987B\u5199\u5224\u5B9A\u53E5",
-    designPromptFull.includes("every criterion needs its own decision rule") && designPromptFull.includes("For a judgment question") && designPromptFull.includes("For a pipeline or production question")
+    designPromptFull.includes("every criterion needs its own decision rule") && designPromptFull.includes("For a judgment question") && designPromptFull.includes("For a pipeline or production question") && designPromptFull.includes("CLOSING ANCHOR") && designPromptFull.includes("Do not attach resume examples inside every numbered point") && !designPromptFull.includes("add ONE short example at the end of that criterion")
   );
   ok(
     "\u8BBE\u8BA1\u9898\u5DF2\u6CDB\u5316\uFF0C\u4E0D\u518D\u786C\u7F16\u7801 Trinity/LangGraph",
@@ -38149,7 +38231,7 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   );
   ok(
     "Q5 \u7528\u6237\u6D88\u606F\u5F3A\u5236\u9010\u9879\u7F16\u53F7",
-    q5UserPrompt.includes("REQUIRED PARTS") && q5UserPrompt.includes("1. \u6CA1\u542C\u61C2") && q5UserPrompt.includes("2. \u8DD1\u4E0D\u901A") && q5UserPrompt.includes("MANDATORY FORMAT") && q5UserPrompt.includes("Start the numbered body with") && q5UserPrompt.includes("340-410 characters") && q5UserPrompt.includes("Do not exceed 420") && q5UserPrompt.includes("overrides the earlier 400-character design cap")
+    q5UserPrompt.includes("REQUIRED PARTS") && q5UserPrompt.includes("1. \u6CA1\u542C\u61C2") && q5UserPrompt.includes("2. \u8DD1\u4E0D\u901A") && q5UserPrompt.includes("MANDATORY FORMAT") && q5UserPrompt.includes("Start the numbered body with") && q5UserPrompt.includes("Do not exceed 420") && q5UserPrompt.includes("Sentence cap per point") && q5UserPrompt.includes("CLOSING ANCHOR") && q5UserPrompt.includes("overrides the earlier 400-character design cap")
   );
   const q11UserPrompt = buildQuestionPrompt(
     '\u5B98\u7F51\u8981\u4E0A\u7EBF\u4E00\u4E2A"AI \u8BFE\u7A0B\u52A9\u624B"\u5165\u53E3\uFF0C\u4ECE\u9700\u6C42\u5230\u4E0A\u7EBF\u4F60\u600E\u4E48\u89C4\u5212\uFF08\u63A5\u53E3\u3001\u524D\u7AEF\u3001\u8054\u8C03\u3001\u6D4B\u8BD5\u3001\u76D1\u63A7\uFF09\uFF1F',
@@ -38159,7 +38241,7 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   );
   ok(
     "Q11 \u5206\u70B9\u9AA8\u67B6\u4FDD\u7559\u76D1\u63A7\u5E76\u9650\u5236\u603B\u957F",
-    q11UserPrompt.includes("5. \u76D1\u63A7") && q11UserPrompt.includes("Do not exceed 460") && q11UserPrompt.includes("never drop the last item")
+    q11UserPrompt.includes("5. \u76D1\u63A7") && q11UserPrompt.includes("Do not exceed 460") && q11UserPrompt.includes("Sentence cap per point") && q11UserPrompt.includes("CLOSING ANCHOR")
   );
   ok(
     "\u591A\u5206\u9879 design \u9884\u7B97\u968F\u5206\u9879\u6570\u653E\u5BBD",
@@ -38311,7 +38393,7 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   );
   ok(
     "Q7 \u5148\u89E3\u6790 Harness \u518D\u5199\u63A5\u53E3\u4E0E\u6D4B\u8BD5",
-    q7Prompt.includes("TECH PARSE") && q7Prompt.includes("DeepSeek Harness") && q7Prompt.includes("REQUIRED PARTS") && q7Prompt.includes("\u6D4B\u8BD5\u5B83") && q7Prompt.includes("final point needs at least") && q7Prompt.includes("HARD SPLIT") && q7Prompt.includes("\u5206\u4E09\u5C42") && q7Prompt.includes("\u53EA\u5199\u4E24\u5C42\u5C31\u7ED3\u675F\u89C6\u4E3A\u5931\u8D25\u7B54\u6848")
+    q7Prompt.includes("TECH PARSE") && q7Prompt.includes("DeepSeek Harness") && q7Prompt.includes("REQUIRED PARTS") && q7Prompt.includes("\u6D4B\u8BD5\u5B83") && q7Prompt.includes("Sentence cap per point") && q7Prompt.includes("strictly 1 to 2 short sentences") && q7Prompt.includes("CLOSING ANCHOR") && q7Prompt.includes("\u5206\u4E09\u5C42") && q7Prompt.includes("\u53EA\u5199\u4E24\u5C42\u5C31\u7ED3\u675F\u89C6\u4E3A\u5931\u8D25\u7B54\u6848")
   );
   const q3Prompt = buildQuestionPrompt(
     "\u62FF\u5230 Qwen3.8-Flash-Next \u8FD9\u7C7B\u591A\u6A21\u6001 MoE \u6743\u91CD\uFF0C\u4ECE\u4E0B\u8F7D\u5230\u4E0A\u7EBF\u4E00\u4E2A\u53EF\u7528\u7684\u63A8\u7406\u670D\u52A1\uFF0C\u5B8C\u6574\u6D41\u7A0B\u600E\u4E48\u8D70\uFF1F\uFF08\u6743\u91CD\u683C\u5F0F\u3001\u63A8\u7406\u6846\u67B6\u3001\u91CF\u5316\u3001API \u5C01\u88C5\uFF09",
@@ -38392,6 +38474,16 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   eq("Q58 A2A \u6982\u5FF5 \u2192 concept", cls3("\u4EC0\u4E48\u662F A2A \u534F\u8BAE\uFF1F\u5B83\u548C MCP \u5404\u81EA\u89E3\u51B3\u4EC0\u4E48\u95EE\u9898\uFF1F"), "concept");
   eq("Q29 \u516C\u5F00\u8BFE\u5C97\u4F4D\u533A\u522B \u2192 fit", cls3('\u4F60\u600E\u4E48\u7406\u89E3"\u516C\u5F00\u8BFE\u65B9\u5411"\u8FD9\u4E2A\u5C97\u4F4D\u548C\u7EAF\u5F00\u53D1\u5C97\u4F4D\u7684\u533A\u522B\uFF1F'), "fit");
   eq("Q18 \u9879\u76EE\u9898 \u2192 project", cls3("\u4F60\u505A\u8FC7\u54EA\u4E9B AI \u5C0F\u9879\u76EE\uFF1F\u8BB2\u4E00\u4E2A\u4F60\u9047\u5230\u7684\u6700\u96BE\u7684\u95EE\u9898\u3002"), "project");
+  eq(
+    "\u7B80\u5386\u91CC\u7684 Trinity \u67B6\u6784\u9898 \u2192 project",
+    cls3("\u5148\u4ECB\u7ECD\u4E00\u4E0B\u4F60\u7B80\u5386\u91CC\u7684 Trinity \u591A Agent \u534F\u4F5C\u4E0E RAG \u8BC4\u6D4B\u5E73\u53F0\uFF1A\u6574\u4F53\u67B6\u6784\u662F\u4EC0\u4E48\u6837\uFF1FPlanner\u3001Executor\u3001Reviewer \u7684\u804C\u8D23\u600E\u4E48\u5212\u5206\uFF0C\u4E3A\u4EC0\u4E48\u62C6\u6210\u4E09\u4E2A\u89D2\u8272\u800C\u4E0D\u662F\u4E00\u4E2A\u5927\u7684 Agent\uFF1F"),
+    "project"
+  );
+  eq(
+    "\u53CD AI \u5473\u8BBE\u8BA1 Skill \u2192 design",
+    cls3('hallmark\u3001impeccable \u8FD9\u7C7B"\u53CD AI \u5473"\u7684\u8BBE\u8BA1 Skill \u5F88\u706B\uFF0C\u5982\u679C\u8BB2\u5E08\u8981\u6C42\u4F60\u505A\u7684\u516C\u5F00\u8BFE\u6848\u4F8B"\u4E0D\u80FD\u6709 AI \u5473"\uFF0C\u4F60\u4F1A\u4ECE\u54EA\u4E9B\u7EF4\u5EA6\u81EA\u68C0\uFF1F'),
+    "design"
+  );
   eq("Q21 \u67B6\u6784 \u2192 design", cls3('"\u4E00\u5207\u7686\u63D2\u4EF6"\u7684\u67B6\u6784\u6709\u4EC0\u4E48\u597D\u5904\uFF1F'), "design");
   eq(
     "Q25 \u5361\u70B9\u6545\u4E8B \u2192 behavioral",

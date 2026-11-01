@@ -193,6 +193,13 @@ const FIT =
  * 技术知识，不因为简历里没写就装不懂；只有当题目带「怎么设计/怎么搭建/评估」
  * 这类设计动作时，才让位给 design。
  */
+/**
+ * 明确指向候选人自己做过的项目/平台：即使题目用了「是什么样/职责怎么划分」
+ * 这种概念句式，也应该走 project，而不是 concept。
+ */
+const RESUME_OWN_PROJECT =
+  /(简历里|简历中的|你(?:做|主创|负责)的|你的).{0,40}(项目|平台|系统)/
+
 const CONCEPT_TRIGGER =
   /(你了解|了解.*吗|是什么|什么是|有什么区别|和.*区别|有些?什么区别|解决了什么问题|核心机制|原理是什么|异同|怎么理解|有何不同|有什么不同|怎么通信|怎么协作|怎么配合|怎么工作|如何防止|怎么防止|怎样防止)/
 const CONCEPT_SUBJECT =
@@ -276,6 +283,7 @@ export function classifyQuestionType(input: QuestionTypeInput): QuestionType {
   if (ALGORITHM.test(core)) return 'algorithm'
   if (FIT.test(core)) return 'fit'
   if (COMPANY.test(core)) return 'company'
+  if (RESUME_OWN_PROJECT.test(core)) return 'project'
   if (isConceptQuestion(core)) return 'concept'
   // 用原始 text：core 会剥掉括号，Q9 的“（可控性、社区、维护、锁定风险）”就没了
   if (hasParentheticalPartList(text)) return 'design'
@@ -763,6 +771,42 @@ function containsCodeFence(text: string): boolean {
 }
 
 /**
+ * 编号项位置：`1.` / `2.` / `3.`，允许出现在行首、句号后或空白后。
+ * 用来保护「第 N 项」不被整句裁剪切掉。
+ */
+function numberedItemMarkers(text: string): Array<{ index: number; number: number }> {
+  const source = String(text ?? '')
+  const markers: Array<{ index: number; number: number }> = []
+  const pattern = /(?:^|[\s。；;！？!?])[\t ]*([1-9]\d*)\.\s+/g
+  for (const match of source.matchAll(pattern)) {
+    const raw = match[1]
+    const index = (match.index ?? 0) + match[0].indexOf(raw)
+    markers.push({ index, number: Number(raw) })
+  }
+  return markers
+}
+
+/**
+ * 裁剪保护锁：如果裁剪会把最后一个编号项（含它的第一句）切掉，整段放行。
+ *
+ * 2026-10-31 实测：Q7 的三条判断标准常被 400 字上限从句号处砍掉第 3 条，
+ * 评分器直接按「漏答一个必答项」扣到 60-74 档，导致同题 82 与 58 的巨幅波动。
+ * 宁可让答案多几十字，也不允许把编号项整个砍没。
+ */
+function trimWouldDropLastNumberedItem(source: string, out: string): boolean {
+  const markers = numberedItemMarkers(source)
+  if (markers.length < 2) return false
+  const outMarkers = numberedItemMarkers(out)
+  if (outMarkers.length < markers.length) return true
+  const last = markers[markers.length - 1]
+  const tail = source.slice(last.index)
+  const sentenceEnd = tail.search(/[。！？!?；;\n]/)
+  const firstSentenceEnd =
+    sentenceEnd >= 0 ? last.index + sentenceEnd + 1 : source.length
+  return countAnswerChars(out) < countAnswerChars(source.slice(0, firstSentenceEnd))
+}
+
+/**
  * 按句截断到字数上限。
  *
  * 为什么需要硬截断：真实测试（2026-10-19，DeepSeek）里，提示词写了
@@ -813,6 +857,9 @@ export function trimToCharBudget(text: string, maxChars: number): TrimResult {
     out = next
   }
   if (!out) return { text: source, trimmed: false }
+  if (trimWouldDropLastNumberedItem(source, out)) {
+    return { text: source, trimmed: false }
+  }
   // 切在「；」「，」上会留下悬空停顿，抹掉再补句号，读起来才像一句话
   out = out.replace(DANGLING, '')
   if (!SENTENCE_END.test(out)) out += '。'

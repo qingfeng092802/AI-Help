@@ -61,6 +61,7 @@ import {
   knowledgeBaseTextWithStats,
   QUESTION_TYPE_BLOCKS
 } from '../../src/main/ai/prompts'
+import { formatCacheUsage } from '../../src/main/ai'
 import { migrateDataDir } from '../../src/main/store/migrate'
 import { loadPresetsFromDir } from '../../src/main/knowledge/presetFiles'
 import {
@@ -337,9 +338,10 @@ async function main(): Promise<void> {
   const projectUserPrompt = buildQuestionPrompt('请介绍一下你的项目。', 'zh-CN', 'python', 'project')
   const conceptUserPrompt = buildQuestionPrompt('MCP 和 A2A 的区别', 'zh-CN', 'python', 'concept')
   ok(
-    '经历类用户消息强制首句带数字',
-    projectUserPrompt.includes('FIRST SENTENCE: the first sentence must contain one real result metric') &&
-      !conceptUserPrompt.includes('FIRST SENTENCE: the first sentence must contain one real result metric')
+    '项目题用户消息强制架构+结果复合首句',
+    projectUserPrompt.includes('PROJECT FIRST SENTENCE RULE') &&
+      projectUserPrompt.includes('Never end the first sentence with architecture alone') &&
+      !conceptUserPrompt.includes('PROJECT FIRST SENTENCE RULE')
   )
   ok(
     '从简历/JD 推断主力语言',
@@ -455,6 +457,19 @@ async function main(): Promise<void> {
     })
     ok(`${type} 系统提示词无问号残留`, !/[?？]/.test(prompt))
   }
+  ok(
+    'KV cache 日志读取 DeepSeek 命中字段',
+    formatCacheUsage({ prompt_tokens: 1000, prompt_cache_hit_tokens: 850 }, 'design') ===
+      '[KV-Cache] Hit: 850/1000 tokens (85.0%) | Type: design'
+  )
+  ok(
+    'KV cache 日志兼容 cached_tokens 字段',
+    formatCacheUsage(
+      { prompt_tokens: 2000, prompt_tokens_details: { cached_tokens: 1500 } },
+      'project'
+    )?.includes('1500/2000') === true
+  )
+  ok('没有 usage 时不打日志', formatCacheUsage(null, 'design') === null)
   const definitionPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'technical' })
   const quantifiedPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'project' })
   const metricGreetingPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'greeting' })
@@ -465,10 +480,20 @@ async function main(): Promise<void> {
       !definitionPrompt.includes('quantified detail')
   )
   ok(
-    '经历类首句强制量化细节',
-    quantifiedPrompt.includes('FIRST SENTENCE RULE') &&
-      quantifiedPrompt.includes('quantified detail') &&
-      quantifiedPrompt.includes('strongest quantified result')
+    '项目题首句用架构+结果复合句',
+    quantifiedPrompt.includes('PROJECT FIRST SENTENCE RULE') &&
+      quantifiedPrompt.includes('Never end the first sentence with architecture alone')
+  )
+  const behavioralFirstPrompt = buildSystemPrompt({
+    context: '',
+    knowledgeBases: [],
+    activeIDs: [],
+    questionType: 'behavioral'
+  })
+  ok(
+    '其他经历类首句仍强制量化细节',
+    behavioralFirstPrompt.includes('FIRST SENTENCE RULE') &&
+      behavioralFirstPrompt.includes('quantified detail')
   )
   ok(
     '自我介绍首句必须带一个数字',
@@ -1400,6 +1425,17 @@ async function main(): Promise<void> {
     '项目介绍超出仍会被截断',
     trimToCharBudget('一二三四五六七八九十。'.repeat(120), QUESTION_BUDGETS.project.maxChars)
       .trimmed === true
+  )
+  const numberedLong =
+    `1. ${'甲'.repeat(30)}。2. ${'乙'.repeat(30)}。3. ${'丙'.repeat(30)}。`
+  const numberedTrim = trimToCharBudget(numberedLong, 80)
+  ok(
+    '编号项保护锁：不把最后一项裁掉',
+    numberedTrim.trimmed === false && numberedTrim.text.includes('3. ')
+  )
+  ok(
+    '预算内的编号项不触发保护锁',
+    trimToCharBudget('1. 甲。2. 乙。3. 丙。', 100).trimmed === false
   )
   // 事实/是非题必须真的短
   ok(
@@ -3629,7 +3665,10 @@ kind: interview-tips
     '设计题每个判断标准必须写判定句',
     designPromptFull.includes('every criterion needs its own decision rule') &&
       designPromptFull.includes('For a judgment question') &&
-      designPromptFull.includes('For a pipeline or production question')
+      designPromptFull.includes('For a pipeline or production question') &&
+      designPromptFull.includes('CLOSING ANCHOR') &&
+      designPromptFull.includes('Do not attach resume examples inside every numbered point') &&
+      !designPromptFull.includes('add ONE short example at the end of that criterion')
   )
   ok(
     '设计题已泛化，不再硬编码 Trinity/LangGraph',
@@ -3728,8 +3767,9 @@ kind: interview-tips
       q5UserPrompt.includes('2. 跑不通') &&
       q5UserPrompt.includes('MANDATORY FORMAT') &&
       q5UserPrompt.includes('Start the numbered body with') &&
-      q5UserPrompt.includes('340-410 characters') &&
       q5UserPrompt.includes('Do not exceed 420') &&
+      q5UserPrompt.includes('Sentence cap per point') &&
+      q5UserPrompt.includes('CLOSING ANCHOR') &&
       q5UserPrompt.includes('overrides the earlier 400-character design cap')
   )
   const q11UserPrompt = buildQuestionPrompt(
@@ -3742,7 +3782,8 @@ kind: interview-tips
     'Q11 分点骨架保留监控并限制总长',
     q11UserPrompt.includes('5. 监控') &&
       q11UserPrompt.includes('Do not exceed 460') &&
-      q11UserPrompt.includes('never drop the last item')
+      q11UserPrompt.includes('Sentence cap per point') &&
+      q11UserPrompt.includes('CLOSING ANCHOR')
   )
   ok(
     '多分项 design 预算随分项数放宽',
@@ -3930,8 +3971,9 @@ kind: interview-tips
       q7Prompt.includes('DeepSeek Harness') &&
       q7Prompt.includes('REQUIRED PARTS') &&
       q7Prompt.includes('测试它') &&
-      q7Prompt.includes('final point needs at least') &&
-      q7Prompt.includes('HARD SPLIT') &&
+      q7Prompt.includes('Sentence cap per point') &&
+      q7Prompt.includes('strictly 1 to 2 short sentences') &&
+      q7Prompt.includes('CLOSING ANCHOR') &&
       q7Prompt.includes('分三层') &&
       q7Prompt.includes('只写两层就结束视为失败答案')
   )
@@ -4023,6 +4065,16 @@ kind: interview-tips
   eq('Q58 A2A 概念 → concept', cls3('什么是 A2A 协议？它和 MCP 各自解决什么问题？'), 'concept')
   eq('Q29 公开课岗位区别 → fit', cls3('你怎么理解"公开课方向"这个岗位和纯开发岗位的区别？'), 'fit')
   eq('Q18 项目题 → project', cls3('你做过哪些 AI 小项目？讲一个你遇到的最难的问题。'), 'project')
+  eq(
+    '简历里的 Trinity 架构题 → project',
+    cls3('先介绍一下你简历里的 Trinity 多 Agent 协作与 RAG 评测平台：整体架构是什么样？Planner、Executor、Reviewer 的职责怎么划分，为什么拆成三个角色而不是一个大的 Agent？'),
+    'project'
+  )
+  eq(
+    '反 AI 味设计 Skill → design',
+    cls3('hallmark、impeccable 这类"反 AI 味"的设计 Skill 很火，如果讲师要求你做的公开课案例"不能有 AI 味"，你会从哪些维度自检？'),
+    'design'
+  )
   eq('Q21 架构 → design', cls3('"一切皆插件"的架构有什么好处？'), 'design')
   eq(
     'Q25 卡点故事 → behavioral',

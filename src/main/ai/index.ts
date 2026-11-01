@@ -173,6 +173,29 @@ interface StreamOptions {
   onToken: (token: string) => void
   /** 外部取消信号：发起新请求时用来中止上一次未完成的生成 */
   signal?: AbortSignal
+  /** 诊断日志里的题型标签，不影响请求体 */
+  cacheLabel?: string
+  /** 评分等需要可复现的场景传 0 */
+  temperature?: number
+}
+
+/**
+ * DeepSeek / OpenAI 兼容接口的缓存命中诊断。
+ * 只返回字符串，方便单测；真正打印在调用点。
+ */
+export function formatCacheUsage(usage: unknown, label = 'unknown'): string | null {
+  if (!usage || typeof usage !== 'object') return null
+  const record = usage as Record<string, unknown>
+  const details = record.prompt_tokens_details
+  const cached =
+    details && typeof details === 'object'
+      ? Number((details as Record<string, unknown>).cached_tokens ?? 0)
+      : 0
+  const hitTokens = Number(record.prompt_cache_hit_tokens ?? cached ?? 0)
+  const totalPromptTokens = Number(record.prompt_tokens ?? 0)
+  if (!Number.isFinite(totalPromptTokens) || totalPromptTokens <= 0) return null
+  const hitRate = ((hitTokens / totalPromptTokens) * 100).toFixed(1)
+  return `[KV-Cache] Hit: ${hitTokens}/${totalPromptTokens} tokens (${hitRate}%) | Type: ${label}`
 }
 
 /** OpenAI 兼容：ollama / volcano / openai / deepseek */
@@ -191,7 +214,10 @@ async function streamOpenAICompatible(options: StreamOptions): Promise<string> {
     // DeepSeek Flash 默认开启思考；面试回答需要立即拿到正文，
     // 否则短连接测试会把 token 预算全花在 reasoning_content 上。
     body.thinking = { type: 'disabled' }
+    // 让最后一个 SSE chunk 带上 prompt cache 用量，用于验证前缀重排
+    body.stream_options = { include_usage: true }
   }
+  if (typeof options.temperature === 'number') body.temperature = options.temperature
 
   const response = await fetchWithTimeout(
     `${base}/chat/completions`,
@@ -209,10 +235,12 @@ async function streamOpenAICompatible(options: StreamOptions): Promise<string> {
   if (!response.ok) throw new AIError(await readError(response, 'AI API 请求失败'))
 
   let full = ''
+  let usage: unknown = null
   await consumeSSE(response, (payload) => {
     if (payload === '[DONE]') return
     try {
       const json = JSON.parse(payload)
+      if (json?.usage) usage = json.usage
       const token = json?.choices?.[0]?.delta?.content
       if (typeof token === 'string' && token) {
         full += token
@@ -222,6 +250,9 @@ async function streamOpenAICompatible(options: StreamOptions): Promise<string> {
       /* 忽略心跳等非 JSON 行 */
     }
   })
+
+  const cacheLine = formatCacheUsage(usage, options.cacheLabel ?? config.provider)
+  if (cacheLine) console.info(cacheLine)
 
   const text = full.trim()
   if (!text) throw new AIError('AI 返回为空，请检查模型名称、API Key 或 API 地址。')
@@ -255,6 +286,7 @@ async function streamClaude(options: StreamOptions): Promise<string> {
         model: config.model,
         max_tokens: maxTokens,
         stream: true,
+        temperature: options.temperature,
         system: systemPrompt,
         messages: [{ role: 'user', content: userContent }]
       })
@@ -305,7 +337,7 @@ async function streamGemini(options: StreamOptions): Promise<string> {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: 'user', parts }],
-        generationConfig: { maxOutputTokens: maxTokens }
+        generationConfig: { maxOutputTokens: maxTokens, temperature: options.temperature }
       })
     },
     signal
@@ -354,6 +386,10 @@ export interface StreamCallbacks {
    * （调用点很多，加尾参容易漏改、也不易读）。
    */
   signal?: AbortSignal
+  /** KV cache 诊断日志里的题型标签 */
+  cacheLabel?: string
+  /** 评分等需要可复现的场景传 0 */
+  temperature?: number
 }
 
 /**
@@ -376,7 +412,9 @@ export async function streamResponse(
     maxTokens,
     image,
     onToken: callbacks.onToken,
-    signal: callbacks.signal
+    signal: callbacks.signal,
+    cacheLabel: callbacks.cacheLabel,
+    temperature: callbacks.temperature
   }
   let text: string
   switch (config.provider) {
@@ -417,13 +455,15 @@ export async function callAIModel(
   systemPrompt: string,
   question: string,
   maxTokens = 900,
-  image?: ImageInput
+  image?: ImageInput,
+  temperature?: number
 ): Promise<string> {
   let text = ''
   await streamResponse(config, systemPrompt, question, maxTokens, {
     onToken: (token) => {
       text += token
-    }
+    },
+    temperature
   }, image)
   return text
 }

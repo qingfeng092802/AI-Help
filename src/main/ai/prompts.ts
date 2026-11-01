@@ -469,7 +469,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do NOT open with or make my resume projects or existing tech stack the main body.
 - If the question names a specific new technology (Youtu-Agent, Claude-plugins, etc.), the subject must be that technology. Never replace it with my old stack or use my project as a shell.
 - If the question embeds a specific open-source project/new term (claude-mem, context-mode), first objectively parse its core mechanism; if you lack details, say 「我推测它的核心机制是……」 and then design. Never one-line dismiss.
-- Only after the general design is complete, and only when one of my past projects directly supports a criterion, add ONE short example at the end of that criterion: 「举例来说，在我之前的项目中……」. The resume must not be the opening or the main body.
+- CLOSING ANCHOR (mandatory for design/evaluation): after completing all numbered points, close with exactly ONE short sentence connecting the design to my real project metric (e.g., Trinity) AND the target role requirement from the JD (e.g., 案例交付 / 工程落地). Do not attach resume examples inside every numbered point.
 - If a number, parameter, threshold or configuration is not in my resume, mark it explicitly as an assumption: 「假设采用…」/「通常我会设置为…」. Never present it as a past fact.
 - No headings or bullets; numbered 1. 2. 3. is allowed for multi-part questions. If the question has two or more distinct requirements, the answer MUST start with 「1.」 and enumerate every item; do not collapse into prose. A complete fenced code block is allowed when it clarifies the design, and must not be cut in the middle.
 - For a case, demo or rollout question, cover what you show, how you verify it, and one failure or edge case with the fallback. End with the decision criterion or acceptance standard.
@@ -503,7 +503,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 
   project: `QUESTION TYPE — PROJECT WALKTHROUGH（长答，唯一允许长篇的题型）
 - The interviewer wants the whole project in depth. Here a long, structured monologue IS the correct answer — but every paragraph must carry a fact.
-- Open with the single strongest quantified result from the project (scale, score, latency or cost) in the first sentence; then unpack the six beats below. The first sentence must carry that result metric, not a structural count like 三个角色 or 四层.
+- PROJECT FIRST SENTENCE RULE: open with a compound sentence that names the core architecture AND immediately states the headline quantified result in the very first sentence — e.g., 「X 项目是一个基于状态机编排的多 Agent 评测系统，核心成果是将单次评测耗时压降了 XX%（或准确率达到 0.9952）。」 Never end the first sentence with architecture alone.
 - Do not claim sole ownership; use my actual role from the resume (e.g., 主创/核心开发). Never say 完全是我一个人 / 没有团队 or invent a team size.
 - For multi-part questions, numbered 1. 2. 3. is allowed; otherwise no headings, no Markdown, no bullet points.
 - Cover these six beats, in this order, in natural speech (no headings, no Markdown, no bullet points):
@@ -613,6 +613,9 @@ const DEFINITION_FIRST_TYPES = new Set<QuestionType>([
 ])
 
 function buildFirstSentenceRule(questionType: QuestionType): string {
+  if (questionType === 'project') {
+    return '\n\nPROJECT FIRST SENTENCE RULE: open with a compound sentence that names the core architecture AND immediately states the headline quantified result in the very first sentence — e.g., 「X 项目是一个基于状态机编排的多 Agent 评测系统，核心成果是将单次评测耗时压降了 XX%（或准确率达到 0.9952）。」 Never end the first sentence with architecture alone.'
+  }
   if (QUANTIFIED_FIRST_TYPES.has(questionType)) {
     return '\n\nFIRST SENTENCE RULE: the first sentence must be the core conclusion AND must contain at least one quantified detail (30%, 200ms, 2个, 3人, 400 毫秒). Only use a number that the facts support; if no number is supported, use the most concrete specific fact available — never invent a metric.'
   }
@@ -969,9 +972,22 @@ const EXPERIENCE_FIRST_TYPES: ReadonlySet<QuestionType> = new Set([
 
 function buildExperienceFirstSentenceDirective(questionType: QuestionType): string {
   if (!EXPERIENCE_FIRST_TYPES.has(questionType)) return ''
+  if (questionType === 'project') {
+    return `\n\nPROJECT FIRST SENTENCE RULE: open with a compound sentence that names the core architecture ` +
+      `AND immediately states the headline quantified result in the very first sentence — e.g., ` +
+      `「X 项目是一个基于状态机编排的多 Agent 评测系统，核心成果是将单次评测耗时压降了 XX%（或准确率达到 0.9952）。」 ` +
+      `Never end the first sentence with architecture alone.`
+  }
   return `\n\nFIRST SENTENCE: the first sentence must contain one real result metric from the project ` +
     `(scale, score, latency, cost, years), not a structural count like 三个角色 or 四层. ` +
     `Do not open with a definition or architecture overview.`
+}
+
+function buildDesignClosingDirective(questionType: QuestionType): string {
+  if (questionType !== 'design') return ''
+  return `\n\nCLOSING ANCHOR (mandatory): after all numbered points, add exactly one short sentence linking this design ` +
+    `to my real project metric and the target role requirement from the JD. ` +
+    `Do not attach resume examples inside every numbered point.`
 }
 
 
@@ -991,17 +1007,14 @@ function buildMultiPartDirective(rawText: string, questionType: QuestionType): s
   const design = questionType === 'design'
   const techs = detectNamedTechs(rawText)
   const cap = charBudgetForParts(questionType, parts.length, techs.length > 0)
-  const targetLow = Math.max(240, cap - 80)
-  const targetHigh = cap - 10
-  const perPoint = Math.floor((cap - 20) / parts.length)
-  const finalFloor = Math.max(60, perPoint - 20)
-  const firstCap = Math.ceil(cap * 0.55)
-  const finalReserve = Math.floor(cap * 0.4)
   const lengthRule = design
     ? `- This multi-part question overrides the earlier 400-character design cap: the hard cap is ${cap} characters. ` +
-      `Target ${targetLow}-${targetHigh} characters in total; about ${perPoint} characters per point. ` +
-      `Do not exceed ${cap} or the tail will be cut off before the last item. ` +
-      `If space is tight, compress each point to one sentence — never drop the last item.\n`
+      `Do not exceed ${cap}.\n`
+    : ''
+  const closingAnchor = design
+    ? `- CLOSING ANCHOR: after the last numbered point, add exactly one short sentence linking this design ` +
+      `to my real project metric and the target role requirement from the JD. ` +
+      `Do not attach resume examples inside every numbered point.\n`
     : ''
   const cnCount = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'][parts.length] ?? String(parts.length)
   const openingRule = hasParentheticalPartList(rawText)
@@ -1016,15 +1029,14 @@ function buildMultiPartDirective(rawText: string, questionType: QuestionType): s
     `${openingRule}` +
     `- Start the numbered body with 「1.」 (after the required opening sentence). Every item above must appear as its own numbered point; never merge two items into one paragraph.\n` +
     `- Each point names at least one concrete action; add a short basis or acceptance check (how you know it worked) when space allows.\n` +
-    `- Budget per point: the earlier points must stay near ${perPoint} characters each; the final point needs at least ${finalFloor} characters. ` +
-    `If an early point runs long, compress it instead of eating the final point's space.\n` +
-    `- HARD SPLIT: point 1 must not exceed ${firstCap} characters; reserve at least ${finalReserve} characters for the final point. ` +
-    `If point 1 is over, cut it immediately rather than losing the final point.\n` +
+    `- Sentence cap per point: strictly 1 to 2 short sentences per numbered point (never exceed 2 periods 「。」 inside one point). ` +
+    `Finish all ${parts.length} points first before adding any extra detail.\n` +
     `- Do not stop after the first point or the first two: a ${parts.length}-item question needs all ${parts.length} points. ` +
     `If the answer is running long, shorten each point instead of dropping the last one.\n` +
     `- If you promise a sub-count inside a point (分两层 / 分三层 / 分三类 / 分三步 / 四层楼 / 三件事 / 四个维度), enumerate every one immediately. ` +
     `Writing 「分三层」 and then stopping after the second layer is a failed answer (只写两层就结束视为失败答案).\n` +
     `- If the question asks for a basis or criterion (依据 / 判断标准), it is its own final numbered point, not a clause inside another point.\n` +
+    closingAnchor +
     lengthRule
 }
 
@@ -1039,6 +1051,7 @@ export function buildQuestionPrompt(
   const techParse = buildNamedTechDirective(rawText, questionType)
   const multiPart = buildMultiPartDirective(rawText, questionType)
   const experienceFirst = buildExperienceFirstSentenceDirective(questionType)
+  const designClosing = buildDesignClosingDirective(questionType)
   const languageInstruction = answerLanguage === 'zh-CN' ? '必须用中文回答。' : 'Answer in English.'
   const algorithm = isAlgorithmQuestion(rawText)
   const isBaguwen = [
@@ -1086,7 +1099,7 @@ ${languageInstruction}
 Do not use Markdown headings, bold, or bullet points; the numbered 1. 2. 3. structure required below is the only allowed list format.
 Answer every required item in order, and give each item a concrete action or reason.
 If the question asks for code, include complete runnable ${codeLanguage} code in a fenced block.
-Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}
+Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}
 
 Question:
 ${rawText}`
@@ -1101,7 +1114,7 @@ Start with a one-sentence definition or core concept.
 Then explain the key mechanism or principle in 2-3 sentences.
 If relevant, briefly mention a real use case or example.
 Length is governed by the character cap in the system prompt — do not pad to reach it, and do not stop before the mechanism is actually explained.
-Sound confident and conversational.${techParse}${multiPart}${experienceFirst}
+Sound confident and conversational.${techParse}${multiPart}${experienceFirst}${designClosing}
 
 Question:
 ${rawText}`
@@ -1115,7 +1128,7 @@ complete runnable ${codeLanguage} code in a fenced markdown block beginning with
 For a non-coding interview question, give a spoken answer without inventing code.
 Back at least one claim with a concrete fact — a project, a tool, or a number.
 Length is governed by the character cap in the system prompt.
-Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}
+Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}
 
 Captured text:
 ${rawText}`

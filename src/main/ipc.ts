@@ -1165,7 +1165,8 @@ function registerAiHandlers(): void {
               if (!firstTokenAt) firstTokenAt = Date.now()
               broadcastToAll('ai:token', { requestId, token })
             },
-            signal
+            signal,
+            cacheLabel: questionType
           })
 
           /**
@@ -2238,7 +2239,9 @@ function registerMockHandlers(): void {
           currentAPIConfig(),
           buildMockFeedbackSystemPrompt(mockOutputLanguage()),
           material,
-          1800
+          1800,
+          undefined,
+          0
         )
         evaluation = normalizeEvaluation(parseJsonLoose(raw))
         if (!evaluation) {
