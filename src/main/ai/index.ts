@@ -195,7 +195,11 @@ export function formatCacheUsage(usage: unknown, label = 'unknown'): string | nu
   const totalPromptTokens = Number(record.prompt_tokens ?? 0)
   if (!Number.isFinite(totalPromptTokens) || totalPromptTokens <= 0) return null
   const hitRate = ((hitTokens / totalPromptTokens) * 100).toFixed(1)
-  return `[KV-Cache] Hit: ${hitTokens}/${totalPromptTokens} tokens (${hitRate}%) | Type: ${label}`
+  const dynamicTokens = Math.max(0, totalPromptTokens - hitTokens)
+  return (
+    `[KV-Cache] PrefixHit: ${hitTokens} | Dynamic: ${dynamicTokens} | ` +
+    `Total: ${totalPromptTokens} (${hitRate}%) | Type: ${label}`
+  )
 }
 
 /** OpenAI 兼容：ollama / volcano / openai / deepseek */

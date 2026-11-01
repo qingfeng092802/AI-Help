@@ -26,6 +26,7 @@ import {
   charBudgetForParts,
   CLARIFICATION_FALLBACK,
   countAnswerChars,
+  countNumberedItems,
   decideClarificationAction,
   detectNamedTechs,
   extractExplicitParts,
@@ -35,6 +36,7 @@ import {
   promisedEnumeration,
   QUESTION_BUDGETS,
   resolveQuestionType,
+  shouldRetryCompletion,
   stripClosingClarifyingQuestion,
   tidyAnswerTail,
   trimToCharBudget
@@ -447,6 +449,18 @@ function buildSessionContext(sessionId: string): string {
   const session = database.listSessions().find((item) => item.id === sessionId)
   if (!session) return ''
   return [session.role && `目标岗位：${session.role}`, session.context].filter(Boolean).join('\n\n')
+}
+
+/**
+ * 答案生成温度：默认不传，保留 DeepSeek 默认；A/B 时可用
+ * IA_ANSWER_TEMPERATURE=0.3 固定，便于区分采样方差和规则回退。
+ */
+function answerTemperature(): number | undefined {
+  const raw = process.env.IA_ANSWER_TEMPERATURE
+  if (raw === undefined || raw.trim() === '') return undefined
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return undefined
+  return Math.max(0, Math.min(2, value))
 }
 
 /**
@@ -1166,7 +1180,8 @@ function registerAiHandlers(): void {
               broadcastToAll('ai:token', { requestId, token })
             },
             signal,
-            cacheLabel: questionType
+            cacheLabel: questionType,
+            temperature: answerTemperature()
           })
 
           /**
@@ -1323,6 +1338,58 @@ function registerAiHandlers(): void {
             )
             answer = closingQuestion.text
             broadcastToAll('ai:replace', { requestId, text: answer })
+          }
+
+          /**
+           * 短答重试：Q9 出现过一次 79 字、只写 3/4 个编号项就早停。
+           * 只对 design 多分项触发，最多补一次，且只有候选更长/更完整才采用。
+           */
+          const needsCompletionRetry =
+            questionType === 'design' &&
+            explicitPartCount >= 2 &&
+            shouldRetryCompletion(answer, explicitPartCount)
+          if (needsCompletionRetry) {
+            writeDiagLog(
+              `[completion_retry] type=${questionType} parts=${explicitPartCount} ` +
+                `chars=${countAnswerChars(answer)} items=${countNumberedItems(answer)}`
+            )
+            try {
+              const retry = await streamResponse(
+                config,
+                systemPrompt,
+                `${userPrompt}\n\n你上一版只写了 ${countAnswerChars(answer)} 字，编号项不足 ${explicitPartCount} 个。` +
+                  `请保留以下已有内容，补全到 ${explicitPartCount} 个编号项，输出完整答案，不要只输出补充部分。\n\n` +
+                  `--- 已写答案 ---\n${answer}`,
+                maxTokens,
+                {
+                  onToken: () => {},
+                  signal,
+                  cacheLabel: `${questionType}-retry`,
+                  temperature: answerTemperature()
+                }
+              )
+              const candidate = stripClosingClarifyingQuestion(
+                trimToCharBudget(retry.trim(), charBudget + 180).text
+              ).text.trim()
+              const currentItems = countNumberedItems(answer)
+              const candidateItems = countNumberedItems(candidate)
+              if (
+                candidate &&
+                (candidateItems > currentItems ||
+                  (candidateItems === currentItems &&
+                    countAnswerChars(candidate) > countAnswerChars(answer)))
+              ) {
+                answer = candidate
+                broadcastToAll('ai:replace', { requestId, text: answer })
+                writeDiagLog(
+                  `[completion_retry_done] type=${questionType} ` +
+                    `items=${currentItems}->${candidateItems} chars=${countAnswerChars(answer)}`
+                )
+              }
+            } catch (retryError) {
+              if (signal.aborted) throw retryError
+              // 重试失败保留第一版，不阻塞落库
+            }
           }
 
           /**

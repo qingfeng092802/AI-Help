@@ -346,6 +346,23 @@ function collectExplicitParts(text: string): ExplicitPartsInfo {
     }
   }
 
+  /**
+   * Q10 这类「设计流程和验收标准（音色、语速、准确性）」：括号只给了三个
+   * 验收维度，真正必答的「端到端流程」在括号外。把它补成第一项，否则模型
+   * 只按三个维度写，流程永远缺失。
+   */
+  if (
+    parenItems.length > 0 &&
+    !parts.some((part) => /流程/.test(part)) &&
+    /(流程.*(验收|标准)|验收.*流程|设计.*流程)/.test(source)
+  ) {
+    const flowLabel = '端到端流程'
+    if (!seen.has(flowLabel)) {
+      seen.add(flowLabel)
+      parts.unshift(flowLabel)
+    }
+  }
+
   if (parts.length < 2) {
     const slash = source.match(
       /([\u4e00-\u9fa5]{2,12})\s*[\/／]\s*([\u4e00-\u9fa5]{2,12})/
@@ -784,6 +801,26 @@ function numberedItemMarkers(text: string): Array<{ index: number; number: numbe
     markers.push({ index, number: Number(raw) })
   }
   return markers
+}
+
+/** 回答里实际出现了几个编号项（数字编号或「第一/一是」）。 */
+export function countNumberedItems(text: string): number {
+  const source = String(text ?? '')
+  const numeric = new Set(numberedItemMarkers(source).map((item) => item.number)).size
+  const chinese = (
+    source.match(/第[一二三四五六七八九十]+[、，:：]|[一二三四五六七八九十]是/g) ?? []
+  ).length
+  return Math.max(numeric, chinese)
+}
+
+/**
+ * 短答重试：design 多分项答案不足 120 字或编号项少于题目要求时，
+ * 主进程用它决定是否补一次生成。Q9 出现过 79 字/52 分的单跑早停，
+ * 只对异常短答重试，正常答案零额外成本。
+ */
+export function shouldRetryCompletion(text: string, expectedParts: number): boolean {
+  if (expectedParts < 2) return false
+  return countAnswerChars(text) < 120 || countNumberedItems(text) < expectedParts
 }
 
 /**

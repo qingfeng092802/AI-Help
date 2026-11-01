@@ -31749,6 +31749,13 @@ function collectExplicitParts(text) {
       items.forEach((item) => push(item));
     }
   }
+  if (parenItems.length > 0 && !parts.some((part) => /流程/.test(part)) && /(流程.*(验收|标准)|验收.*流程|设计.*流程)/.test(source)) {
+    const flowLabel = "\u7AEF\u5230\u7AEF\u6D41\u7A0B";
+    if (!seen.has(flowLabel)) {
+      seen.add(flowLabel);
+      parts.unshift(flowLabel);
+    }
+  }
   if (parts.length < 2) {
     const slash = source.match(
       /([\u4e00-\u9fa5]{2,12})\s*[\/／]\s*([\u4e00-\u9fa5]{2,12})/
@@ -31931,6 +31938,16 @@ function numberedItemMarkers(text) {
     markers.push({ index, number: Number(raw) });
   }
   return markers;
+}
+function countNumberedItems(text) {
+  const source = String(text ?? "");
+  const numeric = new Set(numberedItemMarkers(source).map((item) => item.number)).size;
+  const chinese = (source.match(/第[一二三四五六七八九十]+[、，:：]|[一二三四五六七八九十]是/g) ?? []).length;
+  return Math.max(numeric, chinese);
+}
+function shouldRetryCompletion(text, expectedParts) {
+  if (expectedParts < 2) return false;
+  return countAnswerChars(text) < 120 || countNumberedItems(text) < expectedParts;
 }
 function trimWouldDropLastNumberedItem(source, out) {
   const markers = numberedItemMarkers(source);
@@ -32792,7 +32809,8 @@ function formatCacheUsage(usage, label = "unknown") {
   const totalPromptTokens = Number(record.prompt_tokens ?? 0);
   if (!Number.isFinite(totalPromptTokens) || totalPromptTokens <= 0) return null;
   const hitRate = (hitTokens / totalPromptTokens * 100).toFixed(1);
-  return `[KV-Cache] Hit: ${hitTokens}/${totalPromptTokens} tokens (${hitRate}%) | Type: ${label}`;
+  const dynamicTokens = Math.max(0, totalPromptTokens - hitTokens);
+  return `[KV-Cache] PrefixHit: ${hitTokens} | Dynamic: ${dynamicTokens} | Total: ${totalPromptTokens} (${hitRate}%) | Type: ${label}`;
 }
 
 // src/main/store/migrate.ts
@@ -35388,15 +35406,15 @@ async function main() {
     ok(`${type} \u7CFB\u7EDF\u63D0\u793A\u8BCD\u65E0\u95EE\u53F7\u6B8B\u7559`, !/[?？]/.test(prompt));
   }
   ok(
-    "KV cache \u65E5\u5FD7\u8BFB\u53D6 DeepSeek \u547D\u4E2D\u5B57\u6BB5",
-    formatCacheUsage({ prompt_tokens: 1e3, prompt_cache_hit_tokens: 850 }, "design") === "[KV-Cache] Hit: 850/1000 tokens (85.0%) | Type: design"
+    "KV cache \u65E5\u5FD7\u540C\u65F6\u7ED9\u524D\u7F00\u547D\u4E2D\u4E0E\u52A8\u6001 token",
+    formatCacheUsage({ prompt_tokens: 1e3, prompt_cache_hit_tokens: 850 }, "design") === "[KV-Cache] PrefixHit: 850 | Dynamic: 150 | Total: 1000 (85.0%) | Type: design"
   );
   ok(
     "KV cache \u65E5\u5FD7\u517C\u5BB9 cached_tokens \u5B57\u6BB5",
     formatCacheUsage(
       { prompt_tokens: 2e3, prompt_tokens_details: { cached_tokens: 1500 } },
       "project"
-    )?.includes("1500/2000") === true
+    )?.includes("PrefixHit: 1500") === true
   );
   ok("\u6CA1\u6709 usage \u65F6\u4E0D\u6253\u65E5\u5FD7", formatCacheUsage(null, "design") === null);
   const definitionPrompt = buildSystemPrompt({ context: "", knowledgeBases: [], activeIDs: [], questionType: "technical" });
@@ -36218,6 +36236,16 @@ async function main() {
   ok(
     "\u9884\u7B97\u5185\u7684\u7F16\u53F7\u9879\u4E0D\u89E6\u53D1\u4FDD\u62A4\u9501",
     trimToCharBudget("1. \u7532\u30022. \u4E59\u30023. \u4E19\u3002", 100).trimmed === false
+  );
+  ok("\u77ED\u7B54\u91CD\u8BD5\uFF1A\u4E0D\u8DB3 120 \u5B57\u89E6\u53D1", shouldRetryCompletion("\u592A\u77ED\u4E86\u3002", 4));
+  ok(
+    "\u77ED\u7B54\u91CD\u8BD5\uFF1A\u7F16\u53F7\u9879\u4E0D\u8DB3\u89E6\u53D1",
+    shouldRetryCompletion("1. " + "\u7532".repeat(80) + "\u30022. \u4E59\u30023. \u4E19\u3002", 4)
+  );
+  const complete4 = `1. ${"\u7532".repeat(35)}\u30022. ${"\u4E59".repeat(35)}\u30023. ${"\u4E19".repeat(35)}\u30024. ${"\u4E01".repeat(35)}\u3002`;
+  ok(
+    "\u77ED\u7B54\u91CD\u8BD5\uFF1A\u56DB\u9879\u5B8C\u6574\u4E0D\u89E6\u53D1",
+    countNumberedItems(complete4) === 4 && !shouldRetryCompletion(complete4, 4)
   );
   ok(
     "\u4E8B\u5B9E\u9898\u9884\u7B97 \u226460 \u5B57",
@@ -38372,8 +38400,10 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
     "design"
   );
   ok(
-    "Q10 \u5148\u89E3\u6790 VoiceStudio \u518D\u5206\u4E09\u7EF4",
-    q10Prompt.includes("TECH PARSE") && q10Prompt.includes("VoiceStudio") && q10Prompt.includes("3. \u51C6\u786E\u6027")
+    "Q10 \u5148\u89E3\u6790 VoiceStudio\uFF0C\u6D41\u7A0B\u4F5C\u4E3A\u7B2C\u4E00\u9879\u518D\u5206\u4E09\u7EF4",
+    q10Prompt.includes("TECH PARSE") && q10Prompt.includes("VoiceStudio") && q10Prompt.includes("1. \u7AEF\u5230\u7AEF\u6D41\u7A0B") && q10Prompt.includes("4. \u51C6\u786E\u6027") && extractExplicitParts(
+      "VoiceStudio \u8FD9\u7C7B\u5F00\u6E90\u8BED\u97F3\u5DE5\u5177\u53EF\u4EE5\u505A\u8BFE\u7A0B\u914D\u97F3 / \u53E3\u64AD\uFF0C\u5982\u679C\u8981\u7ED9\u516C\u5F00\u8BFE\u505A AI \u914D\u97F3\uFF0C\u4F60\u4F1A\u600E\u4E48\u8BBE\u8BA1\u6D41\u7A0B\u548C\u9A8C\u6536\u6807\u51C6\uFF08\u97F3\u8272\u3001\u8BED\u901F\u3001\u51C6\u786E\u6027\uFF09\uFF1F"
+    )[0] === "\u7AEF\u5230\u7AEF\u6D41\u7A0B"
   );
   const q9Prompt = buildQuestionPrompt(
     "\u81EA\u7814 vs \u7528\u5F00\u6E90 Agent \u6846\u67B6\uFF0C\u51B3\u7B56\u65F6\u770B\u54EA\u4E9B\u56E0\u7D20\uFF08\u53EF\u63A7\u6027\u3001\u793E\u533A\u3001\u7EF4\u62A4\u3001\u9501\u5B9A\u98CE\u9669\uFF09\uFF1F",

@@ -79,6 +79,7 @@ import {
   CLARIFICATION_FALLBACK,
   countAnswerChars,
   countFillerWords,
+  countNumberedItems,
   decideClarificationAction,
   detectNamedTechs,
   extractExplicitParts,
@@ -93,6 +94,7 @@ import {
   promisedEnumeration,
   QUESTION_BUDGETS,
   resolveQuestionType,
+  shouldRetryCompletion,
   stripClosingClarifyingQuestion,
   tidyAnswerTail,
   trimToCharBudget
@@ -458,16 +460,16 @@ async function main(): Promise<void> {
     ok(`${type} 系统提示词无问号残留`, !/[?？]/.test(prompt))
   }
   ok(
-    'KV cache 日志读取 DeepSeek 命中字段',
+    'KV cache 日志同时给前缀命中与动态 token',
     formatCacheUsage({ prompt_tokens: 1000, prompt_cache_hit_tokens: 850 }, 'design') ===
-      '[KV-Cache] Hit: 850/1000 tokens (85.0%) | Type: design'
+      '[KV-Cache] PrefixHit: 850 | Dynamic: 150 | Total: 1000 (85.0%) | Type: design'
   )
   ok(
     'KV cache 日志兼容 cached_tokens 字段',
     formatCacheUsage(
       { prompt_tokens: 2000, prompt_tokens_details: { cached_tokens: 1500 } },
       'project'
-    )?.includes('1500/2000') === true
+    )?.includes('PrefixHit: 1500') === true
   )
   ok('没有 usage 时不打日志', formatCacheUsage(null, 'design') === null)
   const definitionPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'technical' })
@@ -1436,6 +1438,17 @@ async function main(): Promise<void> {
   ok(
     '预算内的编号项不触发保护锁',
     trimToCharBudget('1. 甲。2. 乙。3. 丙。', 100).trimmed === false
+  )
+  ok('短答重试：不足 120 字触发', shouldRetryCompletion('太短了。', 4))
+  ok(
+    '短答重试：编号项不足触发',
+    shouldRetryCompletion('1. ' + '甲'.repeat(80) + '。2. 乙。3. 丙。', 4)
+  )
+  const complete4 =
+    `1. ${'甲'.repeat(35)}。2. ${'乙'.repeat(35)}。3. ${'丙'.repeat(35)}。4. ${'丁'.repeat(35)}。`
+  ok(
+    '短答重试：四项完整不触发',
+    countNumberedItems(complete4) === 4 && !shouldRetryCompletion(complete4, 4)
   )
   // 事实/是非题必须真的短
   ok(
@@ -3940,10 +3953,14 @@ kind: interview-tips
     'design'
   )
   ok(
-    'Q10 先解析 VoiceStudio 再分三维',
+    'Q10 先解析 VoiceStudio，流程作为第一项再分三维',
     q10Prompt.includes('TECH PARSE') &&
       q10Prompt.includes('VoiceStudio') &&
-      q10Prompt.includes('3. 准确性')
+      q10Prompt.includes('1. 端到端流程') &&
+      q10Prompt.includes('4. 准确性') &&
+      extractExplicitParts(
+        'VoiceStudio 这类开源语音工具可以做课程配音 / 口播，如果要给公开课做 AI 配音，你会怎么设计流程和验收标准（音色、语速、准确性）？'
+      )[0] === '端到端流程'
   )
   const q9Prompt = buildQuestionPrompt(
     '自研 vs 用开源 Agent 框架，决策时看哪些因素（可控性、社区、维护、锁定风险）？',
