@@ -45,8 +45,19 @@ const builderCli = require.resolve('electron-builder/cli.js')
  */
 const publishArgs = process.argv.includes('--publish=always') ? ['-p', 'always'] : []
 if (publishArgs.length) {
-  if (!process.env.GH_TOKEN) {
+  const token = process.env.GH_TOKEN
+  if (!token) {
     console.error('[pack] --publish=always 需要环境变量 GH_TOKEN（GitHub PAT，需 repo 权限）')
+    process.exit(1)
+  }
+  /**
+   * 占位符防呆：文档里写的是 `<GitHub PAT，需 repo 权限>`，直接整行复制粘贴时
+   * 变量非空，上面的空值检查拦不住，electron-builder 会拿这串中文去请求
+   * GitHub API，最后报一个完全看不懂的 401。这里提前把明显不是 token 的值挡掉。
+   */
+  if (/[<>《》\s]/.test(token) || /[^\x20-\x7E]/.test(token) || token.length < 20) {
+    console.error('[pack] GH_TOKEN 看起来还是文档占位符或格式不对。')
+    console.error('[pack] 请设为真实的 GitHub PAT（ghp_… / github_pat_…），不要带尖括号、空格或中文。')
     process.exit(1)
   }
   console.log('[pack] 发布模式：本次会创建/更新 GitHub Release 并上传安装包')

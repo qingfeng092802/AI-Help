@@ -108,15 +108,22 @@
 
 ### 发布步骤（在用户桌面 PowerShell 5.1 执行，逐行，不要用 `&&`）
 
+**第一步必须是切目录**：路径含空格，用 `Set-Location -LiteralPath` 加引号。
+在家目录（`C:\Users\15539`）直接跑会报 `src refspec main does not match any` /
+`Failed to resolve 'HEAD'` / `ENOENT package.json` —— 那三句都是「不在项目里」。
+
 ```powershell
-$env:GH_TOKEN = "<GitHub PAT，需 repo 权限>"
-git push origin main
-git tag -a v2.0.18 -m "v2.0.18 应用内检查更新"
-git push origin v2.0.18
+Set-Location -LiteralPath 'D:\workbuddy outside\2026-10-16-18-34-55\AI-interview-Assistant-Windows'
+$env:GH_TOKEN = 'ghp_你的真实PAT'
 npm run publish:github
 ```
 
-`publish:github` 会重新出包并创建 GitHub Release，上传 exe / portable / blockmap / `latest.yml`。之后 2.0.17 客户端点【检查更新】就能看到 v2.0.18 和这段 Release Notes。
+`GH_TOKEN` 必须是**真实的** GitHub PAT（`ghp_…` / `github_pat_…`，需 repo 权限），
+不要把文档里的 `<...>` 占位符整行复制——`pack-win.js` 会检查尖括号/空格/中文/过短
+并提前报错，免得拿假 token 去撞一个看不懂的 401。
+
+`publish:github` 会重新出包并创建 GitHub Release，上传 exe / portable / blockmap /
+`latest.yml`。之后 2.0.17 客户端点【检查更新】就能看到 v2.0.18 和这段 Release Notes。
 
 ---
 
