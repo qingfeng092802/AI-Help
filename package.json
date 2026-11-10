@@ -1,6 +1,6 @@
 {
   "name": "interview-assistant-win",
-  "version": "2.0.17",
+  "version": "2.0.18",
   "description": "Windows 版 AI 面试辅助工具（InterviewAssistant 的 Electron 重写版）",
   "main": "./out/main/index.js",
   "author": "InterviewAssistant Windows Port",
@@ -16,6 +16,7 @@
     "build:win": "electron-vite build && electron-builder --win --config electron-builder.yml",
     "build:dir": "electron-vite build && electron-builder --win --dir --config electron-builder.yml",
     "dist": "node scripts/pack-win.js",
+    "publish:github": "node scripts/pack-win.js --publish=always",
     "test:e2e": "node _qa/e2e/run-playwright.cjs",
     "test:e2e:build": "npm run build && node _qa/e2e/run-playwright.cjs",
     "check:icon": "node scripts/check-icon.js dist/win-unpacked/InterviewAssistant.exe",
@@ -24,6 +25,8 @@
     "test": "npm run test:unit && npm run test:legacy"
   },
   "dependencies": {
+    "electron-log": "^5.4.4",
+    "electron-updater": "^6.8.11",
     "minisearch": "^7.2.0",
     "pdfjs-dist": "^4.9.155",
     "ws": "^8.18.0"
@@ -52,5 +55,15 @@
     "typescript": "^5.7.2",
     "vite": "^5.4.11",
     "zustand": "^5.0.2"
+  },
+  "build": {
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "qingfeng092802",
+        "repo": "AI-Help",
+        "releaseType": "release"
+      }
+    ]
   }
 }

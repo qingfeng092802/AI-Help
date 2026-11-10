@@ -17,6 +17,11 @@ import type { AIProvider, ASRProvider, AppSettings, SearchProvider } from '@shar
 import { Field, Section } from '../components/SettingsSection'
 import { useAppStore } from '../lib/store'
 import { useDraftValue } from '../lib/useDraftValue'
+import {
+  reopenUpdaterDialog,
+  updaterActions,
+  useUpdaterState
+} from '../lib/updaterStore'
 
 /* ============================ 小工具 ============================ */
 
@@ -135,6 +140,38 @@ export default function SettingsPage(): JSX.Element {
   const [recordingShortcut, setRecordingShortcut] = useState(false)
   const [recordingAsrKey, setRecordingAsrKey] = useState<'microphone' | 'system' | 'mute' | null>(null)
   const [restarting, setRestarting] = useState(false)
+  /** 更新状态从全局 store 读：托盘触发检查时，设置页也能同步显示 */
+  const updater = useUpdaterState()
+  const [checkError, setCheckError] = useState('')
+  const checkingForUpdate = updater.phase === 'checking'
+
+  const checkForUpdates = async (): Promise<void> => {
+    if (checkingForUpdate) return
+    setCheckError('')
+    const result = await updaterActions.check()
+    if (!result.ok && result.reason) setCheckError(result.reason)
+  }
+
+  const updaterStatus = (() => {
+    switch (updater.phase) {
+      case 'checking':
+        return '正在连接更新服务器…'
+      case 'available':
+        return `发现新版本 v${updater.availableVersion}`
+      case 'downloading':
+        return `下载中 ${updater.percent}%`
+      case 'downloaded':
+        return '更新已下载，等待你确认重启'
+      case 'unavailable':
+        return '已是最新版本'
+      case 'dev':
+        return updater.message
+      case 'error':
+        return updater.message || '检查失败'
+      default:
+        return '尚未检查'
+    }
+  })()
 
   /**
    * 完全退出当前进程并重新启动。
@@ -1138,6 +1175,36 @@ export default function SettingsPage(): JSX.Element {
           <br />
           使用实时提示、录音、系统音频或屏幕捕获前，请确认符合面试方规则、当地法律与第三方服务条款。
         </p>
+        <Field
+          label="检查更新"
+          hint="只在你点击时检查，不会后台自动下载或重启。发现新版本后可查看更新说明，选择「稍后提醒」或「立即更新」；下载完成后仍需你确认才会重启安装。"
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className="btn-secondary shrink-0 px-3 text-xs"
+              data-testid="check-update-button"
+              disabled={checkingForUpdate}
+              onClick={() => void checkForUpdates()}
+            >
+              {checkingForUpdate ? '检查中...' : '检查更新'}
+            </button>
+            <span className="text-xs text-app-muted" data-testid="updater-status">
+              {updaterStatus}
+            </span>
+            {updater.dismissed &&
+              ['available', 'downloading', 'downloaded'].includes(updater.phase) && (
+                <button
+                  type="button"
+                  className="text-xs text-accent underline underline-offset-2"
+                  onClick={reopenUpdaterDialog}
+                >
+                  查看更新状态
+                </button>
+              )}
+          </div>
+          {checkError && <p className="mt-1.5 text-[11px] text-app-muted">{checkError}</p>}
+        </Field>
         <Field
           label="重启应用"
           hint="完全退出当前进程并重新启动。安装了新版本之后点这里，旧进程里的界面才会换成新版（「开始/结束面试」只是换会话，不会换进程）。"

@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { ActionResult } from '../shared/updaterController'
+import type { UpdaterState } from '../shared/updaterState'
 
 /**
  * 预加载脚本：把主进程能力以白名单方式暴露给渲染进程。
@@ -9,6 +11,9 @@ import { contextBridge, ipcRenderer } from 'electron'
 function invoke<T = any>(channel: string, ...args: unknown[]): Promise<T> {
   return ipcRenderer.invoke(channel, ...args) as Promise<T>
 }
+
+/** 主进程广播更新状态的通道，必须与 main/updater.ts 保持一致 */
+const UPDATER_STATE_CHANNEL = 'updater:state'
 
 const api = {
   /* ------------------------------ 设置 ------------------------------ */
@@ -204,6 +209,46 @@ const api = {
     applyAsrShortcuts: () => invoke('app:applyAsrShortcuts'),
     /** 完全退出当前进程并重新启动（换到新版本后用它切过去） */
     restart: () => invoke('app:restart')
+  },
+
+  /* ------------------------------ 应用更新 ------------------------------ */
+  /**
+   * 三个动作全部由用户点击触发，没有后台自动检查 / 自动下载 / 自动重启。
+   * `install()` 在下载完成之前会被主进程拒绝，见 `updaterController.ts`。
+   */
+  updater: {
+    /** 手动检查更新；开发环境返回「当前为开发环境，跳过更新」，不报错 */
+    check: () => invoke<ActionResult>('updater:check'),
+    /** 用户在「发现新版本」弹窗里点了「立即更新」 */
+    download: () => invoke<ActionResult>('updater:download'),
+    /** 用户在「更新已就绪」弹窗里点了「立即重启」 */
+    install: () => invoke<ActionResult>('updater:install'),
+    /** 设置页晚于事件打开时补一次当前状态 */
+    getState: () => invoke<UpdaterState>('updater:state'),
+    /**
+     * 订阅全部 6 类事件（checking / available / not-available / progress /
+     * downloaded / error）合并成的状态快照。返回取消订阅函数。
+     *
+     * 这里用 add/remove 单个 listener，而不是通用 `on()` 的
+     * `removeAllListeners`——设置页和托盘提示可能同时订阅，不能互相顶掉。
+     * 因此**不要**再用 `api.on('updater:state', ...)` 混用同一个通道。
+     */
+    onState: (callback: (state: UpdaterState) => void): (() => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: UpdaterState): void =>
+        callback(state)
+      ipcRenderer.on(UPDATER_STATE_CHANNEL, listener)
+      return () => ipcRenderer.removeListener(UPDATER_STATE_CHANNEL, listener)
+    },
+    /** 只关心下载进度的便捷订阅（用户点名要的 onUpdaterProgress） */
+    onUpdaterProgress: (callback: (percent: number, state: UpdaterState) => void): (() => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: UpdaterState): void => {
+        if (state.phase === 'downloading' || state.phase === 'downloaded') {
+          callback(state.percent, state)
+        }
+      }
+      ipcRenderer.on(UPDATER_STATE_CHANNEL, listener)
+      return () => ipcRenderer.removeListener(UPDATER_STATE_CHANNEL, listener)
+    }
   },
 
   /* ------------------------------ 诊断 ------------------------------ */

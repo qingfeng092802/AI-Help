@@ -1,6 +1,6 @@
 # 更新日志
 
-**当前版本 2.0.17**（2026-11-10）
+**当前版本 2.0.18**（2026-11-10）
 
 这份文档记录**每一个版本改了什么、为什么改、改完的实测数字**。写法统一成四段：
 
@@ -17,6 +17,7 @@
 
 | 版本 | 日期 | 主题 | 单测 |
 | --- | --- | --- | --- |
+| [2.0.18](#2018--应用内检查更新) | 11-10 | 应用内检查更新（electron-updater） | 982 + 189 |
 | [2.0.17](#2017--多问句漏答与-duplicate-判定收紧) | 11-10 | 多问句漏答 / duplicate 判定收紧 | 982 + 171 |
 | [2.0.16](#2016--超长答案不再上提示板) | 11-10 | 超长答案不再上提示板 | 974 + 150 |
 | [2.0.15](#2015--工程债清理) | 11-10 | 重试预算 / BM25 单一事实源 / 跨 provider token 用量 | 972 + 134 |
@@ -62,6 +63,60 @@
 | [1.0.2](#102--知识库保真度第一轮) | 10-20 | 答的和库里存的不一样 | 367 |
 | [1.0.1](#101--题型扩到-11-种项目题-1000-字) | 10-19 | 题型与预算重定 | 348 |
 | [1.0.0](#100--首个可分发版本) | 10-19 | 提示词分层 + 转写过滤 + 导出 | 303 |
+
+---
+
+## 2.0.18 · 应用内检查更新
+
+**2026-11-10**
+
+### 起因
+
+用户要求补齐「全链路检查更新」：基于现有 electron-builder 产物接 `electron-updater`，手动检查、用户确认后才下载、下载完再确认才重启，开发环境不能弹红字报错。
+
+指令里写的是「升级版本号到 **2.0.13**」，但当前版本已是 **2.0.17**。electron-updater 用 semver 比较，降到 2.0.13 会让所有已装 2.0.17 的用户**永远收不到更新**，还会覆盖同名产物。开工前对齐后改为顺延到 **2.0.18**。
+
+### 根因
+
+这不是「功能缺失」而是「链路缺件」，逐层补齐：
+
+- 项目用独立的 `electron-builder.yml`（`--config` 指定），`package.json` 里**没有** `build` 字段，也没有 `publish`：打包出来的 `app-update.yml` 不存在，electron-updater 拿不到更新源。现在两处都写、并由单测逐字段核对，避免「配置分叉」这个老毛病复发。
+- `electron-updater` / `electron-log` 必须进 **`dependencies`** 而不是 devDependencies：electron-builder 只把生产依赖打进 `app.asar`，放错地方会在打包版里 `Cannot find module`。
+- autoUpdater 的 6 个事件是回调式的，UI 需要确定的当前状态；直接把回调散在 IPC 里会变成「谁都能触发重启」。所以先抽纯 reducer，再让控制器裁决「什么时候允许 quitAndInstall」。
+
+### 改动
+
+- 新增 `shared/updaterState.ts`（8 阶段 reducer + 进度夹取 + `canDownload/canInstall`）、`shared/updaterController.ts`（事件归一化、三动作守卫、开发环境中性返回）。纯逻辑零 Electron 依赖，单测可用假 emitter 跑全链路。
+- 新增 `main/updater.ts`：`autoDownload = false`、`autoInstallOnAppQuit = false`、`autoUpdater.logger = electron-log`，6 类事件转发到 `updater:state`。**没有任何启动自动检查、没有定时器、没有后台轮询**。
+- `preload/index.ts` 暴露 `updater.check / download / install / getState / onState / onUpdaterProgress`；`ipc.ts` 注册 4 个 handle（第 4 个补当前状态，供设置页晚于托盘检查打开时用）。typed 订阅用 add/remove 单 listener，不复用通用 `on()` 的 `removeAllListeners`，避免多个订阅互相顶掉。
+- UI：全局 `UpdateDialog` 挂在 `App` 根部（托盘触发检查时设置页可能没打开），设置页「关于」加【检查更新】按钮 + 状态文案，托盘右键加「检查更新…」。发现新版本显示 vX.X.X + Release Notes（走既有 Markdown 组件，外链仍过白名单），下载显示百分比进度条，就绪后才有【立即重启】。
+- `scripts/pack-win.js` 新增 `--publish=always` 开关：默认只打本地包，只有显式带这个参数且设了 `GH_TOKEN` 才会上传 GitHub Release。`npm run publish:github` 是唯一发布入口。
+- 新增 `tests/updater.test.ts`（18 条）。
+
+### 实测
+
+| 项 | 结果 |
+| --- | --- |
+| Vitest | 189 / 189（新增 18 条，含 mock autoUpdater 的完整状态流转） |
+| legacy | 982 / 982 |
+| typecheck | 0 错 |
+| e2e | 26 / 26 |
+| 打包产物 | `dist/InterviewAssistant-2.0.18-win-x64.exe` + `-portable.exe` + `latest.yml` + `win-unpacked/resources/app-update.yml` |
+| 打包版依赖 | `app.asar` 内含 `electron-updater` / `electron-log`（放 dependencies 才打进去） |
+
+口径：本版**没有连真实 GitHub 去验证一次端到端升级**——那需要先发布 Release，而发布要在用户桌面终端完成（本机 GitHub 需走 4780 代理 + 浏览器授权，沙箱弹不出授权窗）。已验证的是：状态流转、开发环境跳过、发布配置、打包产物与 `app-update.yml` 落盘。发布后首次真机检查更新仍需在装了 2.0.17 的机器上点一次【检查更新】确认。
+
+### 发布步骤（在用户桌面 PowerShell 5.1 执行，逐行，不要用 `&&`）
+
+```powershell
+$env:GH_TOKEN = "<GitHub PAT，需 repo 权限>"
+git push origin main
+git tag -a v2.0.18 -m "v2.0.18 应用内检查更新"
+git push origin v2.0.18
+npm run publish:github
+```
+
+`publish:github` 会重新出包并创建 GitHub Release，上传 exe / portable / blockmap / `latest.yml`。之后 2.0.17 客户端点【检查更新】就能看到 v2.0.18 和这段 Release Notes。
 
 ---
 

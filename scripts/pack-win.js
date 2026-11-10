@@ -36,6 +36,22 @@ const distDir = path.join(root, 'dist')
  *  而且一行 builder 输出都没有）。直接用当前 node 跑 CLI，跨平台且不受 PATH 影响。 */
 const builderCli = require.resolve('electron-builder/cli.js')
 
+/**
+ * `--publish=always` 才会真正上传 GitHub Release。
+ *
+ * 默认（不带这个参数）只打本地包：配了 publish 但没带 token 时，
+ * electron-builder 自己会跳过上传；显式加这一层是为了防止本机偶然设了
+ * GH_TOKEN 就把 130MB 的两个安装包静默传上去。发布是用户主动执行的动作。
+ */
+const publishArgs = process.argv.includes('--publish=always') ? ['-p', 'always'] : []
+if (publishArgs.length) {
+  if (!process.env.GH_TOKEN) {
+    console.error('[pack] --publish=always 需要环境变量 GH_TOKEN（GitHub PAT，需 repo 权限）')
+    process.exit(1)
+  }
+  console.log('[pack] 发布模式：本次会创建/更新 GitHub Release 并上传安装包')
+}
+
 /** @param {string[]} args @returns {number} 退出码 */
 function runBuilder(args) {
   const res = spawnSync(
@@ -65,11 +81,11 @@ if (fs.existsSync(unpacked)) {
 /* ────────────────────────── 2. 出包 ────────────────────────── */
 
 let rceditApplied = true
-let code = runBuilder([])
+let code = runBuilder(publishArgs)
 if (code !== 0) {
   console.warn('\n[pack] 带图标打包失败（多半是 winCodeSign 解压不了），降级重试…\n')
   rceditApplied = false
-  code = runBuilder(['-c.win.signAndEditExecutable=false'])
+  code = runBuilder(['-c.win.signAndEditExecutable=false', ...publishArgs])
   if (code !== 0) {
     console.error(`\n[pack] 打包失败，退出码 ${code}`)
     process.exit(code)

@@ -34,6 +34,18 @@ let mainWindow: BrowserWindow | null = null
 let overlayWindow: BrowserWindow | null = null
 let regionWindow: BrowserWindow | null = null
 
+/**
+ * 托盘「检查更新」的回调，由 index.ts 注入。
+ *
+ * 不在 windows.ts 里直接 import updater.ts：后者要 import 本文件的
+ * broadcastToAll，直接引会形成循环依赖。用 setter 注入，和截图热键
+ * 的 `setShortcutUpdater` 是同一套做法。
+ */
+let trayUpdateHandler: (() => void) | null = null
+export function setTrayUpdateHandler(handler: () => void): void {
+  trayUpdateHandler = handler
+}
+
 function loadRenderer(window: BrowserWindow, page: string): void {
   if (isDev && rendererUrl) {
     void window.loadURL(`${rendererUrl}/${page}`)
@@ -202,6 +214,17 @@ async function createTray(): Promise<boolean> {
     Menu.buildFromTemplate([
       { label: '显示主窗口', click: () => createMainWindow() },
       { label: '显示 / 隐藏提示板', click: () => toggleOverlay() },
+      {
+        /**
+         * 只发起「检查」，不会下载、更不会重启。结果由全局更新弹窗呈现，
+         * 所以先把主窗口调出来，用户才看得见发生了什么。
+         */
+        label: '检查更新…',
+        click: () => {
+          createMainWindow()
+          trayUpdateHandler?.()
+        }
+      },
       { type: 'separator' },
       {
         label: '退出',

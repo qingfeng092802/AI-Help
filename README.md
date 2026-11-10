@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.17-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.18-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
@@ -128,6 +128,13 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 | `Alt+Shift+M` / `S` / `X` | 麦克风 / 系统音频 / 静音 |
 
 提示板页有「屏幕共享时隐藏提示板」开关（默认关闭）。开启后，主窗口和提示板都会设置内容保护（Windows 上对应 `WDA_EXCLUDEFROMCAPTURE`），对 Zoom / Teams / 腾讯会议这类系统级画面捕获有效；手机拍屏、外接采集卡不在防护范围内。
+
+## 2.0.18 新功能（应用内检查更新）
+
+- **全链路手动更新**：设置页「关于」和托盘右键都能点【检查更新】。发现新版本后弹窗显示 `vX.X.X` 与 Release Notes，由你选【稍后提醒】或【立即更新】；下载时显示百分比进度条；下载完成后才出现【立即重启】。`autoDownload = false`、`autoInstallOnAppQuit = false`，**没有后台自动检查、没有静默下载、没有静默重启**。
+- **开发环境中性提示**：`app.isPackaged === false` 时直接返回「当前为开发环境，跳过更新」，不联网、不抛红字。
+- **更新源**：`build.publish` 指向 `qingfeng092802/AI-Help`，打包生成 `resources/app-update.yml` 与 `dist/latest.yml`；`electron-updater` / `electron-log` 放在 `dependencies` 才会进 `app.asar`。发布走 `npm run publish:github`（需 `GH_TOKEN`），步骤见 [更新日志](CHANGELOG.md)。
+- 单测 982 / 982（legacy）+ 189 / 189（Vitest），e2e 26 / 26。
 
 ## 2.0.17 修复（多问句漏答 / duplicate 判定收紧）
 
@@ -255,11 +262,11 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 
 ### 直接用
 
-打包后的安装包在 `dist/InterviewAssistant-2.0.17-win-x64.exe`，免安装版是 `dist/InterviewAssistant-2.0.17-portable.exe`。`dist/` 不入库，需要在本地构建。
+打包后的安装包在 `dist/InterviewAssistant-2.0.18-win-x64.exe`，免安装版是 `dist/InterviewAssistant-2.0.18-portable.exe`。`dist/` 不入库，需要在本地构建。
 
 程序未做代码签名（个人项目），首次运行 Windows SmartScreen 可能提示「已保护你的电脑」：点【更多信息】→【仍要运行】。
 
-静默安装：`InterviewAssistant-2.0.17-win-x64.exe /S`，请在 PowerShell 或 CMD 中执行；Git Bash 会把 `/S` 当成路径转换，导致进入安装向导。
+静默安装：`InterviewAssistant-2.0.18-win-x64.exe /S`，请在 PowerShell 或 CMD 中执行；Git Bash 会把 `/S` 当成路径转换，导致进入安装向导。
 
 ### 从源码
 
@@ -330,7 +337,7 @@ NESER STORES      -> vector store
 | 判据 | 范围 / 方法 | 读数 | 日期 |
 | --- | --- | --- | --- |
 | 单测（legacy） | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 982 / 982 | 2026-11-10 |
-| 单测（Vitest） | `npm run test:unit`，shared 层纯函数 | 171 / 171 | 2026-11-10 |
+| 单测（Vitest） | `npm run test:unit`，shared 层纯函数 | 189 / 189 | 2026-11-10 |
 | UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 26 / 26 | 2026-11-10 |
 | 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |
@@ -415,7 +422,7 @@ src/
 
 ```bash
 node _qa/unit/run.cjs          # legacy 断言集，982 条
-npm run test:unit              # Vitest，shared 层纯函数，171 条
+npm run test:unit              # Vitest，shared 层纯函数，189 条
 npm run build && npm run test:e2e
 ```
 

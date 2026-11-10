@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import { useAppStore } from './lib/store'
 import Sidebar from './components/Sidebar'
 import Toast from './components/Toast'
+import UpdateDialog from './components/UpdateDialog'
+import { initUpdaterStore } from './lib/updaterStore'
 import SetupPage from './pages/SetupPage'
 import MockPage from './pages/MockPage'
 import KnowledgePage from './pages/KnowledgePage'
@@ -18,6 +20,11 @@ export default function App(): JSX.Element {
 
   useEffect(() => {
     void loadAll()
+    /**
+     * 订阅主进程的更新状态。必须在 App 根部订阅而不是设置页：
+     * 托盘右键的「检查更新」在任意页面都可能触发，弹窗需要全局可见。
+     */
+    initUpdaterStore()
   }, [loadAll])
 
   useEffect(() => {
@@ -59,6 +66,7 @@ export default function App(): JSX.Element {
       </div>
 
       <Toast />
+      <UpdateDialog />
     </div>
   )
 }

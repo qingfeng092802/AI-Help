@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.17-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.18-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
@@ -128,6 +128,13 @@ The overlay is shown with `showInactive()`: clicking it does not push the interv
 | `Alt+Shift+M` / `S` / `X` | Microphone / system audio / mute |
 
 The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
+
+## New in 2.0.18 (in-app updates)
+
+- **Fully manual update flow**: the "Check for updates" button lives in Settings → About and in the tray menu. A new version opens a dialog with `vX.X.X` and the Release Notes; you choose **Remind me later** or **Update now**; a progress bar shows the download percentage; only after the download completes does **Restart now** appear. `autoDownload = false`, `autoInstallOnAppQuit = false` — no background check, no silent download, no silent restart.
+- **Dev mode is a neutral notice**: when `app.isPackaged === false`, checking returns "current environment is development, skipping update" without a network call or a red error.
+- **Feed**: `build.publish` points to `qingfeng092802/AI-Help`; packaging emits `resources/app-update.yml` and `dist/latest.yml`. `electron-updater` / `electron-log` live in `dependencies` so they actually land inside `app.asar`. Publishing uses `npm run publish:github` (requires `GH_TOKEN`); see [CHANGELOG.md](CHANGELOG.md).
+- Unit tests 982 / 982 (legacy) + 189 / 189 (Vitest), e2e 26 / 26.
 
 ## Fixes in 2.0.17 (multi-part answers no longer drop the second question)
 
@@ -255,11 +262,11 @@ Built-in interview material and one-click self-intro:
 
 ### Install
 
-The packaged installer is `dist/InterviewAssistant-2.0.17-win-x64.exe`; the portable build is `dist/InterviewAssistant-2.0.17-portable.exe`. `dist/` is not tracked, so build it locally.
+The packaged installer is `dist/InterviewAssistant-2.0.18-win-x64.exe`; the portable build is `dist/InterviewAssistant-2.0.18-portable.exe`. `dist/` is not tracked, so build it locally.
 
 The binary is unsigned (a personal project), so Windows SmartScreen may warn once: "More info" → "Run anyway".
 
-Silent install: `InterviewAssistant-2.0.17-win-x64.exe /S`, run it from PowerShell or CMD. Git Bash converts `/S` into a path and drops you into the installer wizard instead.
+Silent install: `InterviewAssistant-2.0.18-win-x64.exe /S`, run it from PowerShell or CMD. Git Bash converts `/S` into a path and drops you into the installer wizard instead.
 
 ### From source
 
@@ -330,7 +337,7 @@ One term per line, `Chinese=English` or `Chinese | English`; the paired form reg
 | Check | Scope / method | Reading | Date |
 | --- | --- | --- | --- |
 | Unit tests (legacy) | `node _qa/unit/run.cjs`, pure logic and the data layer | 982 / 982 | 2026-11-10 |
-| Unit tests (Vitest) | `npm run test:unit`, shared pure functions | 171 / 171 | 2026-11-10 |
+| Unit tests (Vitest) | `npm run test:unit`, shared pure functions | 189 / 189 | 2026-11-10 |
 | UI e2e | Playwright driving real Electron, AI via a local stub | 26 / 26 | 2026-11-10 |
 | Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |

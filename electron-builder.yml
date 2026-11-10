@@ -1,6 +1,15 @@
 appId: com.interviewassistant.desktop
 productName: InterviewAssistant
 
+# 更新源。electron-builder 会把它写成 resources/app-update.yml，
+# electron-updater 启动时自动读取；应用启动后只按用户点击检查，不后台轮询。
+# 必须与 package.json 的 build.publish 逐字一致（单测会核对，避免两处分叉）。
+publish:
+  provider: github
+  owner: qingfeng092802
+  repo: AI-Help
+  releaseType: release
+
 directories:
   buildResources: build
   output: dist

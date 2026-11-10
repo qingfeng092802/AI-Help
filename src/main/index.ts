@@ -20,9 +20,11 @@ import {
   getMainWindow,
   getOverlayWindow,
   markQuitting,
+  setTrayUpdateHandler,
   showOverlay,
   toggleOverlay
 } from './windows'
+import { initUpdater } from './updater'
 
 /** 截图热键默认值，与设置页里的默认值保持一致 */
 const DEFAULT_SCREENSHOT_SHORTCUT = 'CommandOrControl+Shift+S'
@@ -249,6 +251,14 @@ app.whenReady().then(() => {
   initServices()
   setShortcutUpdater(registerScreenshotShortcut)
   registerIpcHandlers()
+  /**
+   * 只做初始化：注册事件转发与日志，**不发起任何检查**。
+   * 更新检查只由设置页的「检查更新」按钮触发，避免面试途中抢带宽或弹窗。
+   */
+  const updaterController = initUpdater()
+  setTrayUpdateHandler(() => {
+    void updaterController.check()
+  })
 
   createMainWindow()
   // 悬浮提示板随主窗口一起准备好，但默认不显示

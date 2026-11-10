@@ -113,6 +113,7 @@ import { formatSearchMaterial, searchWeb } from './search'
 import { Database } from './store/database'
 import { SecretStore } from './store/secrets'
 import { SettingsStore } from './store/settings'
+import { getUpdaterController } from './updater'
 import {
   broadcastToAll,
   createMainWindow,
@@ -795,6 +796,23 @@ export function registerIpcHandlers(): void {
   registerCaptureHandlers()
   registerWindowHandlers()
   registerAppHandlers()
+  registerUpdaterHandlers()
+}
+
+/* ------------------------------ 应用更新 ------------------------------ */
+
+/**
+ * 三个动作全部是**用户主动触发**：检查、下载、重启安装。
+ *
+ * `updater:install` 的守卫在控制器里（只有 phase=downloaded 才放行），
+ * 这里不做任何"窗口关闭时顺手装一下"的钩子——面试途中的静默重启是红线。
+ */
+function registerUpdaterHandlers(): void {
+  ipcMain.handle('updater:check', async () => getUpdaterController().check())
+  ipcMain.handle('updater:download', async () => getUpdaterController().download())
+  ipcMain.handle('updater:install', () => getUpdaterController().install())
+  /** 设置页晚于托盘检查打开时，用它补一次当前状态，避免界面停在 idle */
+  ipcMain.handle('updater:state', () => getUpdaterController().getState())
 }
 
 /* ------------------------------ 设置 ------------------------------ */
