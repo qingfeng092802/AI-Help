@@ -6,15 +6,20 @@ import OverlayAnswer from '../components/OverlayAnswer'
 import { applyThemeToDom, watchSystemTheme } from '../lib/theme'
 import {
   buildCommandQuestion,
+  buildRestateQuestion,
   mergeSupersededAnswers,
   type AskCommand
 } from '@shared/askCommands'
 import {
   FRAGMENT_MERGE_MS,
   isImmediateQuestion,
+  isRepeatingAnswer,
   isShortFollowUpOrPrompt,
   MAX_PENDING_MS
 } from '@shared/utterances'
+import { pickFillerLine } from '@shared/fillerPhrases'
+import { classifyQuestionType } from '@shared/promptTypes'
+import { buildRescueAnswer, findPanicCard, PANIC_SLOTS } from '@shared/rescueCards'
 import { useAudioCapture } from './useAudioCapture'
 
 type AudioSource = 'microphone' | 'system' | 'mute'
@@ -94,6 +99,30 @@ export default function OverlayApp(): JSX.Element {
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
   const [streaming, setStreaming] = useState(false)
+  /**
+   * 屏幕上的答案原文。
+   *
+   * 两处要用最新值：回声判定（念稿拦截）与 Alt+4 极简重述。
+   * `setAnswer` 的函数式更新拿得到最新值，但事件闭包里的 `answer` 是渲染时的旧值，
+   * 所以统一镜像一份到 ref。
+   */
+  const answerRef = useRef('')
+  /**
+   * 阅读锁定态。
+   *
+   * 2026-11-11 真机最痛的体验问题：答案正在念，面试官追问下一句，屏幕立刻被顶走，
+   * 读到一半的那段消失 —— 候选人只能干巴巴地「呃…刚才说到」。
+   *
+   * 锁定时机取「主进程吐出第一个字」，不是「发起请求」：请求刚发出就锁的话，
+   * 首字还没到，用户看到的是一片空白被冻住，比被顶走更难受。
+   */
+  const readingLockRef = useRef(false)
+  /** 锁定期间排队的新追问（只留最新一条）：条数只为提示「还压了几条」 */
+  const [queued, setQueued] = useState<{ text: string; count: number }>({ text: '', count: 0 })
+  const queuedRef = useRef<{ text: string; count: number }>({ text: '', count: 0 })
+  /** 首字到达前的垫话（灰黄色小字）：把 1–2 秒的首字延迟填掉 */
+  const [fillerLine, setFillerLine] = useState('')
+  const fillerSeqRef = useRef(0)
   /** 本次面试已落库的全部问答（提示板按时间顺序滚动显示） */
   const [turns, setTurns] = useState<ConversationTurn[]>([])
   /** 全局热键的回调不在渲染闭包里，用 ref 拿最新一轮问答 */
@@ -142,6 +171,37 @@ export default function OverlayApp(): JSX.Element {
       /* 诊断日志失败不影响功能 */
     }
   }, [])
+
+  /* --------------------------- 阅读锁定态 --------------------------- */
+
+  const setReadingLock = useCallback((next: boolean): void => {
+    if (readingLockRef.current === next) return
+    readingLockRef.current = next
+    diag(next ? '进入阅读锁定态' : '解除阅读锁定态')
+  }, [diag])
+
+  const clearQueued = useCallback((): void => {
+    if (!queuedRef.current.text) return
+    queuedRef.current = { text: '', count: 0 }
+    setQueued({ text: '', count: 0 })
+  }, [])
+
+  /**
+   * 锁定期间来了新问题：只排队，屏幕一个像素都不动。
+   *
+   * 只保留最新一条：面试进行中「回看三条前的问题」没有意义，
+   * 面试官早就走到下一题了；条数只用来提示还有几条被压着。
+   */
+  const enqueueQuestion = useCallback(
+    (text: string): void => {
+      const previous = queuedRef.current
+      const next = { text, count: previous.text ? previous.count + 1 : 1 }
+      queuedRef.current = next
+      setQueued(next)
+      diag(`锁定中，新追问排队（${next.count} 条）：「${text.slice(0, 36)}」`)
+    },
+    [diag]
+  )
 
   /* 记录页面级的鼠标事件与命中元素，重点看 -webkit-app-region */
   useEffect(() => {
@@ -218,7 +278,7 @@ export default function OverlayApp(): JSX.Element {
   /* ------------------------------ 核心流程 ------------------------------ */
 
   const handleQuestion = useCallback(
-    async (text: string): Promise<void> => {
+    async (text: string, options?: { force?: boolean }): Promise<void> => {
       /**
        * 拦截层一（兜底）：所有发起新题的路径最终都汇到这里，
        * 在这里再挡一次，保证任何调用点都不会清空正在展示的答案。
@@ -226,6 +286,17 @@ export default function OverlayApp(): JSX.Element {
       if (answerVisibleRef.current && isShortFollowUpOrPrompt(text, lastQuestionAtRef.current)) {
         diag(`短催促合并：保持上一题答案不动「${text}」`)
         showFollowupHint('对方在等你回答 · 上一题答案保持不动')
+        return
+      }
+      /**
+       * 拦截层一点五：阅读锁定态。
+       *
+       * 与上面那条的区别：短催促是「对方在催你」，这一条是「这是一道真新题，
+       * 但我还在念上一题」。前者丢弃，后者**排队**——等用户按 Alt+Shift+T
+       * （或点胶囊）再接管，主视图全程不刷新。
+       */
+      if (!options?.force && readingLockRef.current) {
+        enqueueQuestion(text)
         return
       }
       if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
@@ -241,7 +312,17 @@ export default function OverlayApp(): JSX.Element {
       requestIdRef.current = requestId
       setQuestion(text)
       setAnswer('')
+      answerRef.current = ''
       setStreaming(true)
+      /**
+       * 0ms 垫话：首字到达前先给一句真能说出口的开场。
+       * 用渲染端自己的题型判定挑池子——主进程的题型判定还得等一次 IPC 往返，
+       * 垫话要的就是「立刻」，宁可偶尔挑错池子也不能慢。
+       */
+      const type = classifyQuestionType({ text, isDuplicate: false, hasScreenshot: false })
+      const filler = pickFillerLine(type, fillerSeqRef.current)
+      fillerSeqRef.current += 1
+      setFillerLine(filler ?? '')
 
       const result = (await window.api.ai.ask({
         requestId,
@@ -257,6 +338,7 @@ export default function OverlayApp(): JSX.Element {
       if (result.skipped) {
         setStreaming(false)
         setQuestion('')
+        setFillerLine('')
         return
       }
 
@@ -265,8 +347,105 @@ export default function OverlayApp(): JSX.Element {
         showToast(result.error)
       }
     },
-    [requireSession, showToast, diag, showFollowupHint]
+    [requireSession, showToast, diag, showFollowupHint, enqueueQuestion]
   )
+
+  /**
+   * 接管排队中的新追问：清屏 → 生成。
+   *
+   * 三条入口都汇到这里：Alt+Shift+T 全局热键、右上角胶囊点击、
+   * 以及渲染端的 Tab keydown（`focusable: false` 下收不到，留着是为了
+   * 将来窗口可聚焦时不用再改代码）。
+   */
+  const takeQueuedQuestion = useCallback((): void => {
+    const next = queuedRef.current.text
+    if (!next) {
+      showToast('没有待切换的问题')
+      return
+    }
+    diag(`接管排队中的追问：「${next.slice(0, 36)}」`)
+    clearQueued()
+    setReadingLock(false)
+    void handleQuestion(next, { force: true })
+  }, [clearQueued, diag, handleQuestion, setReadingLock, showToast])
+
+  const takeQueuedRef = useRef(takeQueuedQuestion)
+  takeQueuedRef.current = takeQueuedQuestion
+
+  /**
+   * 嘴瓢急救。
+   *
+   * 1–3 是静态卡：命中即上屏，零延迟、零 token，念错也不会跑偏；
+   * 4 走模型，把屏幕上这段压成一句 ≤50 字的大白话（硬上限走 `charBudget`）。
+   *
+   * 静态卡不落库：它没有对应的面试官提问，写进 turn 会把复盘记录污染成
+   * 「第 12 题：［防AI质疑］…」。下一道真题到来时它会自然被顶掉。
+   */
+  const triggerPanic = useCallback(
+    async (slot: number): Promise<void> => {
+      if (slot === 4) {
+        const screen = answerRef.current.trim()
+        if (!screen) {
+          showToast('屏幕上还没有可以重述的答案')
+          return
+        }
+        const sessionId = sessionIdRef.current ?? (await requireSession())
+        if (!sessionId) return
+
+        const requestId = newRequestId()
+        requestIdRef.current = requestId
+        setAnswer('')
+        answerRef.current = ''
+        setStreaming(true)
+        setFillerLine('')
+        setReadingLock(true)
+        diag(`极简重述：原文 ${screen.length} 字`)
+
+        const result = (await window.api.ai.ask({
+          requestId,
+          sessionId,
+          question: buildRestateQuestion(screen),
+          saveTurn: false,
+          charBudget: 50,
+          skipShortcuts: true
+        })) as { ok: boolean; error?: string; skipped?: boolean }
+
+        if (requestIdRef.current !== requestId) return
+        if (result.skipped) {
+          setStreaming(false)
+          return
+        }
+        if (!result.ok && result.error) {
+          setStreaming(false)
+          showToast(result.error)
+        }
+        return
+      }
+
+      const card = findPanicCard(slot)
+      if (!card) {
+        showToast('这张急救卡还没配置')
+        return
+      }
+      const spec = PANIC_SLOTS.find((item) => item.slot === slot)
+      const label = spec?.label ?? '急救卡'
+      const text = buildRescueAnswer(card)
+      diag(`急救卡 slot=${slot} id=${card.id} chars=${text.length}`)
+
+      setStreaming(false)
+      setFillerLine('')
+      setReadingLock(true)
+      setQuestion(`［${label}］${card.title}`)
+      setAnswer(text)
+      answerRef.current = text
+      answerVisibleRef.current = true
+      lastQuestionAtRef.current = Date.now()
+    },
+    [diag, requireSession, setReadingLock, showToast]
+  )
+
+  const triggerPanicRef = useRef(triggerPanic)
+  triggerPanicRef.current = triggerPanic
 
   useEffect(() => {
     turnsRef.current = turns
@@ -291,6 +470,7 @@ export default function OverlayApp(): JSX.Element {
       requestIdRef.current = requestId
       setQuestion(lastTurn.question)
       setAnswer('')
+      answerRef.current = ''
       setStreaming(true)
 
       const result = (await window.api.ai.ask({
@@ -377,6 +557,21 @@ export default function OverlayApp(): JSX.Element {
     (raw: string): void => {
       const text = String(raw ?? '').trim()
       if (!text) return
+
+      /**
+       * 拦截层零：念稿回声。
+       *
+       * 候选人照着屏幕念答案 → 麦克风收回去 → 当成新问题 → 再生成一段
+       * 几乎一样的答案 → 接着念。这条循环一旦起来，一场面试能烧掉几万 token，
+       * 而且屏幕上永远在刷新，根本没法读（2026-11-11 真实场次复盘第一条）。
+       *
+       * 判定只看字形重合（`isRepeatingAnswer`），换个说法复述答案不会被误杀。
+       */
+      if (answerVisibleRef.current && isRepeatingAnswer(text, answerRef.current)) {
+        diag(`回声丢弃：与屏幕答案重合过高「${text.slice(0, 36)}」`)
+        showFollowupHint('已忽略与答案重复的语音（可能是您在念稿）')
+        return
+      }
 
       /**
        * 拦截层二（主拦截）：短催促连碎片聚合器都不进。
@@ -633,13 +828,31 @@ export default function OverlayApp(): JSX.Element {
     window.api.on('ai:token', (payload) => {
       const { requestId, token } = payload as { requestId: string; token: string }
       if (requestId !== requestIdRef.current) return
-      setAnswer((previous) => previous + token)
+      setAnswer((previous) => {
+        const next = previous + token
+        answerRef.current = next
+        return next
+      })
+    })
+
+    /**
+     * 首个字到达 → 进阅读锁定态，同时撤掉垫话。
+     *
+     * 主进程发这个事件，是因为「答案已经开始上屏」只有它知道得最准
+     * （重答 / 逐字稿 / 速答卡 / 极简重述都走同一条出口）。
+     */
+    window.api.on('ai:firstToken', (payload) => {
+      const { requestId } = payload as { requestId: string }
+      if (requestId !== requestIdRef.current) return
+      setReadingLock(true)
+      setFillerLine('')
     })
 
     // 命中「反问/装没听清」后主进程会重生成一次，这里整体替换已经流出来的文本
     window.api.on('ai:replace', (payload) => {
       const { requestId, text } = payload as { requestId: string; text: string }
       if (requestId !== requestIdRef.current) return
+      answerRef.current = text
       setAnswer(text)
     })
 
@@ -659,6 +872,8 @@ export default function OverlayApp(): JSX.Element {
       if (aborted) {
         setQuestion('')
         setAnswer('')
+        answerRef.current = ''
+        setFillerLine('')
         return
       }
       if (error) {
@@ -672,6 +887,14 @@ export default function OverlayApp(): JSX.Element {
         if (requestIdRef.current !== requestId) return
         setQuestion('')
         setAnswer('')
+        setFillerLine('')
+        /**
+         * 注意：**不清空 `answerRef`**。
+         *
+         * 这一段答案只是从「临时块」挪进了历史卡片，屏幕上的字一个都没少，
+         * 用户正是在这个时候照着念。清空的话回声拦截会在这段最容易被念的
+         * 时间里失效。它会在下一次提问开始时被重置。
+         */
       })
     })
 
@@ -728,6 +951,12 @@ export default function OverlayApp(): JSX.Element {
       setStatus({ state: 'idle', message: '' })
       setQuestion('')
       setAnswer('')
+      answerRef.current = ''
+      setFillerLine('')
+      // 锁定态与排队的新追问都属于「这一场」，结束后必须清干净，
+      // 否则下一场开局第一题会被上一场的锁挡成排队
+      setReadingLock(false)
+      clearQueued()
 
       void window.api.overlay.hide()
     })
@@ -758,6 +987,13 @@ export default function OverlayApp(): JSX.Element {
       captureRef.current.stop()
       // 收起/隐藏后不再把半句发出去（采集也停了，不会再有下文）
       clearPendingFragments()
+      /**
+       * 隐藏 = 这一屏我不看了，锁与排队一起清掉。
+       * 留着锁的话，下次打开提示板会卡在「上一题的答案 + 一个排队胶囊」，
+       * 而那条新追问的上下文早就过去了。
+       */
+      setReadingLock(false)
+      clearQueued()
     })
 
     // 主进程改的收起状态（Ctrl+Enter 热键 / 界面按钮）同步回界面
@@ -775,7 +1011,25 @@ export default function OverlayApp(): JSX.Element {
       clearPendingFragments()
       setStatus({ state: 'idle', message: '' })
       setStreaming(false)
+      answerRef.current = ''
+      setFillerLine('')
+      setReadingLock(false)
+      clearQueued()
       showToast('提示板已重建，语音识别已停止，请重新点击「麦克风」或「系统音频」')
+    })
+
+    /**
+     * 嘴瓢急救（Alt+1..4）与「切到排队中的新追问」（Alt+Shift+T）。
+     *
+     * 提示板 `focusable: false`，收不到键盘，所以动作必须由主进程的全局热键
+     * 转发过来；这里只负责执行。
+     */
+    window.api.on('overlay:next-question', () => takeQueuedRef.current())
+
+    window.api.on('overlay:panic', (payload) => {
+      const slot = Number((payload as { slot?: number }).slot ?? 0)
+      if (slot < 1 || slot > 4) return
+      void triggerPanicRef.current(slot)
     })
 
     window.api.on('overlay:visibility', () => {
@@ -790,6 +1044,7 @@ export default function OverlayApp(): JSX.Element {
         'asr:utterance',
         'asr:dropped',
         'ai:token',
+        'ai:firstToken',
         'ai:replace',
         'ai:done',
         'ai:kbTruncated',
@@ -800,12 +1055,42 @@ export default function OverlayApp(): JSX.Element {
         'overlay:setSource',
         'overlay:hidden',
         'overlay:collapsed-changed',
-        'overlay:rebuilt'
+        'overlay:rebuilt',
+        'overlay:next-question',
+        'overlay:panic'
       ]) {
         window.api.off(channel)
       }
     }
-  }, [handleQuestion, takeScreenshot, refreshSession, showToast, clearPendingFragments])
+  }, [
+    handleQuestion,
+    takeScreenshot,
+    refreshSession,
+    showToast,
+    clearPendingFragments,
+    clearQueued,
+    setReadingLock
+  ])
+
+  /**
+   * 裸 Tab 切下一题。
+   *
+   * 提示板是 `focusable: false`，这个监听在正式包里**收不到事件**——
+   * 真正生效的是主进程注册的 `Alt+Shift+T` 与胶囊点击。留在这里是因为
+   * 开发机（`ELECTRON_RENDERER_URL` 可聚焦）和将来改成可聚焦窗口时，
+   * 它能让「按 Tab 切换」这个交互不用再改代码。
+   * 没有排队时不拦截，交回系统处理。
+   */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Tab' || event.shiftKey || event.altKey || event.ctrlKey) return
+      if (!queuedRef.current.text) return
+      event.preventDefault()
+      takeQueuedRef.current()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   /**
    * 滚动策略：**不自动改窗口高度**，内容超出就靠滚轮翻。
@@ -871,6 +1156,9 @@ export default function OverlayApp(): JSX.Element {
 
   const statusLabel = useMemo(() => {
     if (status.state === 'error') return status.message
+    // 排队的新追问优先于其它状态：这是唯一需要用户动手的状态，
+    // 顶栏那一行是他最可能瞄到的地方，热键必须写在这儿
+    if (queued.text) return `新追问已排队 · Alt+Shift+T 切换`
     // 静音态要把「怎么恢复」直接说出来。之前只写「已静音 · 仅截图问答」，
     // 用户看到后不知道顶栏哪三个图标是音频源开关，只能来问。
     if (capture.source === 'mute') {
@@ -882,7 +1170,7 @@ export default function OverlayApp(): JSX.Element {
     if (status.message) return status.message
     if (capture.running) return '正在聆听…'
     return '等待语音…'
-  }, [status, capture.source, capture.running, streaming, hasSession])
+  }, [status, capture.source, capture.running, streaming, hasSession, queued.text])
 
   const statusTone =
     status.state === 'error'
@@ -963,8 +1251,24 @@ export default function OverlayApp(): JSX.Element {
         style={{ ['--overlay-alpha' as string]: opacity } as CSSProperties}
         data-testid="overlay-shell"
       >
-        {/* 顶栏（可拖拽移动窗口） */}
-        <div className="drag-region flex h-[42px] shrink-0 items-center gap-2 px-3">
+        {/* 阅读锁定态的新追问胶囊：贴右上角，不遮正文第一行。
+            既是提示也是按钮——鼠标点一下等同按 Alt+Shift+T。 */}
+        {queued.text && (
+          <button
+            type="button"
+            data-testid="overlay-queued"
+            data-count={queued.count}
+            title="切换到排队中的新追问（Alt+Shift+T）"
+            onClick={() => takeQueuedQuestion()}
+            className="overlay-queued"
+          >
+            <span className="overlay-queued-text">新追问：{queued.text}</span>
+            {queued.count > 1 && <span className="overlay-queued-key">+{queued.count - 1}</span>}
+            <span className="overlay-queued-key">Alt+Shift+T 切换</span>
+          </button>
+        )}
+
+        {/* 顶栏（可拖拽移动窗口） */}        <div className="drag-region flex h-[42px] shrink-0 items-center gap-2 px-3">
           <span className={`h-2 w-2 shrink-0 rounded-full ${statusTone}`} />
 
           <span
@@ -1066,7 +1370,7 @@ export default function OverlayApp(): JSX.Element {
           <div
             ref={scrollRef}
             data-testid="overlay-turns"
-            className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-1"
+            className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-1"
             /**
              * 往上翻 = 我要回看，别再跟着新字滚；往下翻 = 回到最新，恢复跟随。
              * 只在流式输出时才有意义，但监听本身无副作用。
@@ -1138,6 +1442,18 @@ export default function OverlayApp(): JSX.Element {
                   第 {turns.length + 1} 题{streaming ? ' · 回答中' : ''}
                 </div>
                 <div className="mb-1.5 text-[12px] leading-relaxed text-app-muted">{question}</div>
+                {/* 0ms 垫话：首字未到先给一句能立刻说出口的开场。
+                    首字一到只淡出、不立刻卸载，避免正文在淡出的同时往上跳一行。 */}
+                {streaming && (
+                  <div
+                    className="overlay-filler"
+                    data-testid="overlay-filler"
+                    data-hidden={answer ? 'true' : 'false'}
+                    style={{ fontSize: `${Math.max(11, fontSize - 2)}px` }}
+                  >
+                    {fillerLine || '正在生成回答…'}
+                  </div>
+                )}
                 {answer ? (
                   <div
                     className={streaming ? 'caret' : undefined}
@@ -1151,9 +1467,7 @@ export default function OverlayApp(): JSX.Element {
                       }
                     />
                   </div>
-                ) : (
-                  streaming && <div className="text-[12px] text-app-muted/70">正在生成回答…</div>
-                )}
+                ) : null}
                 {followupHint && (
                   <div
                     data-testid="overlay-followup-hint"
@@ -1185,6 +1499,26 @@ export default function OverlayApp(): JSX.Element {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* 嘴瓢急救：底部四个常驻胶囊。
+            静态卡零延迟，Alt+4 走模型把当前这段压成 50 字。
+            常驻而不是悬停出现——面试中不给你「先找到按钮」的时间。 */}
+        {!collapsed && (
+          <div className="overlay-panic" data-testid="overlay-panic">
+            {PANIC_SLOTS.map((spec) => (
+              <button
+                key={spec.slot}
+                type="button"
+                data-testid={`overlay-panic-${spec.slot}`}
+                title={spec.hint}
+                onClick={() => void triggerPanic(spec.slot)}
+              >
+                <span className="overlay-panic-key">Alt+{spec.slot}</span>
+                <span className="truncate">{spec.label}</span>
+              </button>
+            ))}
           </div>
         )}
 

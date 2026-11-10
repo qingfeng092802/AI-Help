@@ -296,6 +296,74 @@ test('提示板首句高亮：结论放大，数字与专有名词成胶囊', as
   }
 })
 
+test('电报体大字报：长答案切成多条短卡，不再是一整段', async () => {
+  stub.setAnswer(
+    '虚拟滚动只渲染可视区的节点，我把两千行流式日志的滚动帧率从 18fps 提到了 58fps。' +
+      '关键是固定行高加二分查找定位起始索引。另外用 ResizeObserver 处理了行内换行导致的滚动抖动，' +
+      '这个坑我踩了两天才定位到。'
+  )
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.main.locator('[data-testid="setup-role"]').fill('前端工程师')
+    await app.main.locator('[data-testid="setup-start"]').click()
+    await expect(app.main.locator('[data-testid="setup-end"]')).toBeVisible()
+
+    const sessionId = await app.overlay.evaluate(async () => {
+      const sessions = await window.api.session.list()
+      return sessions[0].id as string
+    })
+    await app.overlay.evaluate(
+      async ({ id }) => {
+        await window.api.ai.ask({
+          requestId: 'e2e-telegram-1',
+          sessionId: id,
+          question: '你做过什么性能优化'
+        })
+      },
+      { id: sessionId }
+    )
+
+    const cards = app.overlay.locator('[data-testid="overlay-card"]')
+    await expect(cards.first()).toBeVisible({ timeout: 15_000 })
+    // 112 字的答案按 ≤25 字切，至少要有 4 张正文卡
+    await expect.poll(async () => cards.count(), { timeout: 5_000 }).toBeGreaterThan(3)
+
+    const lengths = await cards.evaluateAll((nodes) =>
+      nodes.map((node) => (node.textContent ?? '').trim().length)
+    )
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(25)
+
+    // 结论卡单独放大
+    await expect(app.overlay.locator('[data-testid="overlay-answer-lead"]').first()).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
+test('嘴瓢急救：点胶囊出静态卡，一次模型请求都不发', async () => {
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.showOverlay()
+    stub.requests.length = 0
+
+    // 四个槽位常驻
+    for (const slot of [1, 2, 3, 4]) {
+      await expect(app.overlay.locator(`[data-testid="overlay-panic-${slot}"]`)).toBeVisible()
+    }
+
+    await app.overlay.locator('[data-testid="overlay-panic-3"]').click()
+
+    const live = app.overlay.locator('[data-testid="overlay-live"]')
+    await expect(live).toBeVisible({ timeout: 10_000 })
+    await expect(live).toContainText('按域切分')
+    // 静态卡不走模型、不落库
+    expect(stub.requests).toHaveLength(0)
+    expect(await app.overlay.locator('[data-testid="overlay-card"]').count()).toBeGreaterThan(0)
+  } finally {
+    await app.close()
+  }
+})
+
 test('说话人判定开关：默认关闭，切换后写回设置', async () => {
   const app = await launchApp({ apiUrl: stub.url })
   try {

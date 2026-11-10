@@ -72,6 +72,7 @@ import {
   DUPLICATE_THRESHOLD,
   isImmediateQuestion,
   isCompleteUtterance,
+  isRepeatingAnswer,
   questionSimilarity
 } from '../../src/shared/utterances'
 import { buildCorpusContext } from '../../src/main/asr/volcano'
@@ -111,10 +112,14 @@ import {
   effectiveEntryTitle,
   findKbMatch,
   getKbCacheStats,
+  buildInheritedQuestion,
+  buildSubjectPrefix,
+  extractSubjectAnchor,
   isFollowUpQuestion,
   normalizeAliases,
   resetKbCache,
   segmentForSearch,
+  shouldInheritSubject,
   warmKbCache
 } from '../../src/shared/kbMatch'
 import { KB_ENTRY_CHAR_LIMIT, KB_MAX_ENTRIES_PER_REQUEST } from '../../src/shared/kbLimits'
@@ -140,6 +145,15 @@ import {
 import { selectActiveSession } from '../../src/shared/sessions'
 import { isNoInfoResearchSummary } from '../../src/shared/research'
 import { buildInterviewContext } from '../../src/shared/interviewContext'
+import {
+  hasCodeFence,
+  splitTelegramCards,
+  stripInlineMarkup,
+  TELEGRAM_CARD_MAX_CHARS
+} from '../../src/shared/telegramText'
+import { hasFiller, pickFillerLine } from '../../src/shared/fillerPhrases'
+import { buildRescueAnswer, findPanicCard, PANIC_SLOTS } from '../../src/shared/rescueCards'
+import { buildRestateQuestion } from '../../src/shared/askCommands'
 import { extractDocument } from '../../src/main/knowledge/importer'
 import { extractTitle, htmlToText } from '../../src/main/knowledge/web'
 import { Database } from '../../src/main/store/database'
@@ -4373,6 +4387,118 @@ kind: interview-tips
 
   eq('Q7 Markdown 代码块渲染改判 technical', cls3('你有没有做过 Markdown 代码块渲染？'), 'technical')
   eq('闸门不误伤普通是非题', cls3('能实习多久'), 'fact')
+
+  /* ---------- I-7c. v2.0.20 实战体验：电报体 / 回声 / 承接 / 垫话 / 急救卡 ---------- */
+
+  console.log('\n--- I-7c 电报体大字报（≤25 字短卡） ---')
+  {
+    const long =
+      '虚拟滚动只渲染可视区的节点，我把两千行流式日志的滚动帧率从 18fps 提到了 58fps，' +
+      '关键是固定行高加二分查找定位起始索引，另外用 ResizeObserver 处理了行内换行。'
+    const cards = splitTelegramCards(long)
+    ok('电报体切卡非空', cards.length >= 3, `cards=${cards.length}`)
+    ok(
+      '每张卡都不超过 25 字',
+      cards.every((card) => card.length <= TELEGRAM_CARD_MAX_CHARS),
+      cards.map((card) => card.length).join(',')
+    )
+    ok('所有卡片拼起来不丢字', cards.join('').replace(/\s/g, '').length >= long.replace(/\s/g, '').length - 2)
+    ok('没有空卡片', cards.every((card) => card.trim().length > 0))
+    eq('空输入返回空数组', splitTelegramCards('   '), [])
+    ok('代码块整段交回 Markdown', hasCodeFence('```python\nprint(1)\n```'))
+    ok('没有代码块不误判', !hasCodeFence('用 Python 写了批处理脚本'))
+    eq('行内加粗标记被剥掉', stripInlineMarkup('**结论**是乐观更新'), '结论是乐观更新')
+    eq('列表编号被剥掉', stripInlineMarkup('1. 按域切分目录'), '按域切分目录')
+    // 列表项逐条成卡，不会把 1. 2. 3. 挤成一坨
+    const listed = splitTelegramCards('1. 先说原理\n2. 再说落地\n3. 最后说取舍')
+    eq('列表逐条成卡', listed.length, 3)
+    // 流式稳定性：前缀切出来的卡片是结果的头部（只增不改）
+    const partial = splitTelegramCards(long.slice(0, 40))
+    ok(
+      '流式前缀切卡是完整切卡的头部',
+      partial[0] === cards[0],
+      `prefix=${JSON.stringify(partial[0])} full=${JSON.stringify(cards[0])}`
+    )
+  }
+
+  console.log('\n--- I-7c 念稿回声丢弃 ---')
+  {
+    const answer =
+      '我习惯带着性能问题去翻源码，看得最多的是状态库 Zustand 和 React 调度器。' +
+      'Zustand 核心就是用闭包存状态，更新时做引用浅比较，所以我做流式控制台时专门改成按字段精确订阅。'
+    ok(
+      '照念答案片段被识别为回声',
+      isRepeatingAnswer('状态库 Zustand 和 React 调度器，更新时做引用浅比较', answer)
+    )
+    ok(
+      '换个说法的复述不算回声',
+      !isRepeatingAnswer('你刚才说的那个状态库是怎么做优化的', answer)
+    )
+    ok('太短的片段不判定（宁可漏拦）', !isRepeatingAnswer('一周内可以到岗', answer))
+    ok('答案为空时不判定', !isRepeatingAnswer('我习惯带着性能问题去翻源码', ''))
+    ok(
+      '正常新问题不会被误杀',
+      !isRepeatingAnswer('你了解我们公司的主要业务吗', answer)
+    )
+  }
+
+  console.log('\n--- I-7c 追问主语继承 ---')
+  {
+    const prev = '看过哪些技术源码？'
+    ok('短追问需要承接', shouldInheritSubject('有看过哪一些啊'))
+    ok('长问题不需要承接', !shouldInheritSubject('操作系统里进程和线程到底有什么区别'))
+    ok('带新话题的短句不承接', !shouldInheritSubject('你项目里怎么做的'))
+    ok('没有指代词不承接', !shouldInheritSubject('缓存雪崩怎么解决'))
+    eq('锚点去掉尾部问号', extractSubjectAnchor('看过哪些技术源码？'), '看过哪些技术源码')
+    eq(
+      '承接前缀格式',
+      buildSubjectPrefix('有看过哪一些啊', prev),
+      '【承接上题：看过哪些技术源码】'
+    )
+    eq(
+      '无上一题时不给前缀',
+      buildSubjectPrefix('有看过哪一些啊', ''),
+      ''
+    )
+    eq(
+      '拼接结果可直接进提示词',
+      buildInheritedQuestion('有看过哪一些啊', prev),
+      '【承接上题：看过哪些技术源码】有看过哪一些啊'
+    )
+    // 回归：isFollowUpQuestion 的强度不能被我改动（它还驱动字数衰减）
+    ok('isFollowUpQuestion 未被放宽', !isFollowUpQuestion('你们用过哪些监控'))
+  }
+
+  console.log('\n--- I-7c 0ms 垫话器 ---')
+  {
+    const tech = pickFillerLine('technical', 0)
+    ok('技术题有垫话', Boolean(tech) && tech!.includes('原理'))
+    ok('project 有垫话', Boolean(pickFillerLine('project', 0)))
+    ok('greeting 不垫话', pickFillerLine('greeting', 0) === null)
+    ok('confirm 不垫话', pickFillerLine('confirm', 0) === null)
+    ok('fact 不垫话（答案太短）', pickFillerLine('fact', 0) === null)
+    ok('hasFiller 与实现一致', hasFiller('technical') && !hasFiller('greeting'))
+    const a = pickFillerLine('technical', 0)
+    const b = pickFillerLine('technical', 1)
+    ok('轮换：相邻两题垫话不同', a !== b, `${a} / ${b}`)
+  }
+
+  console.log('\n--- I-7c 嘴瓢急救卡 ---')
+  {
+    eq('急救槽位固定四个', PANIC_SLOTS.length, 4)
+    const card1 = findPanicCard(1)
+    const card3 = findPanicCard(3)
+    ok('Alt+1 命中防AI质疑卡', card1?.id === 'ai-dependency', String(card1?.id))
+    ok('Alt+3 命中前端架构卡', card3?.id === 'frontend-arch', String(card3?.id))
+    ok('Alt+4 不走静态卡', findPanicCard(4) === null)
+    ok('越界槽位返回 null', findPanicCard(0) === null && findPanicCard(9) === null)
+    ok('急救卡有速答锚点且 ≤20 字', (card3?.anchor.length ?? 99) <= 20, String(card3?.anchor))
+    const text = buildRescueAnswer(card3!)
+    ok('急救卡文本首行是锚点', text.startsWith(String(card3!.anchor).replace(/[。！？]*$/, '')))
+    ok('急救卡不出现问号', !/[?？]/.test(text))
+    const restate = buildRestateQuestion('这是一段很长的回答，里面提到了加班和源码')
+    ok('极简重述题面带原文', restate.includes('加班') && restate.includes('不超过 50 字'))
+  }
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)

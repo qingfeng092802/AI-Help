@@ -427,3 +427,57 @@ export function detectDuplicateQuestion(
  * 换个开头、调个顺序，字面相似度就掉下去了，但听感上还是同一段。
  */
 export const ANSWER_REPEAT_THRESHOLD = 0.45
+
+/* ==========================================================================
+ * 念稿回声检测（自己念屏幕上的答案被麦克风录回去）
+ * ========================================================================== */
+
+/**
+ * 判定「这段转写是不是在念屏幕上已经有的答案」的重合比例。
+ *
+ * 为什么用**覆盖率**而不是 `questionSimilarity` 的 Dice 系数：
+ * 念稿时转写是短片段（十几到几十字），答案是一整段（几百字）。
+ * Dice = 2|A∩B| / (|A|+|B|)，分母被长答案拉大，边念边录的片段
+ * 实测只有 0.1 上下，永远够不到阈值。覆盖率 = |A∩B| / |A| 才是
+ * 「这段转写里有多少字是答案里出现过的」——正是要问的问题。
+ */
+export const ANSWER_ECHO_THRESHOLD = 0.35
+
+/**
+ * 转写有效字数下限。
+ *
+ * 12 字是拿真实录音标定的：低于 12 字的片段（「一周内可以到岗」这种）
+ * 既可能是念稿，也可能是面试官在复述你的话；此时宁可不拦 ——
+ * 漏拦一次的代价是重复生成一段答案，误拦一次的代价是**面试官的问题被吞掉**，
+ * 后者严重得多。
+ */
+export const ANSWER_ECHO_MIN_CHARS = 12
+
+/** 答案本身太短时不做回声判定：短答案没有「念稿」这个场景 */
+const ANSWER_ECHO_MIN_ANSWER = 30
+
+/**
+ * 这段 ASR 转写是不是在复述屏幕上的答案。
+ *
+ * 命中即静默丢弃 —— 不新建题目、不清屏、不刷新主视图，只在诊断日志留一行。
+ * 这是 2026-11-11 真实场次里最致命的一个循环：候选人照着答案念 → 麦克风
+ * 收回去 → 系统当成新问题 → 生成一段几乎一样的答案 → 候选人接着念 →
+ * 无限续杯，一场面试烧掉几万 token，而且屏幕上永远在刷新，根本没法读。
+ *
+ * 只看字形重合，不做语义判断：念稿的特征就是**连续十几个字一字不差**，
+ * 换个说法复述答案的候选人不会命中，这正是我们要保留的真问题。
+ */
+export function isRepeatingAnswer(asrText: string, currentAnswer: string): boolean {
+  const spoken = normalizeForCompare(asrText)
+  const answer = normalizeForCompare(currentAnswer)
+  if (spoken.length < ANSWER_ECHO_MIN_CHARS) return false
+  if (answer.length < ANSWER_ECHO_MIN_ANSWER) return false
+
+  const spokenGrams = bigrams(spoken)
+  const answerGrams = bigrams(answer)
+  if (!spokenGrams.size) return false
+
+  let hit = 0
+  for (const gram of spokenGrams) if (answerGrams.has(gram)) hit += 1
+  return hit / spokenGrams.size >= ANSWER_ECHO_THRESHOLD
+}

@@ -245,10 +245,11 @@ describe('发布配置一致性', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
   const yml = fs.readFileSync(path.join(root, 'electron-builder.yml'), 'utf8')
 
-  it('版本不能倒退（2.0.17 → 2.0.18，electron-updater 靠 semver 比较）', () => {
+  it('版本不能倒退（electron-updater 靠 semver 比较，曾把 2.0.17 降成 2.0.13）', () => {
     const [major, minor, patch] = String(pkg.version).split('.').map(Number)
-    expect([major, minor, patch]).toEqual([2, 0, 18])
-    expect(patch).toBeGreaterThan(17)
+    expect(major).toBe(2)
+    // 2.0.18 是引入应用内更新的那一版；之后每次发版都必须 ≥ 它
+    expect(minor > 0 || patch >= 18).toBe(true)
   })
 
   it('package.json 的 build.publish 指向真实 GitHub 仓库', () => {

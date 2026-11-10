@@ -28,8 +28,13 @@ export interface RescueCard {
   id: string
   /** 复盘/日志用的题槽名 */
   title: string
-  /** 命中规则，对**归一化后**的问句做 test()；顺序即优先级 */
-  pattern: RegExp
+  /**
+   * 命中规则，对**归一化后**的问句做 test()；顺序即优先级。
+   *
+   * 可空：只由热键触发的急救卡（见 `PANIC_ONLY_CARDS`）没有触发句式，
+   * 它出现在屏幕上的唯一理由是候选人按了 Alt+1..3，不该被任何正则自动命中。
+   */
+  pattern?: RegExp
   /** 首行 3 秒速答锚点：≤20 字、完整短句、不带 Markdown（加粗会让首句放大失效） */
   anchor: string
   /** 口语正文：2~3 句大白话，不堆小数点指标，不出现问号 */
@@ -115,6 +120,8 @@ export function matchRescueCard(normalizedQuestion: string): RescueCard | null {
   const text = String(normalizedQuestion ?? '')
   if (!text) return null
   for (const card of RESCUE_CARDS) {
+    // 没有触发句式的卡只服务热键，不参与自动命中
+    if (!card.pattern) continue
     if (card.pattern.test(text)) return card
   }
   return null
@@ -129,6 +136,83 @@ export function matchRescueCard(normalizedQuestion: string): RescueCard | null {
 export function buildRescueAnswer(card: RescueCard): string {
   const anchor = String(card.anchor ?? '').trim().replace(/[。！？!?]*$/, '') + '。'
   return `${anchor}\n${String(card.answer ?? '').trim()}`
+}
+
+/* ==========================================================================
+ * 嘴瓢急救：底部四个常驻胶囊（Alt+1..4）
+ * ========================================================================== */
+
+/**
+ * 为什么是「手动触发」而不是靠匹配（2026-11-11）：
+ * 速答卡是**按题面正则**命中的，只在面试官问出那个句式时才有用。
+ * 急救卡的场景正好相反——面试官刚质疑你、或者你念到一半卡住了，
+ * 这时候屏幕上什么都不用变，只需要一句话能立刻接上。
+ * 自动匹配做不到「现在按一下就要」，所以必须由候选人自己按。
+ */
+export interface PanicSlotSpec {
+  slot: 1 | 2 | 3 | 4
+  /** 胶囊上的短标签 */
+  label: string
+  /** 悬停说明：按下去会发生什么 */
+  hint: string
+  /** 命中哪张静态卡；null 表示走模型重述 */
+  cardId: string | null
+}
+
+export const PANIC_SLOTS: PanicSlotSpec[] = [
+  {
+    slot: 1,
+    label: '防AI质疑',
+    hint: '被问「是不是全靠 AI 写的」：静态卡，零延迟',
+    cardId: 'ai-dependency'
+  },
+  {
+    slot: 2,
+    label: '交互细节',
+    hint: '被问「印象深刻的交互」：静态卡，零延迟',
+    cardId: 'favorite-product'
+  },
+  {
+    slot: 3,
+    label: '前端架构',
+    hint: '被问「你怎么组织项目 / 架构怎么设计」：静态卡，零延迟',
+    cardId: 'frontend-arch'
+  },
+  {
+    slot: 4,
+    label: '极简重述',
+    hint: '把屏幕上这段压成一句 ≤50 字的大白话（走模型）',
+    cardId: null
+  }
+]
+
+/**
+ * 只给急救热键用的卡，**不进** `RESCUE_CARDS`。
+ *
+ * 理由：`matchRescueCard` 是「整串正则命中即短路」，把「前端架构」放进去，
+ * 一句「你们前端架构是怎么演进的？」就会被一段固定稿短路掉，
+ * 而那道题本该按真实经历展开。热键触发没有这个风险——用户明确要它才出现。
+ */
+const PANIC_ONLY_CARDS: RescueCard[] = [
+  {
+    id: 'frontend-arch',
+    title: '前端架构：你怎么组织一个中大型前端项目',
+    anchor: '按域切分，状态分层，契约先行。',
+    answer:
+      '我一般按业务域切目录，页面只做编排，取数和状态都收在各自的域里；状态分三层，服务端数据、跨页面共享的全局状态、组件内状态各归各的，不混着放。接口契约先写类型再写界面，并行开发和后续改动都不容易踩空。',
+    cues: ['按业务域切目录，页面只做编排', '状态分三层不混放', '接口契约先行']
+  }
+]
+
+/** 按热键槽位取卡（1..3）；槽位 4 是模型重述，返回 null */
+export function findPanicCard(slot: number): RescueCard | null {
+  const spec = PANIC_SLOTS.find((item) => item.slot === slot)
+  if (!spec?.cardId) return null
+  return (
+    RESCUE_CARDS.find((card) => card.id === spec.cardId) ??
+    PANIC_ONLY_CARDS.find((card) => card.id === spec.cardId) ??
+    null
+  )
 }
 
 /* ==========================================================================

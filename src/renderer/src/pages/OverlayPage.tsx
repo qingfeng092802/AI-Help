@@ -52,12 +52,31 @@ export default function OverlayPage(): JSX.Element {
       <div className="mb-5">
         <h1 className="text-lg font-semibold">提示板</h1>
         <p className="mt-1 text-xs leading-relaxed text-app-muted">
-          悬浮板的显示与兼容设置。快捷键：
-          <span className="mx-1 rounded bg-app-border/15 px-1.5 py-0.5 font-mono text-[11px]">
-            Ctrl+Enter
-          </span>
-          收起 / 展开（收起后是一个透明小圆环，点它或再按一次即可展开）
+          悬浮板的显示与兼容设置。提示板本身不抢焦点（focusable: false），
+          所以下面这些都是全局热键，在会议软件里直接按就生效：
         </p>
+        <ul className="mt-2 space-y-1 text-xs leading-relaxed text-app-muted">
+          {(
+            [
+              ['Ctrl+Enter', '收起 / 展开（收起后是一个透明小圆环，点它或再按一次即可展开）'],
+              ['Alt+Shift+T', '切到排队中的新追问（阅读锁定态下出现琥珀色胶囊，点它同样生效）'],
+              ['Alt+1', '嘴瓢急救 · 防AI质疑（静态卡，零延迟）'],
+              ['Alt+2', '嘴瓢急救 · 交互细节（静态卡，零延迟）'],
+              ['Alt+3', '嘴瓢急救 · 前端架构（静态卡，零延迟）'],
+              ['Alt+4', '嘴瓢急救 · 极简重述（把屏幕上这段压成 ≤50 字）'],
+              ['Alt+Shift+R', '换角度重答'],
+              ['Alt+Shift+D', '展开技术细节'],
+              ['Alt+Shift+M / S / X', '麦克风 / 系统音频 / 静音（设置页可改）']
+            ] as Array<[string, string]>
+          ).map(([keys, description]) => (
+            <li key={keys} className="flex gap-2">
+              <span className="shrink-0 rounded bg-app-border/15 px-1.5 py-0.5 font-mono text-[11px] text-app-text">
+                {keys}
+              </span>
+              <span className="min-w-0">{description}</span>
+            </li>
+          ))}
+        </ul>
       </div>
 
       <Section title="当前状态">

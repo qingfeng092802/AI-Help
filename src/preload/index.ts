@@ -41,8 +41,16 @@ const api = {
     // 注意：没有 `stream`。裸流式通道允许渲染进程自带 systemPrompt 直调模型，
     // 绕过主进程的单飞与取消机制（结束面试也停不下来，会跑满 120 秒继续烧 token），
     // 且渲染进程零调用方 —— 已删除。请用 ask / askScreenshot。
-    ask: (payload: { requestId: string; sessionId: string; question: string; saveTurn?: boolean }) =>
-      invoke('ai:ask', payload),
+    ask: (payload: {
+      requestId: string
+      sessionId: string
+      question: string
+      saveTurn?: boolean
+      /** 硬字数上限：目前只有 Alt+4 极简重述用（≤50 字） */
+      charBudget?: number
+      /** 跳过速答卡/逐字稿短路：重述的题面里带着上一段答案，会被误命中 */
+      skipShortcuts?: boolean
+    }) => invoke('ai:ask', payload),
     askScreenshot: (payload: {
       requestId: string
       sessionId: string

@@ -386,3 +386,113 @@ body.resizing {
   background: rgb(var(--app-border) / 0.14);
   padding: 0 5px;
 }
+
+/* --------------------------------------------------------------------------
+   电报体大字报：一条一句，条与条之间留白
+   --------------------------------------------------------------------------
+   行高 1.5 是硬指标：深色半透明底 + 13/14px 正文时，1.2 行高会让汉字上下粘成
+   一片，扫视时眼睛分不清「这一条说到哪」。卡片之间 5px 留白负责切分语义块。 */
+.overlay-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.overlay-card {
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+}
+
+/* 0ms 垫话器：首字到达前先给一句能开口的话，首字一到淡出 */
+.overlay-filler {
+  margin-top: 2px;
+  line-height: 1.5;
+  color: rgb(253 224 71 / 0.8);
+  transition: opacity 220ms ease;
+}
+
+.overlay-filler[data-hidden='true'] {
+  opacity: 0;
+}
+
+/* 阅读锁定态的新追问胶囊：贴右上角，不遮正文第一行 */
+.overlay-queued {
+  position: absolute;
+  top: 46px;
+  right: 8px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 82%;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgb(251 191 36 / 0.45);
+  background: rgb(251 191 36 / 0.16);
+  color: rgb(253 230 138);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: left;
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+
+.overlay-queued:hover {
+  background: rgb(251 191 36 / 0.28);
+}
+
+.overlay-queued-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overlay-queued-key {
+  flex-shrink: 0;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 嘴瓢急救：底部四个常驻胶囊，Alt+1..4。
+   作为 flex 子项排在滚动区之后，而不是 absolute 覆盖在上面 ——
+   覆盖会和「跟随尾巴滚动」打架：滚动对齐到容器底边时，最后一行正好被压住
+   （2026-11-11 截图实测，最后一句藏在按钮后面）。右侧留 18px 给缩放手柄。 */
+.overlay-panic {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 2px 18px 3px 6px;
+}
+
+.overlay-panic button {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 7px;
+  border: 1px solid rgb(var(--app-border) / 0.24);
+  background: rgb(var(--app-bg) / 0.55);
+  color: rgb(var(--app-muted));
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.overlay-panic button:hover {
+  background: rgb(var(--app-accent) / 0.18);
+  color: rgb(var(--app-accent));
+}
+
+.overlay-panic-key {
+  flex-shrink: 0;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}

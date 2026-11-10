@@ -29178,6 +29178,11 @@ function buildCommandQuestion(action, question) {
 
 ${suffix}`;
 }
+function buildRestateQuestion(currentAnswer) {
+  const body = String(currentAnswer ?? "").trim();
+  return `\uFF08\u4E0B\u9762\u8FD9\u6BB5\u662F\u6211\u521A\u624D\u7684\u56DE\u7B54\u3002\u8BF7\u628A\u5B83\u538B\u6210\u4E00\u53E5\u4E0D\u8D85\u8FC7 50 \u5B57\u7684\u5927\u767D\u8BDD\uFF0C\u53EA\u8F93\u51FA\u8FD9\u4E00\u53E5\uFF1A\u4E0D\u8981\u5F00\u573A\u767D\u3001\u4E0D\u8981\u89E3\u91CA\u3001\u4E0D\u8981 Markdown\u3001\u4E0D\u8981\u5206\u70B9\uFF1B\u4FDD\u7559\u6700\u5173\u952E\u7684\u4E00\u4E2A\u4E8B\u5B9E\u6216\u6570\u5B57\u5373\u53EF\u3002
+${body}\uFF09`;
+}
 function mergeSupersededAnswers(previous, currentAnswer) {
   const prior = (previous ?? []).filter((item) => item.trim());
   const text = currentAnswer.trim();
@@ -31296,6 +31301,42 @@ function buildMatchQuery(question, previousQuestion) {
   if (!isFollowUpQuestion(question)) return question;
   return `${prev} ${question}`;
 }
+var SUBJECT_MARK = /(它|他|她|他们|她们|它们|这个|那个|这些|那些|哪些|哪一些|哪几个|这样|那么|该方案|这套|上面|刚才|前面|这种方案|这一步)/;
+var SUBJECT_MAX_CHARS = 12;
+var SUBJECT_PUNCT = /[\s。，、？！,.?!：:；;…~～]/g;
+var SUBJECT_NEW_TOPIC = /(项目|经历|工作|实习|公司|团队|岗位|简历|面试官|自我介绍)/;
+var SUBJECT_LEAD = /^(嗯|啊|哦|噢|呃|额|那个|那|还有|然后|接着|另外|好的|好|继续|再)/;
+var SUBJECT_TAIL = /[吗呢吧啊呀嘛哈？?！!。，,\s]+$/;
+function shouldInheritSubject(question) {
+  const bare = String(question ?? "").replace(SUBJECT_PUNCT, "");
+  if (!bare) return false;
+  if (bare.length > SUBJECT_MAX_CHARS) return false;
+  if (!SUBJECT_MARK.test(bare)) return false;
+  return !SUBJECT_NEW_TOPIC.test(bare);
+}
+function extractSubjectAnchor(previousQuestion) {
+  let text = String(previousQuestion ?? "").trim();
+  for (let i = 0; i < 3; i += 1) {
+    const next = text.replace(SUBJECT_LEAD, "").trim();
+    if (next === text) break;
+    text = next;
+  }
+  text = text.replace(SUBJECT_TAIL, "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  return text.length > 18 ? `${text.slice(0, 18)}\u2026` : text;
+}
+function buildSubjectPrefix(question, previousQuestion) {
+  const current = String(question ?? "").trim();
+  if (!current) return "";
+  if (!shouldInheritSubject(current)) return "";
+  const anchor = extractSubjectAnchor(previousQuestion);
+  if (!anchor) return "";
+  if (anchor === current.replace(SUBJECT_PUNCT, "")) return "";
+  return `\u3010\u627F\u63A5\u4E0A\u9898\uFF1A${anchor}\u3011`;
+}
+function buildInheritedQuestion(question, previousQuestion) {
+  return `${buildSubjectPrefix(question, previousQuestion)}${String(question ?? "").trim()}`;
+}
 var entryCache = /* @__PURE__ */ new Map();
 var cacheStats = { hits: 0, misses: 0 };
 function buildCacheEntry(kbId, entry, content) {
@@ -33165,7 +33206,7 @@ MANDATORY FORMAT:
 - If the question asks for a basis or criterion (\u4F9D\u636E / \u5224\u65AD\u6807\u51C6), it is its own final numbered point, not a clause inside another point.
 ` + closingAnchor + lengthRule;
 }
-function buildQuestionPrompt(rawText, answerLanguage = "zh-CN", codeLanguage = "python", questionType = "general") {
+function buildQuestionPromptCore(rawText, answerLanguage = "zh-CN", codeLanguage = "python", questionType = "general") {
   const lower = rawText.toLowerCase();
   const techParse = buildNamedTechDirective(rawText, questionType);
   const multiPart = buildMultiPartDirective(rawText, questionType);
@@ -33247,6 +33288,13 @@ Give only the final answer, with no planning text.${techParse}${multiPart}${expe
 
 Captured text:
 ${rawText}`;
+}
+function buildQuestionPrompt(rawText, answerLanguage = "zh-CN", codeLanguage = "python", questionType = "general", subjectPrefix = "") {
+  const prompt = buildQuestionPromptCore(rawText, answerLanguage, codeLanguage, questionType);
+  if (!subjectPrefix) return prompt;
+  const at = prompt.lastIndexOf(rawText);
+  if (at < 0) return prompt;
+  return `${prompt.slice(0, at)}${subjectPrefix}${prompt.slice(at)}`;
 }
 function buildMockFeedbackSystemPrompt(outputLanguage) {
   return `You are a senior interview coach scoring one answer. Return valid JSON only. Write all content in ${outputLanguage}.
@@ -33501,6 +33549,21 @@ function detectDuplicateQuestion(current, recentQuestions, threshold = DUPLICATE
   return { duplicate: true, score: best.score, matched: best.raw, reason: "near-identical" };
 }
 var ANSWER_REPEAT_THRESHOLD = 0.45;
+var ANSWER_ECHO_THRESHOLD = 0.35;
+var ANSWER_ECHO_MIN_CHARS = 12;
+var ANSWER_ECHO_MIN_ANSWER = 30;
+function isRepeatingAnswer(asrText, currentAnswer) {
+  const spoken = normalizeForCompare(asrText);
+  const answer = normalizeForCompare(currentAnswer);
+  if (spoken.length < ANSWER_ECHO_MIN_CHARS) return false;
+  if (answer.length < ANSWER_ECHO_MIN_ANSWER) return false;
+  const spokenGrams = bigrams(spoken);
+  const answerGrams = bigrams(answer);
+  if (!spokenGrams.size) return false;
+  let hit = 0;
+  for (const gram of spokenGrams) if (answerGrams.has(gram)) hit += 1;
+  return hit / spokenGrams.size >= ANSWER_ECHO_THRESHOLD;
+}
 
 // src/main/asr/volcanoMessages.ts
 function describeResourceId(resourceId) {
@@ -34925,6 +34988,285 @@ ${draft.companyNotes.trim()}`);
 ${research}`);
   }
   return parts.join("\n\n");
+}
+
+// src/shared/telegramText.ts
+var TELEGRAM_CARD_MAX_CHARS = 25;
+var FENCE = /```/;
+function hasCodeFence(text) {
+  return FENCE.test(String(text ?? ""));
+}
+var LIST_PREFIX = /^\s*(?:\d+\s*[.、)]|[-*•·]|（\d+）|\(\d+\))\s*/;
+var SENTENCE_END3 = /[。！？；!?;]/;
+var SOFT_BREAK = /[，,、：:—～~]/;
+function stripInlineMarkup(value) {
+  return String(value ?? "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/__(.+?)__/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/^#{1,6}\s*/, "").replace(LIST_PREFIX, "").replace(/([\u4e00-\u9fa5])\s+(?=[\u4e00-\u9fa5])/g, "$1").trim();
+}
+function splitSentences2(line) {
+  const out = [];
+  let buffer = "";
+  for (const char of line) {
+    buffer += char;
+    if (SENTENCE_END3.test(char)) {
+      const sentence = buffer.trim();
+      if (sentence) out.push(sentence);
+      buffer = "";
+    }
+  }
+  const tail = buffer.trim();
+  if (tail) out.push(tail);
+  return out;
+}
+function splitSoftBreaks(text) {
+  const out = [];
+  let buffer = "";
+  for (const char of text) {
+    buffer += char;
+    if (SOFT_BREAK.test(char)) {
+      const piece = buffer.trim();
+      if (piece) out.push(piece);
+      buffer = "";
+    }
+  }
+  const tail = buffer.trim();
+  if (tail) out.push(tail);
+  return out;
+}
+var HARD_WRAP_MIN_TAIL = 10;
+var TOKEN_CHAR = /[A-Za-z0-9.]/;
+function isInsideToken(text, index) {
+  if (index <= 0 || index >= text.length) return false;
+  return TOKEN_CHAR.test(text[index - 1]) && TOKEN_CHAR.test(text[index]);
+}
+function adjustCut(text, cut) {
+  const floor = Math.max(2, Math.floor(cut * 0.6));
+  let at = cut;
+  while (at > floor && isInsideToken(text, at)) at -= 1;
+  return at;
+}
+function nearestSpace(text, target, lo, hi) {
+  for (let delta = 0; delta <= hi - lo; delta += 1) {
+    const after = target + delta;
+    if (after <= hi && /\s/.test(text[after] ?? "")) return after;
+    const before = target - delta;
+    if (before >= lo && /\s/.test(text[before] ?? "")) return before;
+  }
+  return -1;
+}
+function pickCut(text, limit) {
+  const floor = Math.max(1, Math.floor(limit * 0.5));
+  const remaining = text.length - limit;
+  if (remaining > 0 && remaining < HARD_WRAP_MIN_TAIL) {
+    const mid = Math.ceil(text.length / 2);
+    const space = nearestSpace(text, mid, floor, text.length - 2);
+    return space > 0 ? space : adjustCut(text, mid);
+  }
+  for (let i = Math.min(limit, text.length - 1); i >= floor; i -= 1) {
+    if (!/\s/.test(text[i] ?? "")) continue;
+    if (text.length - i < HARD_WRAP_MIN_TAIL) continue;
+    return i;
+  }
+  return adjustCut(text, limit);
+}
+function hardWrap(text, limit) {
+  const pieces = [];
+  let rest = text.trim();
+  while (rest.length > limit) {
+    let cut = pickCut(rest, limit);
+    if (cut <= 0 || cut >= rest.length) cut = limit;
+    pieces.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).replace(/^[，,、：:。！？；!?;\s]+/, "");
+  }
+  if (rest.trim()) pieces.push(rest.trim());
+  return pieces.filter(Boolean);
+}
+function chunkSentence(sentence, limit) {
+  const text = sentence.trim();
+  if (!text) return [];
+  if (text.length <= limit) return [text];
+  const cards = [];
+  let current = "";
+  for (const piece of splitSoftBreaks(text)) {
+    if (!current) {
+      current = piece;
+      continue;
+    }
+    if ((current + piece).length <= limit) {
+      current += piece;
+      continue;
+    }
+    cards.push(current.trim());
+    current = piece;
+  }
+  if (current.trim()) cards.push(current.trim());
+  return cards.flatMap((card) => card.length > limit ? hardWrap(card, limit) : [card]).filter(Boolean);
+}
+function splitTelegramCards(text, maxChars = TELEGRAM_CARD_MAX_CHARS) {
+  const raw = String(text ?? "");
+  if (!raw.trim()) return [];
+  const limit = Math.max(8, Math.floor(maxChars));
+  const cards = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const cleaned = stripInlineMarkup(line);
+    if (!cleaned) continue;
+    for (const sentence of splitSentences2(cleaned)) {
+      for (const chunk of chunkSentence(sentence, limit)) {
+        if (chunk) cards.push(chunk);
+      }
+    }
+  }
+  return cards;
+}
+
+// src/shared/fillerPhrases.ts
+var FILLERS = {
+  technical: [
+    "\u8FD9\u4E2A\u95EE\u9898\u6211\u4ECE\u539F\u7406\u548C\u843D\u5730\u4E24\u90E8\u5206\u8DDF\u60A8\u804A\u4E00\u4E0B\u2026\u2026",
+    "\u6211\u5148\u8BF4\u5E95\u5C42\u600E\u4E48\u5B9E\u73B0\u7684\uFF0C\u518D\u8BF4\u6211\u5728\u9879\u76EE\u91CC\u600E\u4E48\u7528\u7684\u2026\u2026",
+    "\u8FD9\u5757\u6211\u8E29\u8FC7\u5751\uFF0C\u6211\u6309\u300C\u662F\u4EC0\u4E48\u3001\u4E3A\u4EC0\u4E48\u3001\u600E\u4E48\u843D\u5730\u300D\u6765\u8BB2\u2026\u2026",
+    "\u6211\u5148\u8BB2\u673A\u5236\uFF0C\u518D\u8BB2\u4E00\u4E2A\u6211\u5B9E\u9645\u9047\u5230\u7684\u60C5\u51B5\u2026\u2026"
+  ],
+  concept: [
+    "\u8FD9\u4E2A\u6982\u5FF5\u6211\u6309\u300C\u662F\u4EC0\u4E48\u3001\u89E3\u51B3\u4EC0\u4E48\u95EE\u9898\u300D\u6765\u8BF4\u2026\u2026",
+    "\u6211\u5148\u7ED9\u4E00\u53E5\u5B9A\u4E49\uFF0C\u518D\u5C55\u5F00\u8BB2\u673A\u5236\u2026\u2026",
+    "\u8FD9\u4E2A\u6211\u5206\u4E24\u5C42\u8BF4\uFF0C\u5148\u8BF4\u6982\u5FF5\uFF0C\u518D\u8BF4\u5B83\u7684\u8FB9\u754C\u2026\u2026"
+  ],
+  design: [
+    "\u6211\u5148\u628A\u573A\u666F\u548C\u7EA6\u675F\u7406\u4E00\u4E0B\uFF0C\u518D\u8BF4\u65B9\u6848\u600E\u4E48\u9009\u2026\u2026",
+    "\u8FD9\u4E2A\u95EE\u9898\u6211\u5206\u4E09\u5757\u8BB2\uFF1A\u73B0\u72B6\u3001\u65B9\u6848\u3001\u53D6\u820D\u2026\u2026",
+    "\u6211\u5148\u8BF4\u7ED3\u8BBA\uFF0C\u518D\u8BF4\u4E3A\u4EC0\u4E48\u8FD9\u4E48\u8BBE\u8BA1\u2026\u2026"
+  ],
+  algorithm: [
+    "\u6211\u5148\u8BF4\u601D\u8DEF\uFF0C\u518D\u8D70\u4E00\u904D\u590D\u6742\u5EA6\u2026\u2026",
+    "\u8FD9\u4E2A\u6211\u6309\u300C\u66B4\u529B\u89E3\u3001\u4F18\u5316\u70B9\u3001\u590D\u6742\u5EA6\u300D\u4E09\u6B65\u8BB2\u2026\u2026",
+    "\u6211\u5148\u8BB2\u6838\u5FC3\u601D\u8DEF\uFF0C\u518D\u8BF4\u8FB9\u754C\u60C5\u51B5\u600E\u4E48\u5904\u7406\u2026\u2026"
+  ],
+  project: [
+    "\u60A8\u662F\u95EE\u6211\u90A3\u4E2A\u7CFB\u7EDF\u7684\u5177\u4F53\u5B9E\u73B0\u5BF9\u5427\uFF0C\u6211\u5206\u4E24\u70B9\u8BB2\u2026\u2026",
+    "\u8FD9\u4E2A\u9879\u76EE\u6211\u4ECE\u80CC\u666F\u3001\u6211\u8D1F\u8D23\u7684\u90E8\u5206\u3001\u7ED3\u679C\u4E09\u5757\u8BF4\u2026\u2026",
+    "\u6211\u5148\u8BF4\u5B83\u89E3\u51B3\u4EC0\u4E48\u95EE\u9898\uFF0C\u518D\u8BF4\u6211\u600E\u4E48\u505A\u7684\u2026\u2026"
+  ],
+  behavioral: [
+    "\u8FD9\u4E2A\u6211\u8BF4\u4E2A\u5177\u4F53\u7684\u4E8B\u513F\u2026\u2026",
+    "\u6211\u4E3E\u4E00\u4E2A\u6211\u81EA\u5DF1\u7ECF\u5386\u7684\u4F8B\u5B50\uFF0C\u6BD4\u8F83\u80FD\u8BF4\u660E\u95EE\u9898\u2026\u2026",
+    "\u8FD9\u79CD\u60C5\u51B5\u6211\u9047\u5230\u8FC7\uFF0C\u6211\u6309\u5F53\u65F6\u7684\u60C5\u51B5\u8BF4\u2026\u2026"
+  ],
+  fit: [
+    "\u6211\u5206\u4E24\u70B9\u8BF4\u4E0B\u6211\u7684\u60F3\u6CD5\u2026\u2026",
+    "\u8FD9\u4E2A\u95EE\u9898\u6211\u8BA4\u771F\u60F3\u8FC7\uFF0C\u6211\u8BF4\u4E0B\u6211\u7684\u5224\u65AD\u2026\u2026",
+    "\u6211\u5148\u8BF4\u7ED3\u8BBA\uFF0C\u518D\u8BF4\u6211\u7684\u8003\u8651\u2026\u2026"
+  ],
+  intro: ["\u597D\u7684\uFF0C\u6211\u7B80\u5355\u4ECB\u7ECD\u4E00\u4E0B\u81EA\u5DF1\u2026\u2026", "\u6211\u4ECE\u7ECF\u5386\u548C\u65B9\u5411\u4E24\u5757\u8BF4\u4E00\u4E0B\u2026\u2026"],
+  general: ["\u6211\u7406\u89E3\u60A8\u95EE\u7684\u662F\u8FD9\u4E2A\u610F\u601D\uFF0C\u6211\u8BF4\u4E00\u4E0B\u2026\u2026", "\u8FD9\u4E2A\u95EE\u9898\u6211\u5206\u4E24\u70B9\u8BB2\u2026\u2026"]
+};
+function hasFiller(type) {
+  return (FILLERS[type]?.length ?? 0) > 0;
+}
+function pickFillerLine(type, sequence = 0) {
+  const lines = FILLERS[type];
+  if (!lines || !lines.length) return null;
+  const index = Math.abs(Math.trunc(sequence)) % lines.length;
+  return lines[index];
+}
+
+// src/shared/rescueCards.ts
+var RESCUE_CARDS = [
+  {
+    id: "hr-city",
+    title: "HR\u7834\u51B0\uFF1A\u6240\u5728\u57CE\u5E02\u4E0E\u5230\u5C97\u72B6\u6001",
+    // 自报家门 + 城市询问。归一化会去掉标点并小写化，所以 HR 写小写并加 i。
+    pattern: /我是.{0,8}(hr|人事|面试官|负责人)|在哪个城市|在什么城市|现在在哪|人在哪|目前在哪|在哪个地方/i,
+    anchor: "\u5929\u6D25\u6C42\u804C\uFF0C\u4E00\u5468\u5185\u53EF\u5230\u5C97\u3002",
+    answer: "\u76EE\u524D\u5728\u5929\u6D25\uFF0C\u6700\u8FD1\u534A\u4E2A\u6708\u5728\u96C6\u4E2D\u770B\u673A\u4F1A\uFF0C\u968F\u65F6\u53EF\u4EE5\u914D\u5408\u7EBF\u4E0A\u590D\u8BD5\uFF0C\u4E5F\u80FD\u53BB\u6DF1\u5733\u5F53\u9762\u6C9F\u901A\uFF0C\u4E00\u5468\u5185\u53EF\u4EE5\u5230\u5C97\u3002",
+    cues: ["\u76EE\u524D\u5728\u5929\u6D25\u96C6\u4E2D\u770B\u673A\u4F1A", "\u968F\u65F6\u914D\u5408\u7EBF\u4E0A\u590D\u8BD5\u6216\u53BB\u6DF1\u5733\u6C9F\u901A", "\u4E00\u5468\u5185\u53EF\u4EE5\u5230\u5C97"]
+  },
+  {
+    id: "hr-overtime",
+    title: "HR\u9762\uFF1A\u52A0\u73ED\u4E0E\u5355\u4F11\u770B\u6CD5",
+    pattern: /加班|单休|大小周|作息|工作强度|抗压.*(看法|怎么看|接受)/,
+    anchor: "\u80FD\u63A5\u53D7\uFF0C\u76EE\u6807\u660E\u786E\u5C31\u4E0D\u7B97\u5185\u8017\u3002",
+    answer: "\u5B8C\u5168\u53EF\u4EE5\u7406\u89E3\u548C\u63A5\u53D7\u3002\u6211\u81EA\u5DF1\u505A\u5F00\u6E90\u9879\u76EE\u51B2\u523A\u671F\u4E5F\u662F\u9AD8\u5F3A\u5EA6\u63A8\u8FDB\uFF0C\u53EA\u8981\u56E2\u961F\u76EE\u6807\u660E\u786E\u3001\u662F\u5728\u6253\u78E8\u771F\u5B9E\u4EA7\u54C1\u800C\u4E0D\u662F\u65E0\u6548\u5185\u8017\uFF0C\u5355\u4F11\u548C\u52A0\u73ED\u8282\u594F\u6211\u90FD\u80FD\u9002\u5E94\u3002",
+    cues: ["\u5B8C\u5168\u53EF\u4EE5\u7406\u89E3\u548C\u63A5\u53D7", "\u5F00\u6E90\u9879\u76EE\u51B2\u523A\u671F\u4E5F\u662F\u9AD8\u5F3A\u5EA6\u63A8\u8FDB", "\u76EE\u6807\u660E\u786E\u5C31\u4E0D\u662F\u65E0\u6548\u5185\u8017"]
+  },
+  {
+    id: "career-switch",
+    title: "\u8DE8\u4E13\u4E1A\u8F6C\u5F00\u53D1\u539F\u56E0",
+    // 只收「问转行原因」，不收裸「能源」——否则「讲讲你做的能源调度项目」
+    // 会被这张卡劫持成一段转行初心，答非所问。
+    pattern: /能源与动力工程|能源跟动力工程|学的是能源|本专业|跨专业|没找本专业|为什么.{0,8}(去做技术开发|做技术|转行|转开发)/,
+    anchor: "\u5199\u5DE5\u51B5\u811A\u672C\u65F6\u53D1\u73B0\u66F4\u60F3\u505A\u4EA7\u54C1\u3002",
+    answer: "\u672C\u79D1\u505A\u80FD\u6E90\u8BFE\u9898\u8981\u5199\u811A\u672C\u5904\u7406\u5DE5\u51B5\u6570\u636E\uFF0C\u90A3\u65F6\u53D1\u73B0\u81EA\u5DF1\u5BF9\u5199\u4EE3\u7801\u3001\u628A\u4EA7\u54C1\u505A\u51FA\u6765\u8BA9\u4EBA\u4E0A\u624B\u7528\u7684\u70ED\u60C5\uFF0C\u8FDC\u9AD8\u4E8E\u753B\u5DE5\u7A0B\u56FE\u7EB8\uFF0C\u6240\u4EE5\u5927\u4E8C\u8D77\u7CFB\u7EDF\u81EA\u5B66\u4E86\u524D\u540E\u7AEF\uFF0C\u72EC\u7ACB\u4EA4\u4ED8\u4E86\u56DB\u4E2A\u5F00\u6E90\u5DE5\u7A0B\u3002\u5DE5\u7A0B\u5EFA\u6A21\u7684\u601D\u7EF4\u5176\u5B9E\u662F\u76F8\u901A\u7684\u3002",
+    cues: ["\u5199\u811A\u672C\u5904\u7406\u5DE5\u51B5\u6570\u636E\u65F6\u53D1\u73B0\u66F4\u7231\u505A\u4EA7\u54C1", "\u5927\u4E8C\u8D77\u7CFB\u7EDF\u81EA\u5B66\u524D\u540E\u7AEF", "\u72EC\u7ACB\u4EA4\u4ED8\u56DB\u4E2A\u5F00\u6E90\u5DE5\u7A0B"]
+  },
+  {
+    id: "ai-dependency",
+    title: "\u5F00\u6E90\u9879\u76EE\u662F\u4E0D\u662F\u5168\u9760 AI \u5199 / \u9664 AI \u5916\u600E\u4E48\u7CBE\u8FDB",
+    pattern: /都是用\s*ai|全靠\s*ai|除了.*ai.*精进|自己去精进.*技术|精进.*(底层|技术)|是不是.*ai.*写/i,
+    anchor: "AI\u53EA\u5199\u6837\u677F\uFF0C\u67B6\u6784\u4E0E\u9A8C\u6536\u6211\u505A\u3002",
+    answer: "AI \u53EA\u662F\u5E2E\u6211\u7701\u6389\u91CD\u590D\u7684\u6837\u677F\u4EE3\u7801\uFF0C\u6838\u5FC3\u7684\u72B6\u6001\u62C6\u5206\u3001\u63A5\u53E3\u5951\u7EA6\u548C\u5F02\u5E38\u964D\u7EA7\u5168\u662F\u6211\u81EA\u5DF1\u8BBE\u8BA1\u7684\uFF0C\u6BCF\u6B21\u751F\u6210\u5B8C\u6211\u90FD\u4F1A\u9010\u884C\u8FC7\u4E00\u904D\u6539\u52A8\u5BF9\u6BD4\u5E76\u8DD1\u901A\u6D4B\u8BD5\u624D\u5408\u5E76\u3002\u9664\u4E86\u7528 AI\uFF0C\u6211\u5E73\u65F6\u5F88\u6CE8\u91CD\u624B\u5199\u5E95\u5C42\u7EC4\u4EF6\uFF0C\u6BD4\u5982\u524D\u4E24\u5468\u521A\u624B\u5199\u4E86\u4E00\u4E2A\u56FA\u5B9A\u884C\u9AD8\u7684\u865A\u62DF\u6EDA\u52A8\u5217\u8868\uFF0C\u53EA\u6E32\u67D3\u53EF\u89C6\u533A\u7684\u8282\u70B9\uFF0C\u89E3\u51B3\u4E24\u5343\u884C\u6D41\u5F0F\u65E5\u5FD7\u6EDA\u52A8\u6389\u5E27\u7684\u95EE\u9898\u3002",
+    cues: ["AI\u53EA\u5199\u6837\u677F\u4EE3\u7801", "\u67B6\u6784\u4E0E\u6539\u52A8\u9A8C\u6536\u81EA\u5DF1\u628A\u63A7", "\u624B\u5199\u53EF\u89C6\u533A\u865A\u62DF\u5217\u8868\u9632\u5361\u987F"]
+  },
+  {
+    id: "source-code",
+    title: "\u5E73\u65F6\u770B\u8FC7\u54EA\u4E9B\u524D\u7AEF\u6280\u672F\u6E90\u7801",
+    pattern: /看过.*源码|读过.*源码|哪些.*源码|翻过.*源码/,
+    anchor: "\u95ED\u5305\u6D45\u6BD4\u8F83\uFF0C\u5E76\u53D1\u8C03\u5EA6\uFF0C\u8BF7\u6C42\u5408\u5E76\u3002",
+    answer: "\u6211\u4E60\u60EF\u5E26\u7740\u6027\u80FD\u95EE\u9898\u53BB\u7FFB\u6E90\u7801\uFF0C\u770B\u5F97\u6700\u591A\u7684\u662F\u72B6\u6001\u5E93 Zustand \u548C React \u8C03\u5EA6\u5668\u3002Zustand \u6838\u5FC3\u5C31\u662F\u7528\u95ED\u5305\u5B58\u72B6\u6001\uFF0C\u66F4\u65B0\u65F6\u505A\u5F15\u7528\u6D45\u6BD4\u8F83\uFF0C\u6240\u4EE5\u6211\u505A\u6D41\u5F0F\u63A7\u5236\u53F0\u65F6\u4E13\u95E8\u6539\u6210\u6309\u5B57\u6BB5\u7CBE\u786E\u8BA2\u9605\uFF0C\u907F\u514D\u6574\u68F5\u7EC4\u4EF6\u6811\u91CD\u6E32\u67D3\u3002\u53E6\u5916\u4E5F\u770B\u8FC7\u8BF7\u6C42\u7F13\u5B58\u5E93\u600E\u4E48\u628A\u76F8\u540C key \u7684\u5E76\u53D1\u8BF7\u6C42\u5408\u5E76\u6210\u4E00\u4E2A Promise\u3002",
+    cues: ["\u5E26\u7740\u6027\u80FD\u95EE\u9898\u8BFB Zustand \u4E0E React \u8C03\u5EA6\u5668", "\u6309\u5B57\u6BB5\u7CBE\u786E\u8BA2\u9605\u907F\u514D\u6574\u6811\u91CD\u6E32\u67D3", "\u770B\u8BF7\u6C42\u7F13\u5B58\u5E93\u505A\u5E76\u53D1\u5408\u5E76"]
+  },
+  {
+    id: "favorite-product",
+    title: "\u6700\u559C\u6B22\u7684\u4E92\u8054\u7F51\u4EA7\u54C1\u4E0E\u5370\u8C61\u6DF1\u523B\u7684\u4EA4\u4E92\u7EC6\u8282",
+    pattern: /最喜欢的.*产品|互联网产品|交互.*细节|体验.*印象深刻|印象深刻.*交互|喜欢.*产品.*为什么/,
+    anchor: "\u4E50\u89C2\u66F4\u65B0\uFF0C\u65AD\u7F51\u4FDD\u4F4F\u8F93\u5165\u5185\u5BB9\u3002",
+    answer: "\u6211\u6700\u5E38\u7422\u78E8\u7684\u662F\u5FAE\u4FE1\u548C\u98DE\u4E66\u7684\u4EA4\u4E92\u7EC6\u8282\u3002\u5370\u8C61\u6700\u6DF1\u7684\u6709\u4E24\u70B9\uFF0C\u4E00\u662F\u53D1\u6D88\u606F\u65F6\u7684\u4E50\u89C2\u66F4\u65B0\uFF0C\u70B9\u53D1\u9001\u77AC\u95F4\u5C31\u4E0A\u5C4F\uFF0C\u4E0D\u7528\u7B49\u63A5\u53E3\u8F6C\u5708\uFF1B\u4E8C\u662F\u5F02\u5E38\u515C\u5E95\uFF0C\u6211\u505A\u77E5\u8BC6\u5E93\u63A7\u5236\u53F0\u65F6\u501F\u9274\u4E86\u8FD9\u4E2A\u601D\u8DEF\uFF0C\u63A5\u53E3\u62A5\u9519\u6216\u65AD\u7F51\u65F6\u7EDD\u4E0D\u53EA\u5F39\u4E00\u53E5\u8BF7\u6C42\u5931\u8D25\uFF0C\u800C\u662F\u5E2E\u7528\u6237\u4FDD\u4F4F\u8F93\u5165\u6846\u91CC\u6572\u4E86\u4E00\u534A\u7684\u5B57\uFF0C\u5E76\u6309\u9519\u8BEF\u7801\u7ED9\u51FA\u91CD\u8BD5\u5F15\u5BFC\u3002",
+    cues: ["\u5FAE\u4FE1\u548C\u98DE\u4E66\u7684\u514B\u5236\u4EA4\u4E92", "\u4E50\u89C2\u66F4\u65B0\uFF1A\u70B9\u53D1\u9001\u77AC\u95F4\u4E0A\u5C4F", "\u65AD\u7F51\u62A5\u9519\u4FDD\u7559\u5DF2\u8F93\u5165\u5185\u5BB9"]
+  }
+];
+function buildRescueAnswer(card) {
+  const anchor = String(card.anchor ?? "").trim().replace(/[。！？!?]*$/, "") + "\u3002";
+  return `${anchor}
+${String(card.answer ?? "").trim()}`;
+}
+var PANIC_SLOTS = [
+  {
+    slot: 1,
+    label: "\u9632AI\u8D28\u7591",
+    hint: "\u88AB\u95EE\u300C\u662F\u4E0D\u662F\u5168\u9760 AI \u5199\u7684\u300D\uFF1A\u9759\u6001\u5361\uFF0C\u96F6\u5EF6\u8FDF",
+    cardId: "ai-dependency"
+  },
+  {
+    slot: 2,
+    label: "\u4EA4\u4E92\u7EC6\u8282",
+    hint: "\u88AB\u95EE\u300C\u5370\u8C61\u6DF1\u523B\u7684\u4EA4\u4E92\u300D\uFF1A\u9759\u6001\u5361\uFF0C\u96F6\u5EF6\u8FDF",
+    cardId: "favorite-product"
+  },
+  {
+    slot: 3,
+    label: "\u524D\u7AEF\u67B6\u6784",
+    hint: "\u88AB\u95EE\u300C\u4F60\u600E\u4E48\u7EC4\u7EC7\u9879\u76EE / \u67B6\u6784\u600E\u4E48\u8BBE\u8BA1\u300D\uFF1A\u9759\u6001\u5361\uFF0C\u96F6\u5EF6\u8FDF",
+    cardId: "frontend-arch"
+  },
+  {
+    slot: 4,
+    label: "\u6781\u7B80\u91CD\u8FF0",
+    hint: "\u628A\u5C4F\u5E55\u4E0A\u8FD9\u6BB5\u538B\u6210\u4E00\u53E5 \u226450 \u5B57\u7684\u5927\u767D\u8BDD\uFF08\u8D70\u6A21\u578B\uFF09",
+    cardId: null
+  }
+];
+var PANIC_ONLY_CARDS = [
+  {
+    id: "frontend-arch",
+    title: "\u524D\u7AEF\u67B6\u6784\uFF1A\u4F60\u600E\u4E48\u7EC4\u7EC7\u4E00\u4E2A\u4E2D\u5927\u578B\u524D\u7AEF\u9879\u76EE",
+    anchor: "\u6309\u57DF\u5207\u5206\uFF0C\u72B6\u6001\u5206\u5C42\uFF0C\u5951\u7EA6\u5148\u884C\u3002",
+    answer: "\u6211\u4E00\u822C\u6309\u4E1A\u52A1\u57DF\u5207\u76EE\u5F55\uFF0C\u9875\u9762\u53EA\u505A\u7F16\u6392\uFF0C\u53D6\u6570\u548C\u72B6\u6001\u90FD\u6536\u5728\u5404\u81EA\u7684\u57DF\u91CC\uFF1B\u72B6\u6001\u5206\u4E09\u5C42\uFF0C\u670D\u52A1\u7AEF\u6570\u636E\u3001\u8DE8\u9875\u9762\u5171\u4EAB\u7684\u5168\u5C40\u72B6\u6001\u3001\u7EC4\u4EF6\u5185\u72B6\u6001\u5404\u5F52\u5404\u7684\uFF0C\u4E0D\u6DF7\u7740\u653E\u3002\u63A5\u53E3\u5951\u7EA6\u5148\u5199\u7C7B\u578B\u518D\u5199\u754C\u9762\uFF0C\u5E76\u884C\u5F00\u53D1\u548C\u540E\u7EED\u6539\u52A8\u90FD\u4E0D\u5BB9\u6613\u8E29\u7A7A\u3002",
+    cues: ["\u6309\u4E1A\u52A1\u57DF\u5207\u76EE\u5F55\uFF0C\u9875\u9762\u53EA\u505A\u7F16\u6392", "\u72B6\u6001\u5206\u4E09\u5C42\u4E0D\u6DF7\u653E", "\u63A5\u53E3\u5951\u7EA6\u5148\u884C"]
+  }
+];
+function findPanicCard(slot) {
+  const spec = PANIC_SLOTS.find((item) => item.slot === slot);
+  if (!spec?.cardId) return null;
+  return RESCUE_CARDS.find((card) => card.id === spec.cardId) ?? PANIC_ONLY_CARDS.find((card) => card.id === spec.cardId) ?? null;
 }
 
 // src/main/knowledge/importer.ts
@@ -39372,6 +39714,104 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   ok("\u4E25\u7981\u534A\u9014\u800C\u5E9F\u8986\u76D6\u7B2C\u4E00\u6B65/\u7B2C\u4E8C\u6B65", baseNoLens.includes("\u300C\u7B2C\u4E00\u6B65\u300D") && baseNoLens.includes("\u300C\u7B2C\u4E8C\u6B65\u300D"));
   eq("Q7 Markdown \u4EE3\u7801\u5757\u6E32\u67D3\u6539\u5224 technical", cls3("\u4F60\u6709\u6CA1\u6709\u505A\u8FC7 Markdown \u4EE3\u7801\u5757\u6E32\u67D3\uFF1F"), "technical");
   eq("\u95F8\u95E8\u4E0D\u8BEF\u4F24\u666E\u901A\u662F\u975E\u9898", cls3("\u80FD\u5B9E\u4E60\u591A\u4E45"), "fact");
+  console.log("\n--- I-7c \u7535\u62A5\u4F53\u5927\u5B57\u62A5\uFF08\u226425 \u5B57\u77ED\u5361\uFF09 ---");
+  {
+    const long = "\u865A\u62DF\u6EDA\u52A8\u53EA\u6E32\u67D3\u53EF\u89C6\u533A\u7684\u8282\u70B9\uFF0C\u6211\u628A\u4E24\u5343\u884C\u6D41\u5F0F\u65E5\u5FD7\u7684\u6EDA\u52A8\u5E27\u7387\u4ECE 18fps \u63D0\u5230\u4E86 58fps\uFF0C\u5173\u952E\u662F\u56FA\u5B9A\u884C\u9AD8\u52A0\u4E8C\u5206\u67E5\u627E\u5B9A\u4F4D\u8D77\u59CB\u7D22\u5F15\uFF0C\u53E6\u5916\u7528 ResizeObserver \u5904\u7406\u4E86\u884C\u5185\u6362\u884C\u3002";
+    const cards = splitTelegramCards(long);
+    ok("\u7535\u62A5\u4F53\u5207\u5361\u975E\u7A7A", cards.length >= 3, `cards=${cards.length}`);
+    ok(
+      "\u6BCF\u5F20\u5361\u90FD\u4E0D\u8D85\u8FC7 25 \u5B57",
+      cards.every((card) => card.length <= TELEGRAM_CARD_MAX_CHARS),
+      cards.map((card) => card.length).join(",")
+    );
+    ok("\u6240\u6709\u5361\u7247\u62FC\u8D77\u6765\u4E0D\u4E22\u5B57", cards.join("").replace(/\s/g, "").length >= long.replace(/\s/g, "").length - 2);
+    ok("\u6CA1\u6709\u7A7A\u5361\u7247", cards.every((card) => card.trim().length > 0));
+    eq("\u7A7A\u8F93\u5165\u8FD4\u56DE\u7A7A\u6570\u7EC4", splitTelegramCards("   "), []);
+    ok("\u4EE3\u7801\u5757\u6574\u6BB5\u4EA4\u56DE Markdown", hasCodeFence("```python\nprint(1)\n```"));
+    ok("\u6CA1\u6709\u4EE3\u7801\u5757\u4E0D\u8BEF\u5224", !hasCodeFence("\u7528 Python \u5199\u4E86\u6279\u5904\u7406\u811A\u672C"));
+    eq("\u884C\u5185\u52A0\u7C97\u6807\u8BB0\u88AB\u5265\u6389", stripInlineMarkup("**\u7ED3\u8BBA**\u662F\u4E50\u89C2\u66F4\u65B0"), "\u7ED3\u8BBA\u662F\u4E50\u89C2\u66F4\u65B0");
+    eq("\u5217\u8868\u7F16\u53F7\u88AB\u5265\u6389", stripInlineMarkup("1. \u6309\u57DF\u5207\u5206\u76EE\u5F55"), "\u6309\u57DF\u5207\u5206\u76EE\u5F55");
+    const listed = splitTelegramCards("1. \u5148\u8BF4\u539F\u7406\n2. \u518D\u8BF4\u843D\u5730\n3. \u6700\u540E\u8BF4\u53D6\u820D");
+    eq("\u5217\u8868\u9010\u6761\u6210\u5361", listed.length, 3);
+    const partial = splitTelegramCards(long.slice(0, 40));
+    ok(
+      "\u6D41\u5F0F\u524D\u7F00\u5207\u5361\u662F\u5B8C\u6574\u5207\u5361\u7684\u5934\u90E8",
+      partial[0] === cards[0],
+      `prefix=${JSON.stringify(partial[0])} full=${JSON.stringify(cards[0])}`
+    );
+  }
+  console.log("\n--- I-7c \u5FF5\u7A3F\u56DE\u58F0\u4E22\u5F03 ---");
+  {
+    const answer = "\u6211\u4E60\u60EF\u5E26\u7740\u6027\u80FD\u95EE\u9898\u53BB\u7FFB\u6E90\u7801\uFF0C\u770B\u5F97\u6700\u591A\u7684\u662F\u72B6\u6001\u5E93 Zustand \u548C React \u8C03\u5EA6\u5668\u3002Zustand \u6838\u5FC3\u5C31\u662F\u7528\u95ED\u5305\u5B58\u72B6\u6001\uFF0C\u66F4\u65B0\u65F6\u505A\u5F15\u7528\u6D45\u6BD4\u8F83\uFF0C\u6240\u4EE5\u6211\u505A\u6D41\u5F0F\u63A7\u5236\u53F0\u65F6\u4E13\u95E8\u6539\u6210\u6309\u5B57\u6BB5\u7CBE\u786E\u8BA2\u9605\u3002";
+    ok(
+      "\u7167\u5FF5\u7B54\u6848\u7247\u6BB5\u88AB\u8BC6\u522B\u4E3A\u56DE\u58F0",
+      isRepeatingAnswer("\u72B6\u6001\u5E93 Zustand \u548C React \u8C03\u5EA6\u5668\uFF0C\u66F4\u65B0\u65F6\u505A\u5F15\u7528\u6D45\u6BD4\u8F83", answer)
+    );
+    ok(
+      "\u6362\u4E2A\u8BF4\u6CD5\u7684\u590D\u8FF0\u4E0D\u7B97\u56DE\u58F0",
+      !isRepeatingAnswer("\u4F60\u521A\u624D\u8BF4\u7684\u90A3\u4E2A\u72B6\u6001\u5E93\u662F\u600E\u4E48\u505A\u4F18\u5316\u7684", answer)
+    );
+    ok("\u592A\u77ED\u7684\u7247\u6BB5\u4E0D\u5224\u5B9A\uFF08\u5B81\u53EF\u6F0F\u62E6\uFF09", !isRepeatingAnswer("\u4E00\u5468\u5185\u53EF\u4EE5\u5230\u5C97", answer));
+    ok("\u7B54\u6848\u4E3A\u7A7A\u65F6\u4E0D\u5224\u5B9A", !isRepeatingAnswer("\u6211\u4E60\u60EF\u5E26\u7740\u6027\u80FD\u95EE\u9898\u53BB\u7FFB\u6E90\u7801", ""));
+    ok(
+      "\u6B63\u5E38\u65B0\u95EE\u9898\u4E0D\u4F1A\u88AB\u8BEF\u6740",
+      !isRepeatingAnswer("\u4F60\u4E86\u89E3\u6211\u4EEC\u516C\u53F8\u7684\u4E3B\u8981\u4E1A\u52A1\u5417", answer)
+    );
+  }
+  console.log("\n--- I-7c \u8FFD\u95EE\u4E3B\u8BED\u7EE7\u627F ---");
+  {
+    const prev = "\u770B\u8FC7\u54EA\u4E9B\u6280\u672F\u6E90\u7801\uFF1F";
+    ok("\u77ED\u8FFD\u95EE\u9700\u8981\u627F\u63A5", shouldInheritSubject("\u6709\u770B\u8FC7\u54EA\u4E00\u4E9B\u554A"));
+    ok("\u957F\u95EE\u9898\u4E0D\u9700\u8981\u627F\u63A5", !shouldInheritSubject("\u64CD\u4F5C\u7CFB\u7EDF\u91CC\u8FDB\u7A0B\u548C\u7EBF\u7A0B\u5230\u5E95\u6709\u4EC0\u4E48\u533A\u522B"));
+    ok("\u5E26\u65B0\u8BDD\u9898\u7684\u77ED\u53E5\u4E0D\u627F\u63A5", !shouldInheritSubject("\u4F60\u9879\u76EE\u91CC\u600E\u4E48\u505A\u7684"));
+    ok("\u6CA1\u6709\u6307\u4EE3\u8BCD\u4E0D\u627F\u63A5", !shouldInheritSubject("\u7F13\u5B58\u96EA\u5D29\u600E\u4E48\u89E3\u51B3"));
+    eq("\u951A\u70B9\u53BB\u6389\u5C3E\u90E8\u95EE\u53F7", extractSubjectAnchor("\u770B\u8FC7\u54EA\u4E9B\u6280\u672F\u6E90\u7801\uFF1F"), "\u770B\u8FC7\u54EA\u4E9B\u6280\u672F\u6E90\u7801");
+    eq(
+      "\u627F\u63A5\u524D\u7F00\u683C\u5F0F",
+      buildSubjectPrefix("\u6709\u770B\u8FC7\u54EA\u4E00\u4E9B\u554A", prev),
+      "\u3010\u627F\u63A5\u4E0A\u9898\uFF1A\u770B\u8FC7\u54EA\u4E9B\u6280\u672F\u6E90\u7801\u3011"
+    );
+    eq(
+      "\u65E0\u4E0A\u4E00\u9898\u65F6\u4E0D\u7ED9\u524D\u7F00",
+      buildSubjectPrefix("\u6709\u770B\u8FC7\u54EA\u4E00\u4E9B\u554A", ""),
+      ""
+    );
+    eq(
+      "\u62FC\u63A5\u7ED3\u679C\u53EF\u76F4\u63A5\u8FDB\u63D0\u793A\u8BCD",
+      buildInheritedQuestion("\u6709\u770B\u8FC7\u54EA\u4E00\u4E9B\u554A", prev),
+      "\u3010\u627F\u63A5\u4E0A\u9898\uFF1A\u770B\u8FC7\u54EA\u4E9B\u6280\u672F\u6E90\u7801\u3011\u6709\u770B\u8FC7\u54EA\u4E00\u4E9B\u554A"
+    );
+    ok("isFollowUpQuestion \u672A\u88AB\u653E\u5BBD", !isFollowUpQuestion("\u4F60\u4EEC\u7528\u8FC7\u54EA\u4E9B\u76D1\u63A7"));
+  }
+  console.log("\n--- I-7c 0ms \u57AB\u8BDD\u5668 ---");
+  {
+    const tech = pickFillerLine("technical", 0);
+    ok("\u6280\u672F\u9898\u6709\u57AB\u8BDD", Boolean(tech) && tech.includes("\u539F\u7406"));
+    ok("project \u6709\u57AB\u8BDD", Boolean(pickFillerLine("project", 0)));
+    ok("greeting \u4E0D\u57AB\u8BDD", pickFillerLine("greeting", 0) === null);
+    ok("confirm \u4E0D\u57AB\u8BDD", pickFillerLine("confirm", 0) === null);
+    ok("fact \u4E0D\u57AB\u8BDD\uFF08\u7B54\u6848\u592A\u77ED\uFF09", pickFillerLine("fact", 0) === null);
+    ok("hasFiller \u4E0E\u5B9E\u73B0\u4E00\u81F4", hasFiller("technical") && !hasFiller("greeting"));
+    const a = pickFillerLine("technical", 0);
+    const b = pickFillerLine("technical", 1);
+    ok("\u8F6E\u6362\uFF1A\u76F8\u90BB\u4E24\u9898\u57AB\u8BDD\u4E0D\u540C", a !== b, `${a} / ${b}`);
+  }
+  console.log("\n--- I-7c \u5634\u74E2\u6025\u6551\u5361 ---");
+  {
+    eq("\u6025\u6551\u69FD\u4F4D\u56FA\u5B9A\u56DB\u4E2A", PANIC_SLOTS.length, 4);
+    const card1 = findPanicCard(1);
+    const card3 = findPanicCard(3);
+    ok("Alt+1 \u547D\u4E2D\u9632AI\u8D28\u7591\u5361", card1?.id === "ai-dependency", String(card1?.id));
+    ok("Alt+3 \u547D\u4E2D\u524D\u7AEF\u67B6\u6784\u5361", card3?.id === "frontend-arch", String(card3?.id));
+    ok("Alt+4 \u4E0D\u8D70\u9759\u6001\u5361", findPanicCard(4) === null);
+    ok("\u8D8A\u754C\u69FD\u4F4D\u8FD4\u56DE null", findPanicCard(0) === null && findPanicCard(9) === null);
+    ok("\u6025\u6551\u5361\u6709\u901F\u7B54\u951A\u70B9\u4E14 \u226420 \u5B57", (card3?.anchor.length ?? 99) <= 20, String(card3?.anchor));
+    const text = buildRescueAnswer(card3);
+    ok("\u6025\u6551\u5361\u6587\u672C\u9996\u884C\u662F\u951A\u70B9", text.startsWith(String(card3.anchor).replace(/[。！？]*$/, "")));
+    ok("\u6025\u6551\u5361\u4E0D\u51FA\u73B0\u95EE\u53F7", !/[?？]/.test(text));
+    const restate = buildRestateQuestion("\u8FD9\u662F\u4E00\u6BB5\u5F88\u957F\u7684\u56DE\u7B54\uFF0C\u91CC\u9762\u63D0\u5230\u4E86\u52A0\u73ED\u548C\u6E90\u7801");
+    ok("\u6781\u7B80\u91CD\u8FF0\u9898\u9762\u5E26\u539F\u6587", restate.includes("\u52A0\u73ED") && restate.includes("\u4E0D\u8D85\u8FC7 50 \u5B57"));
+  }
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);
   if (failures.length) {

@@ -1297,7 +1297,7 @@ function buildMultiPartDirective(rawText: string, questionType: QuestionType): s
 }
 
 /** 识别到的语音问题 → 提问 prompt —— 对应 `buildQuestionPrompt` */
-export function buildQuestionPrompt(
+function buildQuestionPromptCore(
   rawText: string,
   answerLanguage = 'zh-CN',
   codeLanguage = 'python',
@@ -1388,6 +1388,32 @@ Give only the final answer, with no planning text.${techParse}${multiPart}${expe
 
 Captured text:
 ${rawText}`
+}
+
+/**
+ * 对外入口：允许在题面最前面挂一句「承接上题」。
+ *
+ * 为什么前缀必须加在**最后一步**而不是传进 core（2026-11-11）：
+ * core 内部靠 `rawText` 里的关键词决定走哪个分支（algorithm / multiPart /
+ * baguwen / default）。把「【承接上题：Redis 和 MySQL 的区别】」拼进去，
+ * 上一题里的「区别」会把一道「有哪些坑？」误送进八股分支，结构和字数全跑偏。
+ * 所以分支判定仍然只看原句，前缀只贴在最外层。
+ *
+ * 用 `lastIndexOf` 定位而不是 `replace`：core 的四个分支模板都把 `${rawText}`
+ * 放在末尾，`replace` 会命中第一次出现的任意子串（短问题可能撞上模板正文）。
+ */
+export function buildQuestionPrompt(
+  rawText: string,
+  answerLanguage = 'zh-CN',
+  codeLanguage = 'python',
+  questionType: QuestionType = 'general',
+  subjectPrefix = ''
+): string {
+  const prompt = buildQuestionPromptCore(rawText, answerLanguage, codeLanguage, questionType)
+  if (!subjectPrefix) return prompt
+  const at = prompt.lastIndexOf(rawText)
+  if (at < 0) return prompt
+  return `${prompt.slice(0, at)}${subjectPrefix}${prompt.slice(at)}`
 }
 
 /** 公司调研 —— 对应 `WebsiteResearchService.swift` 的 systemPrompt */

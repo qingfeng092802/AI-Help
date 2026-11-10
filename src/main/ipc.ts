@@ -51,6 +51,7 @@ import {
 import {
   budgetWithKbMatch,
   buildMatchQuery,
+  buildSubjectPrefix,
   findKbMatch,
   isVerbatimEntry,
   warmKbCache
@@ -283,6 +284,7 @@ export function initServices(): void {
   // 语音源全局热键：启动即注册；被占用的条目记日志，不打断启动
   registerOverlayToggleShortcut()
   registerAskCommandShortcuts()
+  registerOverlayPanicShortcuts()
 
   const asrKeyConflicts = applyAsrShortcuts(settings.get('asrShortcuts'))
   if (asrKeyConflicts.length) {
@@ -634,8 +636,72 @@ function registerAskCommandShortcuts(): void {
   }
 }
 
-/** 语音源切换的具体动作：让提示板切到指定音频源（全局热键与诊断接口共用） */
-function triggerAsrSource(source: AudioSource): void {
+/* ==========================================================================
+ * 实战热键：嘴瓢急救（Alt+1..4）与「切到排队中的新追问」
+ * ========================================================================== */
+
+/**
+ * 急救卡热键。
+ *
+ * 为什么必须是全局热键：提示板是 `focusable: false` 的窗口，收不到任何键盘输入
+ * （同一原因见 `applyAsrShortcuts` 的注释）。候选人此时焦点在会议软件里，
+ * 要求他先点一下提示板再按键，在真实面试里等于没有这个功能。
+ */
+const PANIC_ACCELERATORS: Array<[string, number]> = [
+  ['Alt+1', 1],
+  ['Alt+2', 2],
+  ['Alt+3', 3],
+  ['Alt+4', 4]
+]
+
+/**
+ * 阅读锁定态下「切到排队中的新追问」。
+ *
+ * 用户要的是「按 Tab」。裸 Tab 注册成全局热键会把整个系统的 Tab 键劫持掉
+ * （切焦点、缩进全失效），绝对不行；试过「只在有排队时注册裸 Tab」，
+ * 但排队可能持续几分钟，那几分钟里用户的 Tab 全是废的，比不注册更糟。
+ * 折中成 `Alt+Shift+T`：字母 T 承接 Tab 的语义，组合键不与任何常用软件冲突。
+ * 提示板上的胶囊同时**可点**，鼠标党不用记热键。
+ */
+const OVERLAY_NEXT_SHORTCUT = 'Alt+Shift+T'
+
+function registerOverlayPanicShortcuts(): void {
+  for (const [accelerator, slot] of PANIC_ACCELERATORS) {
+    try {
+      const ok = globalShortcut.register(accelerator, () => {
+        writeDiagLog(`[hotkey] panic slot=${slot} accelerator=${accelerator}`)
+        const window = getOverlayWindow()
+        if (!window) return
+        if (!window.isVisible()) showOverlay()
+        window.webContents.send('overlay:panic', { slot })
+      })
+      if (!ok) {
+        console.warn(`[hotkey] ${accelerator} 被其他程序占用，急救卡 ${slot} 不可用`)
+      }
+    } catch (error) {
+      console.warn(`[hotkey] 注册 ${accelerator} 失败:`, error)
+    }
+  }
+
+  try {
+    const ok = globalShortcut.register(OVERLAY_NEXT_SHORTCUT, () => {
+      writeDiagLog(`[hotkey] next-question accelerator=${OVERLAY_NEXT_SHORTCUT}`)
+      const window = getOverlayWindow()
+      if (!window) return
+      if (!window.isVisible()) showOverlay()
+      window.webContents.send('overlay:next-question')
+    })
+    if (!ok) {
+      console.warn(
+        `[hotkey] ${OVERLAY_NEXT_SHORTCUT} 被其他程序占用，切换新追问热键不可用（胶囊仍可点击）`
+      )
+    }
+  } catch (error) {
+    console.warn('[hotkey] 注册切下一题热键失败:', error)
+  }
+}
+
+/** 语音源切换的具体动作：让提示板切到指定音频源（全局热键与诊断接口共用） */function triggerAsrSource(source: AudioSource): void {
   getOverlayWindow()?.webContents.send('overlay:setSource', { source })
 }
 
@@ -959,9 +1025,37 @@ function registerAiHandlers(): void {
       DATA_CHANGED,
       async (
         _event,
-        payload: { requestId: string; sessionId: string; question: string; saveTurn?: boolean }
+        payload: {
+          requestId: string
+          sessionId: string
+          question: string
+          saveTurn?: boolean
+          /**
+           * 硬字数上限（渲染端极少用）。
+           *
+           * 目前只有一个调用方：提示板的 `Alt+4 极简重述`——那条链路要的是
+           * 「一句话说清楚」，而题型预算最低也有 200 字。不在这里卡死，
+           * 提示词里写「不超过 50 字」只是建议，模型照样会写 200 字。
+           */
+          charBudget?: number
+          /**
+           * 跳过「速答卡 / 逐字稿」两条硬短路。
+           *
+           * 只有 `Alt+4 极简重述` 用：它的题面里塞着**上一段完整答案**，
+           * 那段文字里的「加班」「源码」等词会命中速答卡的正则，
+           * 结果用户按的是「压缩这段」，屏幕上却跳出一张 HR 通稿。
+           */
+          skipShortcuts?: boolean
+        }
       ) => {
-        const { requestId, sessionId, question, saveTurn = true } = payload
+        const {
+          requestId,
+          sessionId,
+          question,
+          saveTurn = true,
+          charBudget: budgetCap,
+          skipShortcuts = false
+        } = payload
 
         /**
          * 计时起点。用户反馈「要两秒多才出字」，而这条链路上有四段可能慢：
@@ -1036,12 +1130,15 @@ function registerAiHandlers(): void {
          * 首行是 ≤20 字的速答锚点，提示板会把它当首句放大显示（3 秒速瞄）。
          * 静态 cues 落进 turn.cuePoints，复盘清单不再机器抽残句。
          */
-        const rescueCard = matchRescueCard(normalizedQuery.normalized)
+        const rescueCard = skipShortcuts ? null : matchRescueCard(normalizedQuery.normalized)
         if (rescueCard) {
           const text = buildRescueAnswer(rescueCard)
           writeDiagLog(`[rescue_card] id=${rescueCard.id} chars=${countAnswerChars(text)}`)
           const signal = beginAskRequest()
           try {
+            // 速答卡也是「答案即将上屏」，同样要让提示板进阅读锁定态，
+            // 否则卡片刚出、下一句转写就把屏幕刷掉了
+            broadcastToAll('ai:firstToken', { requestId })
             for (let offset = 0; offset < text.length; offset += 24) {
               if (signal.aborted) break
               broadcastToAll('ai:token', { requestId, token: text.slice(offset, offset + 24) })
@@ -1260,13 +1357,15 @@ function registerAiHandlers(): void {
               .find((kb) => kb.id === kbMatch.kbId)
               ?.entries.find((entry) => entry.id === kbMatch.entryId) ?? null)
           : null
-        if (isVerbatimEntry(matchedEntry)) {
+        if (!skipShortcuts && isVerbatimEntry(matchedEntry)) {
           const text = String(matchedEntry!.content).trim()
           writeDiagLog(
             `[kb_verbatim] entry=${matchedEntry!.title} chars=${countAnswerChars(text)}`
           )
           const signal = beginAskRequest()
           try {
+            // 逐字稿直出同样是「答案上屏」，先让提示板进阅读锁定态
+            broadcastToAll('ai:firstToken', { requestId })
             for (let offset = 0; offset < text.length; offset += 24) {
               if (signal.aborted) break
               broadcastToAll('ai:token', { requestId, token: text.slice(offset, offset + 24) })
@@ -1345,12 +1444,29 @@ function registerAiHandlers(): void {
         }
 
         const codeLanguage = detectPrimaryCodeLanguage(sessionContext)
+        /**
+         * 「你有看过哪一些啊？」这类 8 字追问，宾语只存在于上一题。
+         *
+         * 只补一句 `【承接上题：看过哪些技术源码】`，不重写题面：
+         *   · 题型判定、字数预算、显式分项都用**原句**（前缀里带着上一题的
+         *     「区别 / 原理」会把这些判定全部带偏）；
+         *   · 前缀只贴在提示词最外层，模型看到的是「主语 + 原问法」，
+         *     答出来的东西才对得上话题。
+         */
+        const subjectPrefix = buildSubjectPrefix(
+          askedQuestion,
+          continuation ? anchorQuestion : previousQuestion
+        )
+        if (subjectPrefix) {
+          writeDiagLog(`[subject] inherit=${subjectPrefix} question=${askedQuestion}`)
+        }
         const userPrompt =
           buildQuestionPrompt(
             askedQuestion,
             settings.get('asrLanguage'),
             codeLanguage,
-            questionType
+            questionType,
+            subjectPrefix
           ) + (extraRules.length ? `\n\n${extraRules.join('\n')}` : '')
         /**
          * token 预算与提示词里的字数上限同向，映射表在 shared/promptTypes.ts。
@@ -1397,14 +1513,25 @@ function registerAiHandlers(): void {
               : undefined
         const effectiveCharBudget =
           registerCap !== undefined ? Math.min(charBudget, registerCap) : charBudget
+        /**
+         * 调用方显式给的硬上限优先于一切推导：它是「这一轮就是要这么短」，
+         * 而 depth/challenged/register 都是猜的意图。
+         */
+        const cappedBudget =
+          typeof budgetCap === 'number' && budgetCap > 0
+            ? Math.min(effectiveCharBudget, Math.floor(budgetCap))
+            : effectiveCharBudget
         const budgetOverride =
-          followupDepth > 0 || challenged || registerCap !== undefined
-            ? effectiveCharBudget
-            : undefined
+          typeof budgetCap === 'number'
+            ? cappedBudget
+            : followupDepth > 0 || challenged || registerCap !== undefined
+              ? effectiveCharBudget
+              : undefined
         if (budgetOverride !== undefined) {
           writeDiagLog(
             `[budget] depth=${followupDepth} challenged=${challenged} register=${register}` +
-              ` base=${baseCharBudget} -> ${effectiveCharBudget}`
+              ` base=${baseCharBudget} -> ${cappedBudget}` +
+              (typeof budgetCap === 'number' ? ` cap=${budgetCap}` : '')
           )
         }
         const baseTokens = maxTokensFor(questionType)
@@ -1412,7 +1539,7 @@ function registerAiHandlers(): void {
           verdict.kind === 'social'
             ? Math.min(120, baseTokens)
             : budgetOverride !== undefined
-              ? Math.max(200, Math.min(baseTokens, Math.ceil(effectiveCharBudget * 2.5)))
+              ? Math.max(200, Math.min(baseTokens, Math.ceil(cappedBudget * 2.5)))
               : kbMatch
                 ? Math.max(baseTokens, Math.ceil(charBudget * 2.5))
                 : baseTokens
@@ -1485,7 +1612,18 @@ function registerAiHandlers(): void {
         try {
           let answer = await streamResponse(config, systemPrompt, userPrompt, maxTokens, {
             onToken: (token) => {
-              if (!firstTokenAt) firstTokenAt = Date.now()
+              /**
+               * 首字单独广播一次，渲染端据此进入**阅读锁定态**。
+               *
+               * 为什么不让渲染端自己看着 `answer === ''` 判断：拦截层要挡住的是
+               * 「答案正在被阅读时被新问题顶走」，而渲染端的 answer 在重答、替换、
+               * 救命卡这几条路径上会被重置，本地判断会在这些边界上漏锁。
+               * 主进程知道「这一次请求真的开始吐字了」，是最可靠的信号源。
+               */
+              if (!firstTokenAt) {
+                firstTokenAt = Date.now()
+                broadcastToAll('ai:firstToken', { requestId })
+              }
               broadcastToAll('ai:token', { requestId, token })
             },
             signal,

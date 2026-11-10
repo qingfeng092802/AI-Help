@@ -386,6 +386,83 @@ export function buildMatchQuery(question: string, previousQuestion: string): str
   return `${prev} ${question}`
 }
 
+/* ==========================================================================
+ * 承接上题：把上一题的主语显式告诉模型
+ * ========================================================================== */
+
+/**
+ * 「这句话离开上一题就读不懂」的第二套判据 —— 比 `isFollowUpQuestion` 宽。
+ *
+ * 为什么必须与 `isFollowUpQuestion` 分开（2026-11-11）：
+ * `isFollowUpQuestion` 同时被 `computeFollowupDepth` 用来**衰减字数预算**
+ * （首轮 100% / 二次 50% / 三次 30%）。把「他们 / 哪些」加进它，会让
+ * 「你们用过哪些监控」「他们团队怎么分工」这类**独立完整**的问题被判成追问，
+ * 预算直接砍半 —— 修一个匹配问题，换来一堆答案变短，得不偿失。
+ *
+ * 所以这里只要一个回答：「这句话的宾语是不是得靠上一题补？」是就给模型补，
+ * 不影响题型、不影响预算、不影响历史深度。
+ */
+const SUBJECT_MARK =
+  /(它|他|她|他们|她们|它们|这个|那个|这些|那些|哪些|哪一些|哪几个|这样|那么|该方案|这套|上面|刚才|前面|这种方案|这一步)/
+const SUBJECT_MAX_CHARS = 12
+const SUBJECT_PUNCT = /[\s。，、？！,.?!：:；;…~～]/g
+const SUBJECT_NEW_TOPIC = /(项目|经历|工作|实习|公司|团队|岗位|简历|面试官|自我介绍)/
+/** 首尾的语气词与连接词：补进前缀里只会让模型分心 */
+const SUBJECT_LEAD = /^(嗯|啊|哦|噢|呃|额|那个|那|还有|然后|接着|另外|好的|好|继续|再)/
+const SUBJECT_TAIL = /[吗呢吧啊呀嘛哈？?！!。，,\s]+$/
+
+/** 这句话的宾语是否依赖上一题 */
+export function shouldInheritSubject(question: string): boolean {
+  const bare = String(question ?? '').replace(SUBJECT_PUNCT, '')
+  if (!bare) return false
+  if (bare.length > SUBJECT_MAX_CHARS) return false
+  if (!SUBJECT_MARK.test(bare)) return false
+  return !SUBJECT_NEW_TOPIC.test(bare)
+}
+
+/**
+ * 提取上一题的「话题锚点」：去掉尾部语气词、压掉空白、超长截断。
+ *
+ * 不追求语法上的「核心名词」——中文口语问句的主干很难用正则准确切出来，
+ * 切错了反而给模型一段残缺的话。保留整句、只做清洗，模型完全读得懂
+ * 「看过哪些技术源码」这个锚点指的是什么。
+ */
+export function extractSubjectAnchor(previousQuestion: string): string {
+  let text = String(previousQuestion ?? '').trim()
+  for (let i = 0; i < 3; i += 1) {
+    const next = text.replace(SUBJECT_LEAD, '').trim()
+    if (next === text) break
+    text = next
+  }
+  text = text.replace(SUBJECT_TAIL, '').replace(/\s+/g, ' ').trim()
+  if (!text) return ''
+  return text.length > 18 ? `${text.slice(0, 18)}…` : text
+}
+
+/**
+ * 给这一轮提问加「承接上题」前缀。
+ *
+ * 返回空串表示不需要承接，调用方原样使用问题即可 —— 这样调用点不用写分支。
+ *
+ * 只给**模型**看，不进知识库匹配串（匹配走 `buildMatchQuery`，它拼的是整句
+ * 上一题，目的是召回；这里拼的是一句人话，目的是让模型知道主语是谁）。
+ */
+export function buildSubjectPrefix(question: string, previousQuestion: string): string {
+  const current = String(question ?? '').trim()
+  if (!current) return ''
+  if (!shouldInheritSubject(current)) return ''
+  const anchor = extractSubjectAnchor(previousQuestion)
+  if (!anchor) return ''
+  // 锚点本身就是这一题的内容时不用承接（「继续」跟着「继续」会套娃）
+  if (anchor === current.replace(SUBJECT_PUNCT, '')) return ''
+  return `【承接上题：${anchor}】`
+}
+
+/** 前缀 + 原句。渲染层与单测用，主进程用的是 `buildSubjectPrefix`。 */
+export function buildInheritedQuestion(question: string, previousQuestion: string): string {
+  return `${buildSubjectPrefix(question, previousQuestion)}${String(question ?? '').trim()}`
+}
+
 
 /* ------------------------------ 正文缓存 ------------------------------ */
 
