@@ -457,6 +457,28 @@ export const ANSWER_ECHO_MIN_CHARS = 12
 const ANSWER_ECHO_MIN_ANSWER = 30
 
 /**
+ * 两段文本的字符二元组重合率（0..1）。
+ *
+ * **方向是单向的**：分母取 `textA` 的二元组数，也就是「A 里有多少字是 B 里出现过的」。
+ * 这个口径是刻意的，换成正反平均的 Dice 会直接废掉这两个功能：
+ *   · 念稿判定里 A 是十几字的转写、B 是几百字的答案，Dice 的分母被答案拉大，
+ *     实测只能到 0.1 上下，永远够不到 0.35 的阈值；
+ *   · 分裂判定里 A 是候选人实际说的三五句话、B 是 AI 的整段建议稿，同理。
+ * 需要问的问题本来就是「A 有多少内容出自 B」，不是「两段有多像」。
+ */
+export function calcBigramOverlap(textA: string, textB: string): number {
+  const a = normalizeForCompare(textA)
+  const b = normalizeForCompare(textB)
+  if (!a || !b) return 0
+  const gramsA = bigrams(a)
+  const gramsB = bigrams(b)
+  if (!gramsA.size) return 0
+  let hit = 0
+  for (const gram of gramsA) if (gramsB.has(gram)) hit += 1
+  return hit / gramsA.size
+}
+
+/**
  * 这段 ASR 转写是不是在复述屏幕上的答案。
  *
  * 命中即静默丢弃 —— 不新建题目、不清屏、不刷新主视图，只在诊断日志留一行。
@@ -472,12 +494,79 @@ export function isRepeatingAnswer(asrText: string, currentAnswer: string): boole
   const answer = normalizeForCompare(currentAnswer)
   if (spoken.length < ANSWER_ECHO_MIN_CHARS) return false
   if (answer.length < ANSWER_ECHO_MIN_ANSWER) return false
+  return calcBigramOverlap(asrText, currentAnswer) >= ANSWER_ECHO_THRESHOLD
+}
 
-  const spokenGrams = bigrams(spoken)
-  const answerGrams = bigrams(answer)
-  if (!spokenGrams.size) return false
+/* ==========================================================================
+ * 模糊追问检测（双轨事实缺失时的兜底开关）
+ * ========================================================================== */
 
-  let hit = 0
-  for (const gram of spokenGrams) if (answerGrams.has(gram)) hit += 1
-  return hit / spokenGrams.size >= ANSWER_ECHO_THRESHOLD
+/**
+ * 明确的「技术/事实实体」名单：命中其一就说明这句话自己说得清，不需要兜底。
+ *
+ * 与 `isFollowUpQuestion` / `shouldInheritSubject` 的差别：
+ * 那两个是「要不要补上一题的主语」，这里是「这句话会不会把一个具体产品名
+ * 锁死在答案开头」。所以薪资、加班、到岗这类 HR 实体也算——它们有唯一正确答法，
+ * 套「万金油三点」只会答非所问。
+ */
+const EXPLICIT_ENTITY =
+  /(react|vue|vite|webpack|next\.?js|nuxt|flutter|typescript|javascript|node\.?js|python|golang|rust|java\b|sql|mysql|postgres|redis|mongodb|docker|k8s|kubernetes|nginx|git\b|langchain|langgraph|zustand|redux|echarts|d3|状态机|闭包|原型链|虚拟\s*dom|事件循环|微任务|索引|事务|隔离级别|死锁|线程|进程|协程|算法|复杂度|数据结构|薪资|工资|待遇|加班|单休|大小周|到岗|入职|城市|offer)/i
+
+/**
+ * 模糊追问的句式标记。
+ *
+ * 「为什么 / 具体说说 / 合理吗」这类问法本身不携带信息，答案的内容完全取决于
+ * 上一句说了什么；而上一句如果只有 AI 建议稿、没有候选人口述，任何具体产品名
+ * 都是猜的。
+ */
+const AMBIGUOUS_MARK =
+  /(具体说说|具体讲讲|具体讲|展开讲|展开说|详细说|细说|为什么|为啥|合理吗|合适吗|可以吗|行不行|有哪些细节|哪些细节|细节呢|他们|她们|它们|这个|那个|这套|上面|刚才|继续说|接着讲|还有吗|举个例子|怎么说)/
+
+/** 模糊短句的长度上限：超过这个长度基本自带主语与信息量 */
+export const AMBIGUOUS_MAX_CHARS = 18
+
+/**
+ * 句式标记只在「中短句」范围内有效。
+ *
+ * 超过这个长度还拿「为什么」去判，会把
+ * 「你刚才提到调度模块，最后为什么定了这个方案」这种自带主语、
+ * 信息量充足的长追问也塞进「主流程克制/骨架屏/断网兜底」那套三点式，
+ * 答案是写废的——那三点讲的是前端健壮性，跟调度取舍毫无关系。
+ */
+const AMBIGUOUS_HARD_MAX = 30
+
+/**
+ * 「至少 3 个连续拉丁字母」= 点名了某个具体东西。
+ *
+ * 实体表永远列不全（MADDPG / vLLM / Triton 都不在里面），
+ * 但只要句子里出现了这种 token，答案的主语就有着落了，
+ * 不需要靠通用结构去回避。
+ */
+const LATIN_ENTITY = /[A-Za-z]{3,}/
+
+/**
+ * 这句话是不是「离开上一题就没法答」的模糊追问。
+ *
+ * 判定顺序不能换：
+ *   1. 先剥句首语气词（「嗯，那你为什么喜欢它？」→「你...」）；
+ *   2. 有明确实体 → 立刻 false（「为什么选 React」自己说得清）；
+ *   3. 短句（≤18 字）→ true；
+ *   4. 中短句（≤30 字）且命中追问句式 → true；再长的按自带信息量处理。
+ */
+export function isAmbiguousFollowUp(rawQuestion: string): boolean {
+  const text = String(rawQuestion ?? '').trim()
+  if (!text) return false
+
+  let core = text.replace(PUNCT, '')
+  for (let i = 0; i < 4; i += 1) {
+    const next = core.replace(/^(嗯|哦|噢|啊|哎|唉|那|好|行|对|是|呃|额)+/, '')
+    if (next === core) break
+    core = next
+  }
+  if (!core) return false
+  if (EXPLICIT_ENTITY.test(core)) return false
+  if (LATIN_ENTITY.test(core)) return false
+  if (core.length <= AMBIGUOUS_MAX_CHARS) return true
+  if (core.length > AMBIGUOUS_HARD_MAX) return false
+  return AMBIGUOUS_MARK.test(core)
 }

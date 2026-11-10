@@ -32508,6 +32508,179 @@ These exact anchors have already been spoken earlier in this interview. Treat th
 - If the previous answer already covered this question's obvious angle, answer from a different angle: \u4E00\u4E2A\u5177\u4F53 bug\u3001\u4E00\u6B21\u53D6\u820D\u3001\u4E00\u4E2A\u6CA1\u505A\u597D\u7684\u5730\u65B9\uFF0C\u90FD\u6BD4\u590D\u8FF0\u540C\u4E00\u4E2A\u6307\u6807\u5F3A\u3002`;
 }
 
+// src/shared/utterances.ts
+var SENTENCE_END2 = /[。．.？！?!]\s*[”"’'』」）)】\]]?\s*$/;
+function isCompleteUtterance(text) {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  return SENTENCE_END2.test(trimmed);
+}
+var PUNCT3 = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g;
+var FILLER = /^(嗯+|哦+|噢+|啊+|呀+|哈+|对+|行+|好+|是+|ok|okay|明白|收到|可以|没问题|喂|在|在的|是的|对的|挺好|不错|谢谢|辛苦了)$/i;
+var ASK_MARK = /(吗|呢|吧|什么|啥|怎么|怎样|为什么|为啥|哪些|哪个|哪块|哪一|多少|如何|是不是|能不能|可不可以|会不会|有没有|对不对|讲讲|说说|介绍|解释|聊聊|谈谈|展开|描述|举例|区别|原理|思路|看法|意见|评价|用过|做过|学过|继续|接着|往下|然后呢|说一下|讲一下)/;
+var SALARY = /(薪|工资|待遇|期望|\d+\s*[Kk]|[0-9一二三四五六七八九十]+\s*万)/;
+var CLOSING = /(先聊到这|今天就到这|先到这里|面试结束|结束了|等通知|再见|拜拜|谢谢|辛苦了)/;
+var GREETING = /^(喂|您好|你好|能听到|听得到|听得到吗|能听见)/;
+var MIN_ASK_CORE = 2;
+var SHORT_CORE = 9;
+var IMMEDIATE_QUESTION_MIN = 6;
+var ASK_SHAPE = /(吗|呢|什么|怎么|怎样|为什么|为何|如何|哪|多少|几个|是否|是不是|有没有|能不能|可不可以|请|介绍|说说|讲讲|聊聊|谈谈|解释|举(个|一个)?例子|对比|区别|评价|看(法|一看)|了解)/;
+function stripFillers(core) {
+  let s = core;
+  for (let i = 0; i < 4; i += 1) {
+    const next = s.replace(/^(嗯|哦|噢|啊|哎|唉|那|好|行|对|是|ok)+/i, "").replace(/(嗯|哦|噢|啊|呀|哈)+$/g, "");
+    if (next === s) break;
+    s = next;
+  }
+  return s;
+}
+var GREETING_TAIL_MIN = 6;
+function stripGreeting(text) {
+  return text.replace(GREETING, "").replace(/^[\s，,、。.！!~～：:]+/, "");
+}
+function classifyUtterance(raw) {
+  const text = String(raw ?? "").trim();
+  if (!text) return { action: "drop", reason: "\u592A\u77ED" };
+  if (GREETING.test(text) && stripGreeting(text).replace(PUNCT3, "").length < GREETING_TAIL_MIN) {
+    return { action: "ask", kind: "social", reason: "\u95EE\u5019" };
+  }
+  if (CLOSING.test(text)) return { action: "ask", kind: "social", reason: "\u6536\u5C3E" };
+  const core = text.replace(PUNCT3, "");
+  if (core.length < MIN_ASK_CORE) return { action: "drop", reason: "\u592A\u77ED" };
+  const body = stripFillers(core);
+  if (!body || FILLER.test(body)) return { action: "drop", reason: "\u8BED\u6C14\u8BCD" };
+  const endsWithQuestion = /[？?]\s*$/.test(text);
+  if (body.length <= SHORT_CORE && !ASK_MARK.test(body) && !endsWithQuestion && !SALARY.test(body)) {
+    return { action: "drop", reason: "\u65E0\u63D0\u95EE\u610F\u56FE" };
+  }
+  return { action: "ask", kind: "question", reason: "ok" };
+}
+function isImmediateQuestion(text) {
+  const trimmed = String(text ?? "").trim();
+  if (!trimmed) return false;
+  const core = trimmed.replace(PUNCT3, "");
+  if (core.length < IMMEDIATE_QUESTION_MIN) return false;
+  if (/[？?]\s*$/.test(trimmed)) return true;
+  if (/[。.]\s*$/.test(trimmed)) return ASK_SHAPE.test(core);
+  return false;
+}
+function normalizeForCompare(text) {
+  return text.replace(PUNCT3, "").replace(/^(嗯|哦|噢|啊|哎|唉|那|好|行|对|是)+/, "").toLowerCase();
+}
+function bigrams(value) {
+  const set = /* @__PURE__ */ new Set();
+  for (let i = 0; i < value.length - 1; i += 1) set.add(value.slice(i, i + 2));
+  if (value.length === 1) set.add(value);
+  return set;
+}
+function questionSimilarity(a, b) {
+  const x = bigrams(normalizeForCompare(a));
+  const y = bigrams(normalizeForCompare(b));
+  if (!x.size || !y.size) return 0;
+  let intersection = 0;
+  for (const gram of x) if (y.has(gram)) intersection += 1;
+  return 2 * intersection / (x.size + y.size);
+}
+var DUPLICATE_THRESHOLD = 0.88;
+var QUESTION_MARKER = /(有没有|是不是|能不能|会不会|为什么|为啥|怎么|怎样|如何|什么|哪些|哪个|多少|吗|呢|吧)/g;
+var CLAUSE_SPLIT2 = /[？?；;。！!]+/;
+var NAMED_ENTITY = /[A-Za-z][A-Za-z0-9+#.]{1,}/g;
+function questionClauses(text) {
+  return String(text ?? "").split(CLAUSE_SPLIT2).map((clause) => clause.trim()).filter(Boolean);
+}
+function questionMarkers(text) {
+  return new Set(String(text ?? "").match(QUESTION_MARKER) ?? []);
+}
+function namedEntities(text) {
+  return new Set(
+    (String(text ?? "").match(NAMED_ENTITY) ?? []).map((entity) => entity.toLowerCase())
+  );
+}
+function detectDuplicateQuestion(current, recentQuestions, threshold = DUPLICATE_THRESHOLD) {
+  const asked = normalizeForCompare(current);
+  const candidates = recentQuestions.slice(-3).reverse().map((raw) => ({
+    raw,
+    norm: normalizeForCompare(raw),
+    score: questionSimilarity(current, raw)
+  }));
+  if (!asked || !candidates.length) {
+    return { duplicate: false, score: 0, matched: "", reason: "no-match" };
+  }
+  const exact = candidates.find((candidate) => candidate.norm === asked);
+  if (exact) return { duplicate: true, score: 1, matched: exact.raw, reason: "identical" };
+  const best = candidates.reduce((left, right) => right.score > left.score ? right : left);
+  if (best.score < threshold) {
+    return { duplicate: false, score: best.score, matched: best.raw, reason: "no-match" };
+  }
+  const currentClauses = questionClauses(current);
+  const bestClauses = questionClauses(best.raw);
+  const newMarkers = [...questionMarkers(current)].filter(
+    (marker) => !questionMarkers(best.raw).has(marker)
+  );
+  if (currentClauses.length > bestClauses.length || currentClauses.length >= 2 && newMarkers.length) {
+    return {
+      duplicate: false,
+      score: best.score,
+      matched: best.raw,
+      reason: "new-question"
+    };
+  }
+  const currentEntities = namedEntities(current);
+  const bestEntities = namedEntities(best.raw);
+  if (currentEntities.size && bestEntities.size && [...currentEntities].every((entity) => !bestEntities.has(entity))) {
+    return {
+      duplicate: false,
+      score: best.score,
+      matched: best.raw,
+      reason: "different-topic"
+    };
+  }
+  return { duplicate: true, score: best.score, matched: best.raw, reason: "near-identical" };
+}
+var ANSWER_REPEAT_THRESHOLD = 0.45;
+var ANSWER_ECHO_THRESHOLD = 0.35;
+var ANSWER_ECHO_MIN_CHARS = 12;
+var ANSWER_ECHO_MIN_ANSWER = 30;
+function calcBigramOverlap(textA, textB) {
+  const a = normalizeForCompare(textA);
+  const b = normalizeForCompare(textB);
+  if (!a || !b) return 0;
+  const gramsA = bigrams(a);
+  const gramsB = bigrams(b);
+  if (!gramsA.size) return 0;
+  let hit = 0;
+  for (const gram of gramsA) if (gramsB.has(gram)) hit += 1;
+  return hit / gramsA.size;
+}
+function isRepeatingAnswer(asrText, currentAnswer) {
+  const spoken = normalizeForCompare(asrText);
+  const answer = normalizeForCompare(currentAnswer);
+  if (spoken.length < ANSWER_ECHO_MIN_CHARS) return false;
+  if (answer.length < ANSWER_ECHO_MIN_ANSWER) return false;
+  return calcBigramOverlap(asrText, currentAnswer) >= ANSWER_ECHO_THRESHOLD;
+}
+var EXPLICIT_ENTITY = /(react|vue|vite|webpack|next\.?js|nuxt|flutter|typescript|javascript|node\.?js|python|golang|rust|java\b|sql|mysql|postgres|redis|mongodb|docker|k8s|kubernetes|nginx|git\b|langchain|langgraph|zustand|redux|echarts|d3|状态机|闭包|原型链|虚拟\s*dom|事件循环|微任务|索引|事务|隔离级别|死锁|线程|进程|协程|算法|复杂度|数据结构|薪资|工资|待遇|加班|单休|大小周|到岗|入职|城市|offer)/i;
+var AMBIGUOUS_MARK = /(具体说说|具体讲讲|具体讲|展开讲|展开说|详细说|细说|为什么|为啥|合理吗|合适吗|可以吗|行不行|有哪些细节|哪些细节|细节呢|他们|她们|它们|这个|那个|这套|上面|刚才|继续说|接着讲|还有吗|举个例子|怎么说)/;
+var AMBIGUOUS_MAX_CHARS = 18;
+var AMBIGUOUS_HARD_MAX = 30;
+var LATIN_ENTITY = /[A-Za-z]{3,}/;
+function isAmbiguousFollowUp(rawQuestion) {
+  const text = String(rawQuestion ?? "").trim();
+  if (!text) return false;
+  let core = text.replace(PUNCT3, "");
+  for (let i = 0; i < 4; i += 1) {
+    const next = core.replace(/^(嗯|哦|噢|啊|哎|唉|那|好|行|对|是|呃|额)+/, "");
+    if (next === core) break;
+    core = next;
+  }
+  if (!core) return false;
+  if (EXPLICIT_ENTITY.test(core)) return false;
+  if (LATIN_ENTITY.test(core)) return false;
+  if (core.length <= AMBIGUOUS_MAX_CHARS) return true;
+  if (core.length > AMBIGUOUS_HARD_MAX) return false;
+  return AMBIGUOUS_MARK.test(core);
+}
+
 // src/main/ai/prompts.ts
 var ALGO_STRONG_KEYWORDS = [
   "leetcode",
@@ -32985,6 +33158,72 @@ function buildQuestionBinding(questionType) {
 var HR_DAILY_LENGTH_LINE = `- LENGTH: this is an HR or everyday question, not a technical one. Answer within ${HR_DAILY_MAX_CHARS} Chinese characters, aim for 60-100. Three short spoken sentences at most. Plain colloquial Chinese, one concrete fact at most, no decimal metrics, no project inventory, no numbering, no closing pleasantries. Answer the question that was asked, then stop. This line overrides the question-type LENGTH cap above.`;
 var TECH_DEEP_LENGTH_LINE = `- LENGTH: this is a technical deep-dive question. Answer within ${TECH_DEEP_MAX_CHARS} Chinese characters, aim for 120-180. Open with one hard conclusion sentence that states the verdict directly, with no preamble. Then give exactly three short points using spoken numbering \u7B2C\u4E00 \u7B2C\u4E8C \u7B2C\u4E09, one or two sentences each. Every point must carry a concrete mechanism or a checkable detail. Never restate the question and never close with a summary. This line overrides the question-type LENGTH cap above. When first naming a technical term that is hard to pronounce aloud, put the plain Chinese name first and the API name in parentheses, for example \u4E50\u89C2\u66F4\u65B0 Hook\uFF08useOptimistic\uFF09, \u8868\u5355\u72B6\u6001 Hook\uFF08useActionState\uFF09, \u8F6C\u53D1\u5F15\u7528\uFF08forwardRef\uFF09. That annotation is for the eye only; keep everything else spoken.`;
 var QUICK_ANCHOR_LINE = `- QUICK ANCHOR (screen-reading aid): make the FIRST sentence a plain-text anchor of at most 20 Chinese characters that names the core answer. No Markdown, no bold, no numbering, no preamble. It is rendered enlarged on the overlay so it can be read in three seconds. Continue with the spoken answer immediately after it; the anchor is part of the answer, not a heading.`;
+function renderHistoryTurn(turn) {
+  const spoken = String(turn.actualSpokenAnswer ?? "").trim();
+  if (spoken) return `Interviewer: ${turn.question}
+\u3010\u5019\u9009\u4EBA\u5B9E\u9645\u53E3\u8FF0\u3011${spoken}`;
+  return `Interviewer: ${turn.question}
+My previous answer: ${turn.answer}`;
+}
+var SPLIT_BRAIN_OVERLAP_THRESHOLD = 0.25;
+var SPLIT_BRAIN_MIN_SPOKEN = 12;
+var SPLIT_BRAIN_OVERLAP_MIN_CHARS = 9;
+var AMBIGUOUS_GUARD_TYPES = /* @__PURE__ */ new Set([
+  "technical",
+  "concept",
+  "design",
+  "algorithm",
+  "project",
+  "behavioral",
+  "general"
+]);
+function buildSplitBrainGuardBlock(input) {
+  const previous = input.previousTurn ?? null;
+  const question = String(input.currentQuestion ?? "").trim();
+  if (!previous || !question) return "";
+  const spoken = String(previous.actualSpokenAnswer ?? "").trim();
+  const suggested = String(previous.answer ?? "").trim();
+  if (spoken) {
+    const manual = previous.truthSource === "manual_override";
+    if (!manual && spoken.length < SPLIT_BRAIN_MIN_SPOKEN) return "";
+    const measurable = spoken.length >= SPLIT_BRAIN_OVERLAP_MIN_CHARS;
+    const overlap = measurable ? calcBigramOverlap(spoken, suggested) : 0;
+    if (overlap >= SPLIT_BRAIN_OVERLAP_THRESHOLD) return "";
+    const suggestedBrief = suggested.length > 160 ? `${suggested.slice(0, 160)}\u2026` : suggested;
+    return `
+--- GROUND TRUTH OVERRIDE (highest priority) ---
+mode: ground_truth_override
+Your suggested answer for the previous question was:
+\u300C${suggestedBrief}\u300D
+But what the candidate ACTUALLY said out loud was:
+\u300C${spoken}\u300D
+The interviewer is following up on the spoken version, not on your suggestion. You must continue from the spoken version:
+- Treat every object, tool and claim in \u300C${spoken}\u300D as established fact, and fill in details that make it hold together (how it was used, what problem it solved, what the trade-off was).
+- Never mention the suggested version again \u2014 not its project name, not its numbers, not its conclusion, and never hint that "there is also another approach".
+- If the two versions conflict, the spoken version wins. Smooth it over in one short clause (\u300C\u6211\u5F53\u65F6\u662F\u6309\u2026\u505A\u7684\u300D) and move on.
+- Do not ask the interviewer what they meant, and do not apologise for the difference.`;
+  }
+  if (!AMBIGUOUS_GUARD_TYPES.has(input.questionType ?? "general")) return "";
+  if (!isAmbiguousFollowUp(question)) return "";
+  return `
+--- AMBIGUOUS FOLLOW-UP GUARD ---
+mode: ambiguous_followup_guard
+The interviewer just asked an ambiguous follow-up: \u300C${question}\u300D
+You do NOT know what the candidate actually said in the previous answer, so any specific product, project or tool name you put at the start of a sentence is a guess \u2014 and a guess will contradict the candidate's own words within one sentence.
+- Never open a sentence with a single specific product/project name. Use replaceable subjects instead: \u300C\u5B83\u300D\u300C\u8FD9\u5957\u65B9\u6848\u300D\u300C\u8FD9\u4E2A\u529F\u80FD\u300D\u300C\u8FD9\u5757\u300D.
+- Name a specific product only if the current question itself names it.
+- Keep every claim true for any reasonable subject; the candidate fills in the noun when speaking.
+
+If the question asks about DETAILS or implementation, answer with exactly these three beats:
+\u2460 \u4E3B\u6D41\u7A0B\u514B\u5236\uFF1A\u628A\u7528\u6237\u4E3B\u8DEF\u5F84\u4E0A\u7684\u6B65\u9AA4\u538B\u5230\u6700\u5C11\uFF0C\u80FD\u4E00\u6B65\u5B8C\u6210\u5C31\u4E0D\u653E\u4E24\u6B65\uFF1B
+\u2461 \u8017\u65F6\u64CD\u4F5C\u5373\u65F6\u53CD\u9988\uFF1A\u8D85\u8FC7 200 \u6BEB\u79D2\u7684\u64CD\u4F5C\u5148\u7ED9\u9AA8\u67B6\u5C4F\u6216\u8FDB\u5EA6\uFF0C\u7EDD\u4E0D\u8BA9\u7528\u6237\u4EE5\u4E3A\u5361\u4F4F\uFF1B
+\u2462 \u5F02\u5E38\u65AD\u7F51\u515C\u5E95\uFF1A\u5931\u8D25\u65F6\u4FDD\u4F4F\u7528\u6237\u5DF2\u7ECF\u8F93\u5165\u7684\u5185\u5BB9\uFF0C\u5E76\u6309\u9519\u8BEF\u7C7B\u578B\u7ED9\u51FA\u91CD\u8BD5\u5F15\u5BFC\u3002
+
+If the question asks whether something is REASONABLE or WORTH IT, answer dialectically with exactly these three beats:
+\u2460 \u65E9\u671F\u9A8C\u8BC1\u5408\u7406\uFF1A\u529F\u80FD\u6CA1\u5B9A\u578B\u65F6\u5148\u8DD1\u901A\u4E3B\u6D41\u7A0B\uFF0C\u7ED3\u6784\u7B80\u5355\u53CD\u800C\u6539\u5F97\u5FEB\uFF1B
+\u2461 \u89C4\u6A21\u5316\u9690\u60A3\uFF1A\u72B6\u6001\u5206\u6563\u3001\u8FB9\u754C\u4E0D\u6E05\uFF0C\u9700\u6C42\u4E00\u591A\u5C31\u4F1A\u4E92\u76F8\u6C61\u67D3\uFF1B
+\u2462 \u52A0\u5951\u7EA6\u6821\u9A8C\u515C\u5E95\uFF1A\u5148\u8865\u7C7B\u578B\u5951\u7EA6\u4E0E\u5173\u952E\u8DEF\u5F84\u7684\u81EA\u52A8\u5316\u6821\u9A8C\uFF0C\u518D\u9010\u6B65\u6536\u655B\u7ED3\u6784\u3002`;
+}
 function buildSystemPrompt(params) {
   const {
     context,
@@ -33024,8 +33263,7 @@ Draw on this material when answering. Refer to my own projects and experiences n
   }
   const roleLens = buildRoleLensDirective(context);
   if (roleLens) staticParts.push(roleLens);
-  const budgetHistoryText = [...recentTurns].sort((a, b) => a.createdAt - b.createdAt).slice(-8).map((turn) => `Interviewer: ${turn.question}
-My previous answer: ${turn.answer}`).join("\n\n");
+  const budgetHistoryText = [...recentTurns].sort((a, b) => a.createdAt - b.createdAt).slice(-8).map(renderHistoryTurn).join("\n\n");
   const dynamicChars = FOLLOW_UP_HANDLING.length + `${typeBlock}${questionBinding}${firstSentenceRule}
 
 ${lengthLine}`.length + formatEvidenceDirective(alreadyMentioned).length + (presetTip?.content.length ?? 0) + (kbFocus ? 700 : 0) + budgetHistoryText.length + (budgetHistoryText ? 120 : 0);
@@ -33045,8 +33283,7 @@ These are MY prepared answers. When one of them directly answers the current que
   if (kbSection) staticParts.push(kbSection);
   staticParts.push(FOLLOW_UP_HANDLING);
   const dynamicParts = [];
-  const historyText = [...recentTurns].sort((a, b) => a.createdAt - b.createdAt).slice(-8).map((turn) => `Interviewer: ${turn.question}
-My previous answer: ${turn.answer}`).join("\n\n");
+  const historyText = [...recentTurns].sort((a, b) => a.createdAt - b.createdAt).slice(-8).map(renderHistoryTurn).join("\n\n");
   if (historyText) {
     dynamicParts.push(
       `
@@ -33417,152 +33654,6 @@ function loadPresetsFromDir(dir) {
     }
   }
   return { presets, diagnostics };
-}
-
-// src/shared/utterances.ts
-var SENTENCE_END2 = /[。．.？！?!]\s*[”"’'』」）)】\]]?\s*$/;
-function isCompleteUtterance(text) {
-  const trimmed = text.trim();
-  if (!trimmed) return false;
-  return SENTENCE_END2.test(trimmed);
-}
-var PUNCT3 = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g;
-var FILLER = /^(嗯+|哦+|噢+|啊+|呀+|哈+|对+|行+|好+|是+|ok|okay|明白|收到|可以|没问题|喂|在|在的|是的|对的|挺好|不错|谢谢|辛苦了)$/i;
-var ASK_MARK = /(吗|呢|吧|什么|啥|怎么|怎样|为什么|为啥|哪些|哪个|哪块|哪一|多少|如何|是不是|能不能|可不可以|会不会|有没有|对不对|讲讲|说说|介绍|解释|聊聊|谈谈|展开|描述|举例|区别|原理|思路|看法|意见|评价|用过|做过|学过|继续|接着|往下|然后呢|说一下|讲一下)/;
-var SALARY = /(薪|工资|待遇|期望|\d+\s*[Kk]|[0-9一二三四五六七八九十]+\s*万)/;
-var CLOSING = /(先聊到这|今天就到这|先到这里|面试结束|结束了|等通知|再见|拜拜|谢谢|辛苦了)/;
-var GREETING = /^(喂|您好|你好|能听到|听得到|听得到吗|能听见)/;
-var MIN_ASK_CORE = 2;
-var SHORT_CORE = 9;
-var IMMEDIATE_QUESTION_MIN = 6;
-var ASK_SHAPE = /(吗|呢|什么|怎么|怎样|为什么|为何|如何|哪|多少|几个|是否|是不是|有没有|能不能|可不可以|请|介绍|说说|讲讲|聊聊|谈谈|解释|举(个|一个)?例子|对比|区别|评价|看(法|一看)|了解)/;
-function stripFillers(core) {
-  let s = core;
-  for (let i = 0; i < 4; i += 1) {
-    const next = s.replace(/^(嗯|哦|噢|啊|哎|唉|那|好|行|对|是|ok)+/i, "").replace(/(嗯|哦|噢|啊|呀|哈)+$/g, "");
-    if (next === s) break;
-    s = next;
-  }
-  return s;
-}
-var GREETING_TAIL_MIN = 6;
-function stripGreeting(text) {
-  return text.replace(GREETING, "").replace(/^[\s，,、。.！!~～：:]+/, "");
-}
-function classifyUtterance(raw) {
-  const text = String(raw ?? "").trim();
-  if (!text) return { action: "drop", reason: "\u592A\u77ED" };
-  if (GREETING.test(text) && stripGreeting(text).replace(PUNCT3, "").length < GREETING_TAIL_MIN) {
-    return { action: "ask", kind: "social", reason: "\u95EE\u5019" };
-  }
-  if (CLOSING.test(text)) return { action: "ask", kind: "social", reason: "\u6536\u5C3E" };
-  const core = text.replace(PUNCT3, "");
-  if (core.length < MIN_ASK_CORE) return { action: "drop", reason: "\u592A\u77ED" };
-  const body = stripFillers(core);
-  if (!body || FILLER.test(body)) return { action: "drop", reason: "\u8BED\u6C14\u8BCD" };
-  const endsWithQuestion = /[？?]\s*$/.test(text);
-  if (body.length <= SHORT_CORE && !ASK_MARK.test(body) && !endsWithQuestion && !SALARY.test(body)) {
-    return { action: "drop", reason: "\u65E0\u63D0\u95EE\u610F\u56FE" };
-  }
-  return { action: "ask", kind: "question", reason: "ok" };
-}
-function isImmediateQuestion(text) {
-  const trimmed = String(text ?? "").trim();
-  if (!trimmed) return false;
-  const core = trimmed.replace(PUNCT3, "");
-  if (core.length < IMMEDIATE_QUESTION_MIN) return false;
-  if (/[？?]\s*$/.test(trimmed)) return true;
-  if (/[。.]\s*$/.test(trimmed)) return ASK_SHAPE.test(core);
-  return false;
-}
-function normalizeForCompare(text) {
-  return text.replace(PUNCT3, "").replace(/^(嗯|哦|噢|啊|哎|唉|那|好|行|对|是)+/, "").toLowerCase();
-}
-function bigrams(value) {
-  const set = /* @__PURE__ */ new Set();
-  for (let i = 0; i < value.length - 1; i += 1) set.add(value.slice(i, i + 2));
-  if (value.length === 1) set.add(value);
-  return set;
-}
-function questionSimilarity(a, b) {
-  const x = bigrams(normalizeForCompare(a));
-  const y = bigrams(normalizeForCompare(b));
-  if (!x.size || !y.size) return 0;
-  let intersection = 0;
-  for (const gram of x) if (y.has(gram)) intersection += 1;
-  return 2 * intersection / (x.size + y.size);
-}
-var DUPLICATE_THRESHOLD = 0.88;
-var QUESTION_MARKER = /(有没有|是不是|能不能|会不会|为什么|为啥|怎么|怎样|如何|什么|哪些|哪个|多少|吗|呢|吧)/g;
-var CLAUSE_SPLIT2 = /[？?；;。！!]+/;
-var NAMED_ENTITY = /[A-Za-z][A-Za-z0-9+#.]{1,}/g;
-function questionClauses(text) {
-  return String(text ?? "").split(CLAUSE_SPLIT2).map((clause) => clause.trim()).filter(Boolean);
-}
-function questionMarkers(text) {
-  return new Set(String(text ?? "").match(QUESTION_MARKER) ?? []);
-}
-function namedEntities(text) {
-  return new Set(
-    (String(text ?? "").match(NAMED_ENTITY) ?? []).map((entity) => entity.toLowerCase())
-  );
-}
-function detectDuplicateQuestion(current, recentQuestions, threshold = DUPLICATE_THRESHOLD) {
-  const asked = normalizeForCompare(current);
-  const candidates = recentQuestions.slice(-3).reverse().map((raw) => ({
-    raw,
-    norm: normalizeForCompare(raw),
-    score: questionSimilarity(current, raw)
-  }));
-  if (!asked || !candidates.length) {
-    return { duplicate: false, score: 0, matched: "", reason: "no-match" };
-  }
-  const exact = candidates.find((candidate) => candidate.norm === asked);
-  if (exact) return { duplicate: true, score: 1, matched: exact.raw, reason: "identical" };
-  const best = candidates.reduce((left, right) => right.score > left.score ? right : left);
-  if (best.score < threshold) {
-    return { duplicate: false, score: best.score, matched: best.raw, reason: "no-match" };
-  }
-  const currentClauses = questionClauses(current);
-  const bestClauses = questionClauses(best.raw);
-  const newMarkers = [...questionMarkers(current)].filter(
-    (marker) => !questionMarkers(best.raw).has(marker)
-  );
-  if (currentClauses.length > bestClauses.length || currentClauses.length >= 2 && newMarkers.length) {
-    return {
-      duplicate: false,
-      score: best.score,
-      matched: best.raw,
-      reason: "new-question"
-    };
-  }
-  const currentEntities = namedEntities(current);
-  const bestEntities = namedEntities(best.raw);
-  if (currentEntities.size && bestEntities.size && [...currentEntities].every((entity) => !bestEntities.has(entity))) {
-    return {
-      duplicate: false,
-      score: best.score,
-      matched: best.raw,
-      reason: "different-topic"
-    };
-  }
-  return { duplicate: true, score: best.score, matched: best.raw, reason: "near-identical" };
-}
-var ANSWER_REPEAT_THRESHOLD = 0.45;
-var ANSWER_ECHO_THRESHOLD = 0.35;
-var ANSWER_ECHO_MIN_CHARS = 12;
-var ANSWER_ECHO_MIN_ANSWER = 30;
-function isRepeatingAnswer(asrText, currentAnswer) {
-  const spoken = normalizeForCompare(asrText);
-  const answer = normalizeForCompare(currentAnswer);
-  if (spoken.length < ANSWER_ECHO_MIN_CHARS) return false;
-  if (answer.length < ANSWER_ECHO_MIN_ANSWER) return false;
-  const spokenGrams = bigrams(spoken);
-  const answerGrams = bigrams(answer);
-  if (!spokenGrams.size) return false;
-  let hit = 0;
-  for (const gram of spokenGrams) if (answerGrams.has(gram)) hit += 1;
-  return hit / spokenGrams.size >= ANSWER_ECHO_THRESHOLD;
 }
 
 // src/main/asr/volcanoMessages.ts
@@ -35669,6 +35760,14 @@ var Database = class {
       dimensions: null,
       speakerLabel: input.speakerLabel ?? "unknown",
       screenshotData: input.screenshotData ?? null,
+      /**
+       * 默认「照念 AI 建议稿」。
+       *
+       * 只有两条路径会改写它：ASR 回声判定确认候选人自己说了别的
+       * （`mic_captured`），以及 Alt+E 手动纠偏（`manual_override`）。
+       * 显式写上而不是留给 undefined，是为了让导出/复盘能直接读到事实源。
+       */
+      truthSource: "ai_assumed",
       createdAt: Date.now()
     };
     session.turns.push(turn);
@@ -39811,6 +39910,132 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
     ok("\u6025\u6551\u5361\u4E0D\u51FA\u73B0\u95EE\u53F7", !/[?？]/.test(text));
     const restate = buildRestateQuestion("\u8FD9\u662F\u4E00\u6BB5\u5F88\u957F\u7684\u56DE\u7B54\uFF0C\u91CC\u9762\u63D0\u5230\u4E86\u52A0\u73ED\u548C\u6E90\u7801");
     ok("\u6781\u7B80\u91CD\u8FF0\u9898\u9762\u5E26\u539F\u6587", restate.includes("\u52A0\u73ED") && restate.includes("\u4E0D\u8D85\u8FC7 50 \u5B57"));
+  }
+  console.log("\n--- I-7d \u6A21\u7CCA\u8FFD\u95EE\u5224\u5B9A ---");
+  {
+    ok("\u300C\u4E3A\u4EC0\u4E48\u559C\u6B22\u5B83\uFF1F\u300D\u5224\u6A21\u7CCA", isAmbiguousFollowUp("\u4E3A\u4EC0\u4E48\u559C\u6B22\u5B83\uFF1F"));
+    ok("\u300C\u7EC6\u8282\u5462\u300D\u5224\u6A21\u7CCA", isAmbiguousFollowUp("\u7EC6\u8282\u5462"));
+    ok("\u300C\u8FD8\u6709\u5417\uFF1F\u300D\u5224\u6A21\u7CCA", isAmbiguousFollowUp("\u8FD8\u6709\u5417\uFF1F"));
+    ok("\u5F00\u5934\u8BED\u6C14\u8BCD\u4E0D\u5F71\u54CD\u5224\u5B9A", isAmbiguousFollowUp("\u55EF\uFF0C\u4E3A\u4EC0\u4E48\u559C\u6B22\u5B83"));
+    ok(
+      "\u5E26\u6280\u672F\u5B9E\u4F53\u7684\u4E0D\u5224\u6A21\u7CCA",
+      !isAmbiguousFollowUp("\u4F60\u4EEC\u4E3A\u4EC0\u4E48\u7528 LangGraph \u800C\u4E0D\u7528 AgentExecutor\uFF1F")
+    );
+    ok("\u672A\u88AB\u8BCD\u8868\u6536\u5F55\u7684\u82F1\u6587\u4EA7\u54C1\u540D\u4E5F\u4E0D\u5224\u6A21\u7CCA", !isAmbiguousFollowUp("MADDPG \u7684\u8BAD\u7EC3\u4E0D\u7A33\u5B9A\u6027\u600E\u4E48\u89E3\u51B3"));
+    const long = "\u4F60\u521A\u624D\u63D0\u5230\u90A3\u4E2A\u9879\u76EE\u91CC\u4F60\u81EA\u5DF1\u8D1F\u8D23\u4E86\u8C03\u5EA6\u6A21\u5757\uFF0C\u6211\u60F3\u77E5\u9053\u4F60\u5F53\u65F6\u662F\u600E\u4E48\u8BC4\u4F30\u4E0D\u540C\u7B56\u7565\u4E4B\u95F4\u7684\u53D6\u820D\u7684\uFF0C\u6700\u540E\u4E3A\u4EC0\u4E48\u5B9A\u4E86\u73B0\u5728\u8FD9\u4E2A\u65B9\u6848";
+    ok("\u957F\u53E5\u81EA\u5E26\u4E3B\u8BED\u65F6\u4E0D\u5224\u6A21\u7CCA", !isAmbiguousFollowUp(long), `len=${long.length}`);
+    ok("\u4E2D\u77ED\u53E5\u91CC\u7684\u6307\u4EE3\u8BCD\u4ECD\u7B97\u6A21\u7CCA", isAmbiguousFollowUp("\u8FD9\u4E2A\u65B9\u6848\u5728\u4F60\u4EEC\u5B9E\u9645\u7684\u751F\u4EA7\u73AF\u5883\u91CC\u8DD1\u8D77\u6765\u6548\u679C\u600E\u4E48\u6837"));
+    ok("\u7A7A\u4E32\u4E0D\u5224\u6A21\u7CCA", !isAmbiguousFollowUp(""));
+    ok(`\u6A21\u7CCA\u77ED\u53E5\u4E0A\u9650\u4FDD\u6301 ${AMBIGUOUS_MAX_CHARS}`, AMBIGUOUS_MAX_CHARS === 18);
+  }
+  console.log("\n--- I-7d \u5706\u573A\u5206\u652F ---");
+  {
+    const suggested = "\u6211\u7528 Claude Code \u505A\u4E3B\u529B\u5DE5\u5177\uFF0C\u914D\u5408 MCP \u628A\u6D4F\u89C8\u5668\u63A5\u8FDB\u6765\uFF0C\u9996\u5B57\u5EF6\u8FDF\u964D\u5230 0.7 \u79D2\u3002";
+    const spoken = "\u5176\u5B9E\u6211\u7528\u7684\u662F Codex \u90A3\u4E2A\u5DE5\u5177\uFF0C\u4E3B\u8981\u62FF\u5B83\u5199\u811A\u672C\u548C\u6539\u914D\u7F6E\u3002";
+    const baseTurn = { id: "x", question: "q", answer: suggested, createdAt: 1 };
+    const split = buildSplitBrainGuardBlock({
+      previousTurn: { ...baseTurn, actualSpokenAnswer: spoken, truthSource: "mic_captured" },
+      currentQuestion: "\u90A3\u4F60\u89C9\u5F97\u5B83\u548C\u522B\u7684\u5DE5\u5177\u6BD4\u4F18\u52BF\u5728\u54EA\uFF1F",
+      questionType: "technical"
+    });
+    ok("\u53E3\u8FF0\u4E0E\u5EFA\u8BAE\u7A3F\u5206\u88C2 \u2192 \u6CE8\u5165 ground_truth_override", split.includes("ground_truth_override"));
+    ok("\u5706\u573A\u6BB5\u5E26\u4E0A\u4E86\u53E3\u8FF0\u539F\u6587", split.includes(spoken));
+    ok("\u5706\u573A\u6BB5\u660E\u786E\u7981\u6B62\u518D\u63D0\u539F\u65B9\u6848", split.includes("Never mention the suggested version again"));
+    const fragment = buildSplitBrainGuardBlock({
+      previousTurn: { ...baseTurn, actualSpokenAnswer: "\u55EF\uFF0C\u5BF9", truthSource: "mic_captured" },
+      currentQuestion: "\u90A3\u4F60\u89C9\u5F97\u74F6\u9888\u5728\u54EA\uFF1F",
+      questionType: "technical"
+    });
+    ok("\u300C\u55EF\uFF0C\u5BF9\u300D\u8FD9\u7C7B\u788E\u7247\u4E0D\u89E6\u53D1\u5706\u573A", fragment === "", fragment.slice(0, 30));
+    ok(`\u53E3\u8FF0\u957F\u5EA6\u95E8\u69DB\u4FDD\u6301 ${SPLIT_BRAIN_MIN_SPOKEN}`, SPLIT_BRAIN_MIN_SPOKEN === 12);
+    const manual = buildSplitBrainGuardBlock({
+      previousTurn: { ...baseTurn, actualSpokenAnswer: "Codex", truthSource: "manual_override" },
+      currentQuestion: "\u90A3\u5B83\u6BD4 Claude Code \u5F3A\u5728\u54EA\uFF1F",
+      questionType: "technical"
+    });
+    ok("\u624B\u52A8\u7EA0\u504F\u4E0D\u53D7\u957F\u5EA6\u95E8\u69DB\u9650\u5236", manual.includes("ground_truth_override") && manual.includes("\u300CCodex\u300D"));
+    const read = buildSplitBrainGuardBlock({
+      previousTurn: { ...baseTurn, actualSpokenAnswer: suggested, truthSource: "mic_captured" },
+      currentQuestion: "\u90A3\u4F60\u89C9\u5F97\u74F6\u9888\u5728\u54EA\uFF1F",
+      questionType: "technical"
+    });
+    ok("\u7167\u5FF5\u5EFA\u8BAE\u7A3F\u4E0D\u7B97\u5206\u88C2", read === "");
+    const guard = buildSplitBrainGuardBlock({
+      previousTurn: baseTurn,
+      currentQuestion: "\u4E3A\u4EC0\u4E48\u559C\u6B22\u5B83\uFF1F",
+      questionType: "general"
+    });
+    ok("\u65E0\u53E3\u8FF0 + \u6A21\u7CCA\u8FFD\u95EE \u2192 ambiguous_followup_guard", guard.includes("ambiguous_followup_guard"));
+    ok("\u515C\u5E95\u7ED9\u51FA\u4E09\u70B9\u5F0F\u7ED3\u6784", guard.includes("\u4E3B\u6D41\u7A0B\u514B\u5236") && guard.includes("\u5F02\u5E38\u65AD\u7F51\u515C\u5E95"));
+    ok(
+      "\u77ED\u9884\u7B97\u9898\u578B\u4E0D\u6CE8\u5165\u515C\u5E95",
+      buildSplitBrainGuardBlock({ previousTurn: baseTurn, currentQuestion: "\u80FD\u5B9E\u4E60\u591A\u4E45", questionType: "fact" }) === ""
+    );
+    ok(
+      "\u6CA1\u6709\u95EE\u9898 / \u6CA1\u6709\u4E0A\u4E00\u8F6E \u2192 \u7A7A\u4E32",
+      buildSplitBrainGuardBlock({ previousTurn: null, currentQuestion: "\u4E3A\u4EC0\u4E48" }) === ""
+    );
+  }
+  console.log("\n--- I-7d \u5386\u53F2\u6E32\u67D3\u4E0E KV \u524D\u7F00\u94C1\u5F8B ---");
+  {
+    const spokenTurn = {
+      id: "t",
+      question: "\u7528\u4EC0\u4E48\u5DE5\u5177\uFF1F",
+      answer: "AI \u5EFA\u8BAE\uFF1AClaude Code",
+      actualSpokenAnswer: "Codex",
+      createdAt: 1
+    };
+    const rendered = renderHistoryTurn(spokenTurn);
+    ok("\u6709\u53E3\u8FF0\u65F6\u5386\u53F2\u53EA\u8BF4\u6211\u771F\u8BF4\u8FC7\u7684\u8BDD", rendered.includes("\u3010\u5019\u9009\u4EBA\u5B9E\u9645\u53E3\u8FF0\u3011Codex") && !rendered.includes("Claude Code"));
+    ok(
+      "\u6CA1\u6709\u53E3\u8FF0\u65F6\u6CBF\u7528 My previous answer",
+      renderHistoryTurn({ id: "t", question: "q", answer: "A", createdAt: 1 }).includes("My previous answer: A")
+    );
+    ok("\u91CD\u5408\u5EA6\u662F\u300CA \u88AB B \u8986\u76D6\u300D\u7684\u6709\u5411\u53E3\u5F84", calcBigramOverlap("\u865A\u62DF\u6EDA\u52A8", "\u865A\u62DF\u6EDA\u52A8\u52A0\u56FA\u5B9A\u884C\u9AD8") > 0.9);
+    const prefixOf3 = (prompt) => {
+      const at = prompt.lastIndexOf(FOLLOW_UP_HANDLING);
+      return at > 0 ? prompt.slice(0, at + FOLLOW_UP_HANDLING.length) : "";
+    };
+    const base = buildSystemPrompt({
+      context: "\u76EE\u6807\u5C97\u4F4D\uFF1AAgent \u5F00\u53D1\u3002",
+      knowledgeBases: [],
+      activeIDs: [],
+      questionType: "technical"
+    });
+    const basePrefix = prefixOf3(base);
+    ok("\u9759\u6001\u524D\u7F00\u975E\u7A7A\u4E14\u4EE5 ROLE \u6BB5\u5F00\u5934", basePrefix.length > 1e3 && base.startsWith(basePrefix.slice(0, 80)));
+    const variants = [
+      buildSystemPrompt({
+        context: "\u76EE\u6807\u5C97\u4F4D\uFF1AAgent \u5F00\u53D1\u3002",
+        knowledgeBases: [],
+        activeIDs: [],
+        questionType: "behavioral",
+        recentTurns: [
+          {
+            id: "b",
+            question: "Q2",
+            answer: "A2",
+            actualSpokenAnswer: "\u5B9E\u9645\u53E3\u8FF0\u5185\u5BB9\u5728\u8FD9\u91CC\uFF0C\u8DB3\u591F\u5177\u4F53\u8DB3\u591F\u957F",
+            truthSource: "manual_override",
+            createdAt: 2
+          }
+        ]
+      }),
+      buildSystemPrompt({
+        context: "\u76EE\u6807\u5C97\u4F4D\uFF1AAgent \u5F00\u53D1\u3002",
+        knowledgeBases: [],
+        activeIDs: [],
+        questionType: "design",
+        presetTip: { title: "\u88AB\u8D28\u7591\u6CA1\u51C6\u5907\u8FC7", content: "\u5148\u627F\u8BA4\uFF0C\u518D\u7ED9\u6700\u8FD1\u4E00\u6B21\u771F\u5B9E\u4EA4\u4ED8\u3002" }
+      })
+    ];
+    for (const [index, prompt] of variants.entries()) {
+      eq(`\u53EA\u6539\u52A8\u6001\u8F93\u5165\u65F6\u9759\u6001\u524D\u7F00\u5B57\u8282\u4E00\u81F4(${index})`, prefixOf3(prompt), basePrefix);
+      ok(
+        `\u9759\u6001\u524D\u7F00\u4E0D\u542B v2.0.19 \u6CE8\u5165\u6807\u8BB0(${index})`,
+        !/GROUND TRUTH OVERRIDE|AMBIGUOUS FOLLOW-UP GUARD|候选人实际口述/.test(prefixOf3(prompt))
+      );
+    }
   }
   console.log("\n==================== \u6C47\u603B ====================");
   console.log(`\u5171 ${pass + fail} \u9879\uFF0C\u901A\u8FC7 ${pass}\uFF0C\u5931\u8D25 ${fail}`);

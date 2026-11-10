@@ -225,12 +225,53 @@ These exact anchors have already been spoken earlier in this interview. Treat th
 - If the previous answer already covered this question's obvious angle, answer from a different angle: 一个具体 bug、一次取舍、一个没做好的地方，都比复述同一个指标强。`
 }
 
+/**
+ * 账本的一轮输入：只有这两列参与记账，别的字段（评分、提纲）与论据无关。
+ */
+export interface EvidenceSourceTurn {
+  answer: string
+  /** 候选人真实说出口的内容；有它就以它为准 */
+  actualSpokenAnswer?: string
+  createdAt?: number
+}
+
+/**
+ * 这一轮该按哪段文本记账。
+ *
+ * 「优先只从 actualSpokenAnswer 提取」不是优化，是修 bug：
+ * AI 建议稿里常有候选人根本没念的底牌（建议写「210 条 Vitest」，候选人
+ * 临场只说了一句「写了不少单测」）。按 `answer` 记账会把这 210 条记成
+ * 「已经说过了」，此后整场都被抑制指令屏蔽——**还没用过就被封了**。
+ */
+function ledgerTextOf(turn: EvidenceSourceTurn): string {
+  const spoken = String(turn.actualSpokenAnswer ?? '').trim()
+  return spoken || String(turn.answer ?? '')
+}
+
+/**
+ * 从一组轮次里收集「已经用过的论据锚点」。
+ *
+ * 每轮只取一段文本（见 `ledgerTextOf`），顺序按时间正序，
+ * 同一 key 只保留第一次出现——与 `extractEvidenceAnchors` 的幂等口径一致。
+ */
+export function collectUsedEvidenceAnchors(turns: EvidenceSourceTurn[] = []): EvidenceAnchor[] {
+  const out: EvidenceAnchor[] = []
+  const seen = new Set<string>()
+  for (const turn of [...turns].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))) {
+    for (const anchor of extractEvidenceAnchors(ledgerTextOf(turn))) {
+      if (seen.has(anchor.key)) continue
+      seen.add(anchor.key)
+      out.push(anchor)
+    }
+  }
+  return out
+}
+
 /** 从本场已有 turn 重建账本（顺序按时间正序，保证复读计数正确） */
-export function createEvidenceLedger(
-  turns: Array<{ answer: string; createdAt?: number }> = []
-): EvidenceLedger {
+export function createEvidenceLedger(turns: EvidenceSourceTurn[] = []): EvidenceLedger {
   const ledger = new EvidenceLedger()
   const ordered = [...turns].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
-  for (const turn of ordered) ledger.record(turn.answer)
+  // 记账文本与 `collectUsedEvidenceAnchors` 同一口径：有实际口述就只记口述
+  for (const turn of ordered) ledger.record(ledgerTextOf(turn))
   return ledger
 }

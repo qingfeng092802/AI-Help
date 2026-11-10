@@ -15,6 +15,7 @@ import {
 } from '../../shared/promptTypes'
 import { budgetWithKbMatch, effectiveEntryTitle } from '../../shared/kbMatch'
 import { formatEvidenceDirective } from '../../shared/evidenceLedger'
+import { calcBigramOverlap, isAmbiguousFollowUp } from '../../shared/utterances'
 import { KB_ENTRY_CHAR_LIMIT, KB_MAX_ENTRIES_PER_REQUEST } from '../../shared/kbLimits'
 
 /**
@@ -611,7 +612,14 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
  * 与旧版的差异只有一处：删掉了「Never ask the interviewer to clarify」。
  * 那句和「允许一次带猜测的确认」直接冲突，留着会让模型无所适从。
  */
-const FOLLOW_UP_HANDLING = `
+/**
+ * 固定前缀的最后一段。
+ *
+ * 导出而不是私有：单测要靠它标出「静态前缀到此为止」的准确边界，
+ * 用来锁死「新增注入一律不进前缀」这条 KV Cache 铁律。
+ * 用题型块当边界是不行的 —— 历史段排在题型块之前，切出来会带上动态内容。
+ */
+export const FOLLOW_UP_HANDLING = `
 
 FOLLOW-UP HANDLING (very important):
 - The interviewer often asks short follow-ups: 为什么 / 那如果 / 展开讲讲 / 具体说说 / 这个 / 它 / why / what about. Treat them as questions about the LAST exchange, not brand-new topics
@@ -786,6 +794,141 @@ const QUICK_ANCHOR_LINE =
  *
  * `questionType` 是可选项：不传时按 general 处理，既有调用点行为不变。
  */
+/* ==========================================================================
+ * 双轨事实：历史渲染 + 防分裂圆场
+ * ========================================================================== */
+
+/**
+ * 历史里的一轮怎么渲染。
+ *
+ * 有 `actualSpokenAnswer` 时**只**用口述、并把标签换成「候选人实际口述」：
+ * 模型看到 `My previous answer:` 会理所当然地把它当成「我说过的话」继续往下接，
+ * 而那句话候选人根本没说过。双轨分裂就是这么产生的。
+ *
+ * AI 原建议稿并没有丢——分裂判定命中时，`buildSplitBrainGuardBlock` 会把
+ * 「建议」与「实际」并列摆出来让模型圆场。分工是：历史只说真话，
+ * 圆场段才提旧方案。
+ */
+export function renderHistoryTurn(turn: ConversationTurn): string {
+  const spoken = String(turn.actualSpokenAnswer ?? '').trim()
+  if (spoken) return `Interviewer: ${turn.question}\n【候选人实际口述】${spoken}`
+  return `Interviewer: ${turn.question}\nMy previous answer: ${turn.answer}`
+}
+
+/** 「实际口述」与「AI 建议稿」分裂到什么程度才算分裂 */
+export const SPLIT_BRAIN_OVERLAP_THRESHOLD = 0.25
+
+/**
+ * 自动采到的口述至少要这么长，才允许触发 `ground_truth_override`。
+ *
+ * 麦克风采到的是连续流，一句「嗯，对」「你先说」也会被记成口述。
+ * 这类碎片与 AI 建议稿的重合度天然接近 0 —— 不设长度门槛的话，
+ * 一句「嗯」就会把整段建议稿作废，模型开始围着一个语气词圆场。
+ * 手动纠偏（`manual_override`）不受此限：那是用户亲手写下的意图。
+ */
+export const SPLIT_BRAIN_MIN_SPOKEN = 12
+
+/**
+ * 算重合度所需的最短口述长度。
+ *
+ * `calcBigramOverlap` 是**有向覆盖率**（分母是 A 的 bigram 数），
+ * A 太短时结果完全不可信：「Codex」只有 4 个 bigram，其中 3 个能在
+ * 「Claude Code 做主力工具…」里找到（Co / od / de），覆盖率 0.75，
+ * 于是「完全不同的一套东西」被判成「照念建议稿」。
+ * 样本不足时按 0 处理 —— 短口述只可能来自手动纠偏，那是用户亲手写的意图。
+ */
+export const SPLIT_BRAIN_OVERLAP_MIN_CHARS = 9
+
+/**
+ * 这几种题型不注入「模糊追问万金油」。
+ *
+ * 万金油给的是三点式结构（主流程克制 / 即时反馈 / 断网兜底），
+ * 塞进「能实习多久」「你好，介绍一下自己」「薪资多少」会直接把答案写废——
+ * 这些题的预算是 20–60 字，而三点结构至少要 150 字。
+ * 兜底只该管那些「本来就该展开、但主语不明」的题。
+ */
+const AMBIGUOUS_GUARD_TYPES = new Set<QuestionType>([
+  'technical',
+  'concept',
+  'design',
+  'algorithm',
+  'project',
+  'behavioral',
+  'general'
+])
+
+/**
+ * 防分裂圆场引擎 —— 只往**动态尾部**贴，绝不碰静态前缀。
+ *
+ * 两个分支，互斥：
+ *
+ * **A `ground_truth_override`**：上一题留下了口述，且口述与 AI 建议稿几乎不重合
+ * （< 0.25）。此时唯一的正确行为是顺着口述圆场：面试官听到的是口述，
+ * 追问也是冲口述去的，再提原方案等于自曝提词器。
+ *
+ * **B `ambiguous_followup_guard`**：上一题没有口述证据，而当前问题是一句
+ * 离开上一题就没法答的模糊追问（「为什么喜欢它」「细节呢」）。这时**任何**
+ * 具体产品名都是猜的，写进答案开头就会和候选人实际说的对不上。
+ * 所以要求用可替换主语 + 两点式通用结构。
+ *
+ * 返回空串表示不需要注入——调用方直接丢弃即可。
+ */
+export function buildSplitBrainGuardBlock(input: {
+  previousTurn?: ConversationTurn | null
+  currentQuestion: string
+  questionType?: QuestionType
+}): string {
+  const previous = input.previousTurn ?? null
+  const question = String(input.currentQuestion ?? '').trim()
+  if (!previous || !question) return ''
+
+  const spoken = String(previous.actualSpokenAnswer ?? '').trim()
+  const suggested = String(previous.answer ?? '').trim()
+
+  if (spoken) {
+    const manual = previous.truthSource === 'manual_override'
+    if (!manual && spoken.length < SPLIT_BRAIN_MIN_SPOKEN) return ''
+    const measurable = spoken.length >= SPLIT_BRAIN_OVERLAP_MIN_CHARS
+    const overlap = measurable ? calcBigramOverlap(spoken, suggested) : 0
+    if (overlap >= SPLIT_BRAIN_OVERLAP_THRESHOLD) return ''
+    const suggestedBrief = suggested.length > 160 ? `${suggested.slice(0, 160)}…` : suggested
+    return `
+--- GROUND TRUTH OVERRIDE (highest priority) ---
+mode: ground_truth_override
+Your suggested answer for the previous question was:
+「${suggestedBrief}」
+But what the candidate ACTUALLY said out loud was:
+「${spoken}」
+The interviewer is following up on the spoken version, not on your suggestion. You must continue from the spoken version:
+- Treat every object, tool and claim in 「${spoken}」 as established fact, and fill in details that make it hold together (how it was used, what problem it solved, what the trade-off was).
+- Never mention the suggested version again — not its project name, not its numbers, not its conclusion, and never hint that "there is also another approach".
+- If the two versions conflict, the spoken version wins. Smooth it over in one short clause (「我当时是按…做的」) and move on.
+- Do not ask the interviewer what they meant, and do not apologise for the difference.`
+  }
+
+  if (!AMBIGUOUS_GUARD_TYPES.has(input.questionType ?? 'general')) return ''
+  if (!isAmbiguousFollowUp(question)) return ''
+
+  return `
+--- AMBIGUOUS FOLLOW-UP GUARD ---
+mode: ambiguous_followup_guard
+The interviewer just asked an ambiguous follow-up: 「${question}」
+You do NOT know what the candidate actually said in the previous answer, so any specific product, project or tool name you put at the start of a sentence is a guess — and a guess will contradict the candidate's own words within one sentence.
+- Never open a sentence with a single specific product/project name. Use replaceable subjects instead: 「它」「这套方案」「这个功能」「这块」.
+- Name a specific product only if the current question itself names it.
+- Keep every claim true for any reasonable subject; the candidate fills in the noun when speaking.
+
+If the question asks about DETAILS or implementation, answer with exactly these three beats:
+① 主流程克制：把用户主路径上的步骤压到最少，能一步完成就不放两步；
+② 耗时操作即时反馈：超过 200 毫秒的操作先给骨架屏或进度，绝不让用户以为卡住；
+③ 异常断网兜底：失败时保住用户已经输入的内容，并按错误类型给出重试引导。
+
+If the question asks whether something is REASONABLE or WORTH IT, answer dialectically with exactly these three beats:
+① 早期验证合理：功能没定型时先跑通主流程，结构简单反而改得快；
+② 规模化隐患：状态分散、边界不清，需求一多就会互相污染；
+③ 加契约校验兜底：先补类型契约与关键路径的自动化校验，再逐步收敛结构。`
+}
+
 export function buildSystemPrompt(params: {
   context: string
   knowledgeBases: KnowledgeBase[]
@@ -959,7 +1102,7 @@ export function buildSystemPrompt(params: {
   const budgetHistoryText = [...recentTurns]
     .sort((a, b) => a.createdAt - b.createdAt)
     .slice(-8)
-    .map((turn) => `Interviewer: ${turn.question}\nMy previous answer: ${turn.answer}`)
+    .map(renderHistoryTurn)
     .join('\n\n')
   /**
    * 动态段字符数。除两段固定包装文案按常量估长外，其余都按本轮真实内容算：
@@ -996,7 +1139,7 @@ export function buildSystemPrompt(params: {
     // 8 轮而不是 4 轮：真实场次里语气词曾占掉一半窗口（「嗯」也会成为一轮），
     // 导致「这个项目」这类指代找不到对象（把 Trinity 答成了 TideShift）。
     .slice(-8)
-    .map((turn) => `Interviewer: ${turn.question}\nMy previous answer: ${turn.answer}`)
+    .map(renderHistoryTurn)
     .join('\n\n')
   if (historyText) {
     dynamicParts.push(

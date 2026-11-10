@@ -98,6 +98,7 @@ import {
   buildMockSummarySystemPrompt,
   buildQuestionPrompt,
   buildSelfIntroPrompt,
+  buildSplitBrainGuardBlock,
   buildStructuredTechnicalSystemPrompt,
   buildSystemPrompt,
   DEFAULT_KB_LIMITS,
@@ -323,6 +324,36 @@ export function initServices(): void {
       const active = selectActiveSession(database.listSessions())
       if (!active) return
       database.appendCandidateTranscript(active.id, text)
+
+      /**
+       * 双轨事实的「采到的那一轨」。
+       *
+       * `onCandidate` 只在说话人门控判定为「候选人本人在说」时才会回调
+       * （见 `AsrManager.emitUtterance`），是全场唯一可信的口述来源。
+       * 把它的文本累积到最近一轮的 `actualSpokenAnswer` 上，
+       * 下一次追问的 `ground_truth_override` 才有真材料可用 ——
+       * 否则那道分支只能等用户按 Alt+E 手动纠偏。
+       *
+       * 三条约束：
+       *   · **累积而不是覆盖**：候选人的一段回答会被 VAD 切成好几条；
+       *   · **不碰 `manual_override`**：用户手动纠偏过的那一轮是权威，
+       *     自动采到的东西不能把它改回去；
+       *   · **去重**：ASR 偶尔会把同一句定稿吐两次。
+       */
+      const turns = [...active.turns].sort((a, b) => a.createdAt - b.createdAt)
+      const lastTurn = turns.at(-1)
+      if (lastTurn && lastTurn.truthSource !== 'manual_override') {
+        const piece = text.trim()
+        const merged = `${lastTurn.actualSpokenAnswer ?? ''}${piece}`
+        if (piece && !(lastTurn.actualSpokenAnswer ?? '').includes(piece)) {
+          database.updateTurn(active.id, lastTurn.id, {
+            actualSpokenAnswer: merged.slice(0, MAX_TURN_TEXT),
+            truthSource: 'mic_captured'
+          })
+          writeDiagLog(`[truth] turn=${lastTurn.id} source=mic chars=${merged.length}`)
+        }
+      }
+
       broadcastToAll('data:changed')
     }
   })
@@ -665,6 +696,18 @@ const PANIC_ACCELERATORS: Array<[string, number]> = [
  */
 const OVERLAY_NEXT_SHORTCUT = 'Alt+Shift+T'
 
+/**
+ * Alt+E：极速纠偏。
+ *
+ * 「我刚说的不是这个」发生在一句话之内，等面试官追问完再去设置页改，
+ * 这一题已经废了。热键直接弹一个单行输入，回车即重刷当前答案。
+ *
+ * 同时注册 `Alt+Shift+E` 作别名：Alt+E 在 Chrome / Edge 里是「打开主菜单」，
+ * 全局热键会把它吞掉，个别机器上还可能注册不上（被输入法或截图工具占用）。
+ * 两个都注册，任意一个能按就行 —— 纠偏这种事不能有「按了没反应」的余地。
+ */
+const OVERLAY_OVERRIDE_SHORTCUTS = ['Alt+E', 'Alt+Shift+E']
+
 function registerOverlayPanicShortcuts(): void {
   for (const [accelerator, slot] of PANIC_ACCELERATORS) {
     try {
@@ -698,6 +741,23 @@ function registerOverlayPanicShortcuts(): void {
     }
   } catch (error) {
     console.warn('[hotkey] 注册切下一题热键失败:', error)
+  }
+
+  for (const accelerator of OVERLAY_OVERRIDE_SHORTCUTS) {
+    try {
+      const ok = globalShortcut.register(accelerator, () => {
+        writeDiagLog(`[hotkey] override-open accelerator=${accelerator}`)
+        const window = getOverlayWindow()
+        if (!window) return
+        if (!window.isVisible()) showOverlay()
+        window.webContents.send('overlay:override-open')
+      })
+      if (!ok) {
+        console.warn(`[hotkey] ${accelerator} 被其他程序占用，这个纠偏热键不可用`)
+      }
+    } catch (error) {
+      console.warn(`[hotkey] 注册纠偏热键 ${accelerator} 失败:`, error)
+    }
   }
 }
 
@@ -1441,6 +1501,44 @@ function registerAiHandlers(): void {
               '不是补充：换一个切入顺序（比如先讲结论再讲项目），但覆盖的信息量要和标准答案相当，' +
               '不要只说「补充一点」。'
           )
+        }
+
+        /**
+         * 双轨事实的圆场/兜底。
+         *
+         * 只有两种情况下注入，且都贴在**用户消息末尾**（system 的静态前缀一个字节不动）：
+         *   · A 上一题留了口述且与建议稿几乎不重合 → 顺着口述圆场；
+         *   · B 上一题没有口述，当前又是一句模糊追问 → 用可替换主语的通用结构。
+         *
+         * 放在 extraRules 里而不是 system prompt：它是**这一题**的临时约束，
+         * 进 system 会让同一场每题的 system 尾部都不同，白白丢掉尾部可缓存段。
+         */
+        const splitBrainGuard = buildSplitBrainGuardBlock({
+          /**
+           * 「上一题」= 当前这一题**之前**的那一轮。
+           *
+           * 直接取 `recentTurns.at(-1)` 会踩两类调用点：
+           *   · Alt+E 纠偏后重刷（`saveTurn: false`）——当前题已经落库，
+           *     排在最后的正是它自己，于是纠偏写到上一题的口述永远读不到；
+           *   · 同一题重答（换角度 / 展开细节）——同上。
+           * 题面相同的最后一条要剥掉，露出来的才是真正在它前面的那一轮。
+           */
+          previousTurn: (recentTurns.at(-1)?.question === askedQuestion
+            ? recentTurns.slice(0, -1)
+            : recentTurns
+          ).at(-1) ?? null,
+          currentQuestion: askedQuestion,
+          questionType
+        })
+        if (splitBrainGuard) {
+          const mode = /ground_truth_override/.test(splitBrainGuard)
+            ? 'ground_truth_override'
+            : 'ambiguous_followup_guard'
+          writeDiagLog(
+            `[split_brain] mode=${mode} prev=${JSON.stringify(recentTurns.at(-1)?.question ?? '')}` +
+              ` spoken=${JSON.stringify((recentTurns.at(-1)?.actualSpokenAnswer ?? '').slice(0, 40))}`
+          )
+          extraRules.push(splitBrainGuard.trim())
         }
 
         const codeLanguage = detectPrimaryCodeLanguage(sessionContext)
@@ -2586,6 +2684,54 @@ function registerSessionHandlers(): void {
     )
   )
 
+  /**
+   * Alt+E 极速纠偏：把「我刚才实际说的是什么」写到上一轮的双轨事实里。
+   *
+   * 为什么单独开一条 handler 而不是用 `session:updateTurn`：
+   * 那条走 `TURN_WRITABLE_KEYS` 白名单，渲染进程能改的字段必须收敛；
+   * 而 `truthSource` 一旦能被随便写，双轨事实就失去可追溯性
+   * （它回答的是「这条事实是采到的还是猜的」，不是「用户想让它是什么」）。
+   * 这里固定写 `manual_override`，并只允许改口述原文。
+   */
+  ipcMain.handle(
+    'ai:overrideLastSpoken',
+    mutating(
+      DATA_CHANGED,
+      (_event, payload: { sessionId: string; text: string; turnId?: string }) => {
+        const sessionId = String(payload?.sessionId ?? '')
+        const text = String(payload?.text ?? '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, MAX_TURN_TEXT)
+        if (!text) return { ok: false, error: '纠偏内容不能为空' }
+
+        const session = database.listSessions().find((item) => item.id === sessionId)
+        const list = session?.turns ?? []
+        /**
+         * 目标轮次由渲染进程指定，不默认取最后一条。
+         *
+         * 要纠的是「上一题」，而屏幕上那道题在读完答案之后**已经落库**了 ——
+         * 这时候 `turns.at(-1)` 是当前题，不是上一题。渲染进程手里有题面
+         * 可以精确对齐，主进程只做归属校验，不猜。
+         */
+        const wanted = String(payload?.turnId ?? '')
+        const target = wanted
+          ? list.find((item) => item.id === wanted)
+          : [...list].sort((a, b) => a.createdAt - b.createdAt).at(-1)
+        if (!target) return { ok: false, error: '没有找到可修正的那一轮问答' }
+
+        database.updateTurn(sessionId, target.id, {
+          actualSpokenAnswer: text,
+          truthSource: 'manual_override'
+        })
+        writeDiagLog(
+          `[override] turn=${target.id} source=manual chars=${text.length} text=${JSON.stringify(text)}`
+        )
+        return { ok: true, turnId: target.id, question: target.question }
+      }
+    )
+  )
+
   ipcMain.handle(
     'session:deleteTurn',
     mutating(DATA_CHANGED, (_event, sessionId: string, turnId: string) => {
@@ -3025,6 +3171,32 @@ function registerWindowHandlers(): void {
     // 持久化：否则「取消置顶」在重启后又变回置顶（用户会觉得这个开关没保存）
     settings.patch({ overlayPinned: enabled === true })
     return enabled
+  })
+
+  /**
+   * Alt+E 纠偏期间临时让提示板可聚焦。
+   *
+   * 提示板常年 `focusable: false`（不抢焦点，否则面试页面会被顶下去），
+   * 代价是它永远收不到键盘 —— 一个输入框放进去也打不出字。
+   * 所以只在纠偏框打开的这几秒里把可聚焦打开、把焦点要过来，
+   * 提交/取消/超时立刻还原，别的时候行为与旧版完全一致。
+   *
+   * 只允许改提示板自己：不接受窗口 id 之类的参数，渲染端没法拿它去劫持主窗口。
+   */
+  ipcMain.handle('overlay:setInputMode', (_event, enabled: boolean) => {
+    const window = getOverlayWindow()
+    if (!window) return false
+    if (enabled) {
+      window.setFocusable(true)
+      if (!window.isVisible()) showOverlay()
+      window.focus()
+      writeDiagLog('[overlay] input-mode on')
+      return true
+    }
+    window.blur()
+    window.setFocusable(false)
+    writeDiagLog('[overlay] input-mode off')
+    return true
   })
 
   ipcMain.handle('window:minimize', () => getMainWindow()?.minimize())

@@ -96,6 +96,25 @@ export interface ConversationTurn {
    * 覆盖不新增 turn，旧版留在这里供复盘与导出对照。
    */
   supersededAnswers?: string[]
+  /**
+   * 候选人**真实说出口**的内容（双轨事实的 B 侧）。
+   *
+   * 为什么必须与 `answer` 分开存（2026-11-11 真实场次）：
+   * `answer` 是 AI 建议的稿子，候选人照着念还好；一旦临场改口（建议聊微信、
+   * 他嘴瓢聊了 Codex），下一句追问就是冲着 Codex 去的。而系统只认得那份建议稿，
+   * 于是继续按微信往下答 —— 屏幕上的东西和嘴上的东西彻底分裂，一个字都念不了。
+   *
+   * 三个来源见 `truthSource`。为空表示「没有采集到实际口述」，
+   * 此时一切行为与旧版完全一致。
+   */
+  actualSpokenAnswer?: string
+  /**
+   * 事实源标记。
+   *  - `ai_assumed`（默认）：候选人照念 AI 建议稿，没有独立口述证据；
+   *  - `mic_captured`：麦克风/系统回环采到了候选人自己说的话；
+   *  - `manual_override`：候选人用 Alt+E 手动纠正过。
+   */
+  truthSource?: 'ai_assumed' | 'mic_captured' | 'manual_override'
   createdAt: number
 }
 

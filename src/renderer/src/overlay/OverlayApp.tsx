@@ -123,6 +123,28 @@ export default function OverlayApp(): JSX.Element {
   /** 首字到达前的垫话（灰黄色小字）：把 1–2 秒的首字延迟填掉 */
   const [fillerLine, setFillerLine] = useState('')
   const fillerSeqRef = useRef(0)
+  /**
+   * 当前题目文本的镜像。
+   *
+   * Alt+E 纠偏后要「带着口述重刷这一题」，而重刷发生在一次 IPC 往返之后，
+   * 那时候 `question` 还是渲染时捕获的旧值，必须从 ref 里读。
+   */
+  const questionRef = useRef('')
+  /**
+   * Alt+E 极速纠偏输入框。
+   *
+   * 提示板平时 `focusable: false`，输入框放进来也打不出字，所以打开它时
+   * 要让主进程临时把窗口改成可聚焦（`overlay:setInputMode`），
+   * 提交/取消/超时立刻还原。
+   */
+  const [overrideOpen, setOverrideOpen] = useState(false)
+  const [overrideText, setOverrideText] = useState('')
+  const overrideInputRef = useRef<HTMLInputElement | null>(null)
+  /** 供事件监听读取当前是否开着（监听只注册一次，闭包里的 state 是旧值） */
+  const overrideOpenRef = useRef(false)
+  overrideOpenRef.current = overrideOpen
+  /** 纠偏框的自动收起定时器：忘在输入态会一直抢着会议窗口的键盘焦点 */
+  const overrideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 本次面试已落库的全部问答（提示板按时间顺序滚动显示） */
   const [turns, setTurns] = useState<ConversationTurn[]>([])
   /** 全局热键的回调不在渲染闭包里，用 ref 拿最新一轮问答 */
@@ -283,7 +305,16 @@ export default function OverlayApp(): JSX.Element {
        * 拦截层一（兜底）：所有发起新题的路径最终都汇到这里，
        * 在这里再挡一次，保证任何调用点都不会清空正在展示的答案。
        */
-      if (answerVisibleRef.current && isShortFollowUpOrPrompt(text, lastQuestionAtRef.current)) {
+      /**
+       * `force` 一并绕过这一层：只有两种来源会带 force ——
+       * Alt+Shift+T 接管排队追问、Alt+E 纠偏后重刷，都是用户**明确要求**
+       * 「就要这一题」，此时再按「短催促」丢掉就变成了点了没反应。
+       */
+      if (
+        !options?.force &&
+        answerVisibleRef.current &&
+        isShortFollowUpOrPrompt(text, lastQuestionAtRef.current)
+      ) {
         diag(`短催促合并：保持上一题答案不动「${text}」`)
         showFollowupHint('对方在等你回答 · 上一题答案保持不动')
         return
@@ -311,6 +342,9 @@ export default function OverlayApp(): JSX.Element {
       const requestId = newRequestId()
       requestIdRef.current = requestId
       setQuestion(text)
+      // Alt+E 只能用 ref 里的最新题面重刷：它是「一次 IPC 往返之后」才发生的，
+      // 那时候闭包里的 `question` 还是上一道题
+      questionRef.current = text
       setAnswer('')
       answerRef.current = ''
       setStreaming(true)
@@ -451,6 +485,156 @@ export default function OverlayApp(): JSX.Element {
     turnsRef.current = turns
   }, [turns])
 
+  /* --------------------------- Alt+E 极速纠偏 --------------------------- */
+
+  const clearOverrideTimer = useCallback((): void => {
+    if (overrideTimerRef.current) {
+      clearTimeout(overrideTimerRef.current)
+      overrideTimerRef.current = null
+    }
+  }, [])
+
+  /**
+   * 收起纠偏框。
+   *
+   * 必须把窗口还原成 `focusable: false`：提示板一旦可聚焦，就会抢走会议窗口
+   * （腾讯会议 / 浏览器）的键盘焦点，用户在面试官那边打不出字。
+   */
+  const closeOverride = useCallback((): void => {
+    clearOverrideTimer()
+    setOverrideOpen(false)
+    setOverrideText('')
+    void window.api.overlay.setInputMode(false)
+  }, [clearOverrideTimer])
+
+  const openOverride = useCallback((): void => {
+    if (!turnsRef.current.length) {
+      showToast('还没有可以纠偏的上一题')
+      return
+    }
+    clearOverrideTimer()
+    setOverrideText('')
+    setOverrideOpen(true)
+    void window.api.overlay.setInputMode(true)
+    // 60 秒没有动作就自动收起：抢焦点的代价比「重新按一次 Alt+E」大得多
+    overrideTimerRef.current = setTimeout(() => closeOverride(), 60000)
+    diag('Alt+E 打开纠偏输入框')
+  }, [clearOverrideTimer, closeOverride, diag, showToast])
+
+  const openOverrideRef = useRef(openOverride)
+  openOverrideRef.current = openOverride
+
+  /**
+   * 延迟 30ms 再 focus。
+   *
+   * `setFocusable(true)` 与 `focus()` 是两次异步 IPC，同一 Tick 里调
+   * `input.focus()` 时窗口还没变成可聚焦窗口，焦点会被吞掉 ——
+   * 表现就是框弹出来了、打字没反应。
+   */
+  useEffect(() => {
+    if (!overrideOpen) return
+    const id = window.setTimeout(() => overrideInputRef.current?.focus(), 30)
+    return () => window.clearTimeout(id)
+  }, [overrideOpen])
+
+  /**
+   * 提交纠偏：写上一轮的双轨事实，然后带着 `ground_truth_override` 重刷当前题。
+   *
+   * 纠正的是**当前这道题之前**的那一轮 —— 面试官已经顺着「AI 建议的答案」
+   * 往下追问了，错的（或者说，不符合实情的）是那一轮的假设。
+   * 因此：
+   *   · 屏幕上的题已落库（读完答案再按 Alt+E，最常见）→ 最后一条就是它，
+   *     要往前退一格才是「上一题」；重刷时 `saveTurn: false` 并覆盖它自己的答案，
+   *     否则历史里会多出一条一模一样的题；
+   *   · 还在流式生成（尚未落库）→ 最后一条正好是上一题；重刷时 `saveTurn: true`。
+   */
+  const submitOverride = useCallback(async (): Promise<void> => {
+    const said = overrideText.replace(/\s+/g, ' ').trim()
+    if (!said) {
+      showToast('请先输入你实际说的话')
+      return
+    }
+    const target = questionRef.current
+    if (!target) {
+      showToast('还没有可重刷的题目')
+      return
+    }
+    const sessionId = sessionIdRef.current ?? (await requireSession())
+    if (!sessionId) return
+
+    const list = turnsRef.current
+    const currentSaved = list.at(-1)?.question === target ? list.at(-1) : undefined
+    const targetTurn = currentSaved ? list.at(-2) : list.at(-1)
+    if (!targetTurn) {
+      showToast('这是第一题，前面没有可纠正的口述')
+      return
+    }
+
+    const written = (await window.api.ai.overrideLastSpoken({
+      sessionId,
+      turnId: targetTurn.id,
+      text: said
+    })) as { ok: boolean; error?: string }
+    if (!written?.ok) {
+      showToast(written?.error || '纠偏写入失败')
+      return
+    }
+
+    diag(`纠偏 turn=${targetTurn.id}「${said.slice(0, 40)}」→ 重刷「${target.slice(0, 30)}」`)
+    closeOverride()
+    await refreshSession()
+
+    const requestId = newRequestId()
+    requestIdRef.current = requestId
+    setAnswer('')
+    answerRef.current = ''
+    setStreaming(true)
+    setFillerLine('')
+    // 先锁上：重刷的这一两秒里如果来了新追问，应该排队而不是把屏幕顶走
+    setReadingLock(true)
+
+    const result = (await window.api.ai.ask({
+      requestId,
+      sessionId,
+      question: target,
+      saveTurn: !currentSaved
+    })) as { ok: boolean; error?: string; skipped?: boolean; text?: string }
+
+    if (requestIdRef.current !== requestId) return
+    if (result.skipped) {
+      setStreaming(false)
+      return
+    }
+    if (!result.ok) {
+      setStreaming(false)
+      showToast(result.error || '按口述重刷失败')
+      return
+    }
+    if (currentSaved && result.text) {
+      await window.api.session.updateTurn(sessionId, currentSaved.id, {
+        answer: result.text,
+        // 旧答案留档（最多 1 条），复盘时能看清「AI 原来猜的是什么」
+        supersededAnswers: mergeSupersededAnswers(
+          currentSaved.supersededAnswers,
+          currentSaved.answer
+        )
+      })
+      void refreshSession()
+    }
+    showToast('已按你的实际口述重刷这一题')
+  }, [
+    closeOverride,
+    diag,
+    overrideText,
+    refreshSession,
+    requireSession,
+    setReadingLock,
+    showToast
+  ])
+
+  const submitOverrideRef = useRef(submitOverride)
+  submitOverrideRef.current = submitOverride
+
   /**
    * 全局热键触发的微调：换角度重答 / 展开技术细节。
    *
@@ -469,6 +653,7 @@ export default function OverlayApp(): JSX.Element {
       const requestId = newRequestId()
       requestIdRef.current = requestId
       setQuestion(lastTurn.question)
+      questionRef.current = lastTurn.question
       setAnswer('')
       answerRef.current = ''
       setStreaming(true)
@@ -994,6 +1179,8 @@ export default function OverlayApp(): JSX.Element {
        */
       setReadingLock(false)
       clearQueued()
+      // 纠偏框开着就把窗口还原成不可聚焦：藏起来的窗口还抢焦点最恶心
+      if (overrideOpenRef.current) closeOverride()
     })
 
     // 主进程改的收起状态（Ctrl+Enter 热键 / 界面按钮）同步回界面
@@ -1026,6 +1213,9 @@ export default function OverlayApp(): JSX.Element {
      */
     window.api.on('overlay:next-question', () => takeQueuedRef.current())
 
+    // Alt+E：主进程已经把窗口改成可聚焦，这里只负责把框亮出来
+    window.api.on('overlay:override-open', () => openOverrideRef.current())
+
     window.api.on('overlay:panic', (payload) => {
       const slot = Number((payload as { slot?: number }).slot ?? 0)
       if (slot < 1 || slot > 4) return
@@ -1057,7 +1247,8 @@ export default function OverlayApp(): JSX.Element {
         'overlay:collapsed-changed',
         'overlay:rebuilt',
         'overlay:next-question',
-        'overlay:panic'
+        'overlay:panic',
+        'overlay:override-open'
       ]) {
         window.api.off(channel)
       }
@@ -1069,7 +1260,8 @@ export default function OverlayApp(): JSX.Element {
     showToast,
     clearPendingFragments,
     clearQueued,
-    setReadingLock
+    setReadingLock,
+    closeOverride
   ])
 
   /**
@@ -1251,6 +1443,37 @@ export default function OverlayApp(): JSX.Element {
         style={{ ['--overlay-alpha' as string]: opacity } as CSSProperties}
         data-testid="overlay-shell"
       >
+        {/* Alt+E 极速纠偏：贴在顶栏上方的一行输入，不进正文区（不挤走正在读的答案）。
+            提示板平时不抢焦点，打开时主进程临时把窗口改成可聚焦；
+            回车提交、Esc 取消、失焦或 60 秒无动作都会立刻还原。 */}
+        {overrideOpen && (
+          <div className="overlay-override" data-testid="overlay-override">
+            <span className="overlay-override-key">Alt+E</span>
+            <input
+              ref={overrideInputRef}
+              data-testid="overlay-override-input"
+              className="overlay-override-input"
+              value={overrideText}
+              placeholder="我刚实际说了... (如：Codex工具，回车重刷)"
+              maxLength={120}
+              spellCheck={false}
+              onChange={(event) => setOverrideText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  void submitOverride()
+                  return
+                }
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  closeOverride()
+                }
+              }}
+              onBlur={() => closeOverride()}
+            />
+          </div>
+        )}
+
         {/* 阅读锁定态的新追问胶囊：贴右上角，不遮正文第一行。
             既是提示也是按钮——鼠标点一下等同按 Alt+Shift+T。 */}
         {queued.text && (

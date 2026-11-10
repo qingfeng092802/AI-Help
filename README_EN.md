@@ -134,7 +134,7 @@ The overlay page has a "Hide the panel while screen sharing" switch (off by defa
 - **Fully manual update flow**: the "Check for updates" button lives in Settings → About and in the tray menu. A new version opens a dialog with `vX.X.X` and the Release Notes; you choose **Remind me later** or **Update now**; a progress bar shows the download percentage; only after the download completes does **Restart now** appear. `autoDownload = false`, `autoInstallOnAppQuit = false` — no background check, no silent download, no silent restart.
 - **Dev mode is a neutral notice**: when `app.isPackaged === false`, checking returns "current environment is development, skipping update" without a network call or a red error.
 - **Feed**: `build.publish` points to `qingfeng092802/AI-Help`; packaging emits `resources/app-update.yml` and `dist/latest.yml`. `electron-updater` / `electron-log` live in `dependencies` so they actually land inside `app.asar`. Publishing uses `npm run publish:github` (requires `GH_TOKEN`); see [CHANGELOG.md](CHANGELOG.md).
-- Unit tests 1023 / 1023 (legacy) + 189 / 189 (Vitest), e2e 29 / 29.
+- Unit tests 1052 / 1052 (legacy) + 223 / 223 (Vitest), e2e 30 / 30.
 
 ## Fixes in 2.0.17 (multi-part answers no longer drop the second question)
 
@@ -336,9 +336,9 @@ One term per line, `Chinese=English` or `Chinese | English`; the paired form reg
 
 | Check | Scope / method | Reading | Date |
 | --- | --- | --- | --- |
-| Unit tests (legacy) | `node _qa/unit/run.cjs`, pure logic and the data layer | 1023 / 1023 | 2026-11-11 |
-| Unit tests (Vitest) | `npm run test:unit`, shared pure functions | 189 / 189 | 2026-11-10 |
-| UI e2e | Playwright driving real Electron, AI via a local stub | 26 / 26 | 2026-11-10 |
+| Unit tests (legacy) | `node _qa/unit/run.cjs`, pure logic and the data layer | 1052 / 1052 | 2026-11-11 |
+| Unit tests (Vitest) | `npm run test:unit`, shared pure functions | 223 / 223 | 2026-11-11 |
+| UI e2e | Playwright driving real Electron, AI via a local stub | 30 / 30 | 2026-11-11 |
 | Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |
 | DeepSeek prefix cache | Same multi-turn session, 3 rounds, length line moved after dynamic content | 0 → 128 tokens / turn | 1.0.26 |

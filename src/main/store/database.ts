@@ -326,6 +326,14 @@ export class Database {
       dimensions: null,
       speakerLabel: input.speakerLabel ?? 'unknown',
       screenshotData: input.screenshotData ?? null,
+      /**
+       * 默认「照念 AI 建议稿」。
+       *
+       * 只有两条路径会改写它：ASR 回声判定确认候选人自己说了别的
+       * （`mic_captured`），以及 Alt+E 手动纠偏（`manual_override`）。
+       * 显式写上而不是留给 undefined，是为了让导出/复盘能直接读到事实源。
+       */
+      truthSource: 'ai_assumed',
       createdAt: Date.now()
     }
     session.turns.push(turn)

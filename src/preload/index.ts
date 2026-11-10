@@ -51,6 +51,13 @@ const api = {
       /** 跳过速答卡/逐字稿短路：重述的题面里带着上一段答案，会被误命中 */
       skipShortcuts?: boolean
     }) => invoke('ai:ask', payload),
+    /**
+     * Alt+E 纠偏：把「我刚才实际说的是什么」写到指定那一轮的双轨事实里。
+     * `turnId` 省略时退化为「最后一轮」。返回 `{ ok, turnId?, question?, error? }`；
+     * 写完后调用方要重刷当前追问。
+     */
+    overrideLastSpoken: (payload: { sessionId: string; text: string; turnId?: string }) =>
+      invoke('ai:overrideLastSpoken', payload),
     askScreenshot: (payload: {
       requestId: string
       sessionId: string
@@ -191,7 +198,12 @@ const api = {
     isAlwaysOnTop: () => invoke('overlay:isAlwaysOnTop'),
     triggerAsrSource: (source: string) => invoke('overlay:triggerAsrSource', source),
     isContentProtected: () => invoke('overlay:isContentProtected'),
-    setAlwaysOnTop: (enabled: boolean) => invoke('overlay:setAlwaysOnTop', enabled)
+    setAlwaysOnTop: (enabled: boolean) => invoke('overlay:setAlwaysOnTop', enabled),
+    /**
+     * Alt+E 纠偏期间临时抢占键盘焦点（true）与还原（false）。
+     * 提示板平时 `focusable: false`，不开这个模式输入框收不到任何按键。
+     */
+    setInputMode: (enabled: boolean) => invoke('overlay:setInputMode', enabled)
   },
 
   /* ------------------------------ 窗口 ------------------------------ */

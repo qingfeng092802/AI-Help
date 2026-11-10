@@ -381,3 +381,93 @@ test('说话人判定开关：默认关闭，切换后写回设置', async () =>
     await app.close()
   }
 })
+
+/**
+ * Alt+E 极速纠偏。
+ *
+ * 热键本身是全局的，Playwright 侧按不到；这里把主进程真正会发的那条事件
+ * （`overlay:override-open`）直接投给悬浮窗，覆盖的是**事件之后的全部行为**：
+ * 输入框出现 → 回车 → 写回 `actualSpokenAnswer` + `manual_override` → 重刷这一题。
+ *
+ * 题面走的是真链路（`asr:utterance` → 碎片聚合 → handleQuestion），
+ * 不能直接调 `ai.ask` —— 那样 `questionRef` 是空的，纠偏会被判成「没有可重刷的题目」。
+ */
+function sendToOverlay(app: LaunchedApp, channel: string, payload: unknown): Promise<void> {
+  return app.app.evaluate(
+    ({ BrowserWindow }, args) => {
+      const window = BrowserWindow.getAllWindows().find((item) =>
+        item.webContents.getURL().includes('overlay.html')
+      )
+      window?.webContents.send(args.channel, args.payload)
+    },
+    { channel, payload }
+  )
+}
+
+test('Alt+E 纠偏：写清实际口述后，按口述重刷这一题', async () => {
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.main.locator('[data-testid="setup-role"]').fill('Agent 开发工程师')
+    await app.main.locator('[data-testid="setup-start"]').click()
+    await expect(app.main.locator('[data-testid="setup-end"]')).toBeVisible()
+
+    // 第一题：正常走完一轮，落库（纠偏要改的正是这一轮）
+    const turnCount = (): Promise<number> =>
+      app.overlay.evaluate(async () => {
+        const sessions = await window.api.session.list()
+        return sessions[0]?.turns.length ?? 0
+      })
+
+    await sendToOverlay(app, 'asr:utterance', { text: '你平时主要用什么开发工具？' })
+    const live = app.overlay.locator('[data-testid="overlay-live"]')
+    await expect(live).toBeVisible({ timeout: 20_000 })
+    await expect(app.overlay.locator('[data-testid="overlay-card"]').first()).toBeVisible({
+      timeout: 20_000
+    })
+    await expect.poll(turnCount, { timeout: 20_000 }).toBe(1)
+
+    // 第二题：屏幕上该换成新题。答案上屏后提示板处于阅读锁定态，
+    // 新追问会先排队（v2.0.20 的行为），所以这里按一次「切到排队中的新追问」。
+    await sendToOverlay(app, 'asr:utterance', { text: '那你觉得它跟别的工具比优势在哪？' })
+    await sendToOverlay(app, 'overlay:next-question', {})
+    await expect.poll(turnCount, { timeout: 20_000 }).toBe(2)
+    const questions = await app.overlay.evaluate(async () => {
+      const sessions = await window.api.session.list()
+      return sessions[0].turns.map((turn) => turn.question)
+    })
+    expect(questions[1]).toContain('优势')
+
+    // 打开纠偏框 → 输入 → 回车
+    const before = stub.requests.length
+    await sendToOverlay(app, 'overlay:override-open', {})
+    const box = app.overlay.locator('[data-testid="overlay-override-input"]')
+    await expect(box).toBeVisible({ timeout: 10_000 })
+    await expect(box).toHaveAttribute('placeholder', /我刚实际说了/)
+    await box.fill('其实我用的是 Codex，主要拿它写脚本')
+    await box.press('Enter')
+    await expect(box).toBeHidden({ timeout: 10_000 })
+
+    // 口述落到**上一题**（不是当前题），并标记为手动纠偏
+    const turns = await app.overlay.evaluate(async () => {
+      const sessions = await window.api.session.list()
+      return sessions[0]?.turns.map((turn) => ({
+        question: turn.question,
+        spoken: turn.actualSpokenAnswer,
+        truth: turn.truthSource
+      }))
+    })
+    const corrected = turns.find((turn) => turn.spoken?.includes('Codex'))
+    expect(corrected).toBeTruthy()
+    expect(corrected?.question).toContain('工具')
+    expect(corrected?.truth).toBe('manual_override')
+
+    // 重刷这一题：又打了一次模型，且**真的带上了** ground_truth_override。
+    // 这一条是整条链路的终点断言：前四步都对、但圆场段没进请求，功能等于没做。
+    await expect.poll(() => stub.requests.length, { timeout: 15_000 }).toBeGreaterThan(before)
+    const lastBody = JSON.stringify(stub.requests.at(-1)?.body ?? '')
+    expect(lastBody).toContain('ground_truth_override')
+    expect(lastBody).toContain('Codex')
+  } finally {
+    await app.close()
+  }
+})

@@ -56,20 +56,27 @@ import {
   buildQuestionPrompt,
   buildRoleLensDirective,
   buildSelfIntroPrompt,
+  buildSplitBrainGuardBlock,
   buildSystemPrompt,
   detectPrimaryCodeLanguage,
+  FOLLOW_UP_HANDLING,
   isAlgorithmQuestion,
   knowledgeBaseTextWithStats,
-  QUESTION_TYPE_BLOCKS
+  QUESTION_TYPE_BLOCKS,
+  renderHistoryTurn,
+  SPLIT_BRAIN_MIN_SPOKEN
 } from '../../src/main/ai/prompts'
 import { formatCacheUsage } from '../../src/main/ai'
 import { migrateDataDir } from '../../src/main/store/migrate'
 import { loadPresetsFromDir } from '../../src/main/knowledge/presetFiles'
 import {
+  AMBIGUOUS_MAX_CHARS,
   ANSWER_REPEAT_THRESHOLD,
+  calcBigramOverlap,
   classifyUtterance,
   detectDuplicateQuestion,
   DUPLICATE_THRESHOLD,
+  isAmbiguousFollowUp,
   isImmediateQuestion,
   isCompleteUtterance,
   isRepeatingAnswer,
@@ -4498,6 +4505,145 @@ kind: interview-tips
     ok('急救卡不出现问号', !/[?？]/.test(text))
     const restate = buildRestateQuestion('这是一段很长的回答，里面提到了加班和源码')
     ok('极简重述题面带原文', restate.includes('加班') && restate.includes('不超过 50 字'))
+  }
+
+  /* ---------- I-7d. v2.0.19 双轨防分裂 / 模糊追问兜底 / KV 前缀铁律 ---------- */
+
+  console.log('\n--- I-7d 模糊追问判定 ---')
+  {
+    ok('「为什么喜欢它？」判模糊', isAmbiguousFollowUp('为什么喜欢它？'))
+    ok('「细节呢」判模糊', isAmbiguousFollowUp('细节呢'))
+    ok('「还有吗？」判模糊', isAmbiguousFollowUp('还有吗？'))
+    ok('开头语气词不影响判定', isAmbiguousFollowUp('嗯，为什么喜欢它'))
+    ok(
+      '带技术实体的不判模糊',
+      !isAmbiguousFollowUp('你们为什么用 LangGraph 而不用 AgentExecutor？')
+    )
+    ok('未被词表收录的英文产品名也不判模糊', !isAmbiguousFollowUp('MADDPG 的训练不稳定性怎么解决'))
+    const long = '你刚才提到那个项目里你自己负责了调度模块，我想知道你当时是怎么评估不同策略之间的取舍的，最后为什么定了现在这个方案'
+    ok('长句自带主语时不判模糊', !isAmbiguousFollowUp(long), `len=${long.length}`)
+    ok('中短句里的指代词仍算模糊', isAmbiguousFollowUp('这个方案在你们实际的生产环境里跑起来效果怎么样'))
+    ok('空串不判模糊', !isAmbiguousFollowUp(''))
+    ok(`模糊短句上限保持 ${AMBIGUOUS_MAX_CHARS}`, AMBIGUOUS_MAX_CHARS === 18)
+  }
+
+  console.log('\n--- I-7d 圆场分支 ---')
+  {
+    const suggested = '我用 Claude Code 做主力工具，配合 MCP 把浏览器接进来，首字延迟降到 0.7 秒。'
+    const spoken = '其实我用的是 Codex 那个工具，主要拿它写脚本和改配置。'
+    const baseTurn = { id: 'x', question: 'q', answer: suggested, createdAt: 1 } as never
+
+    const split = buildSplitBrainGuardBlock({
+      previousTurn: { ...baseTurn, actualSpokenAnswer: spoken, truthSource: 'mic_captured' } as never,
+      currentQuestion: '那你觉得它和别的工具比优势在哪？',
+      questionType: 'technical'
+    })
+    ok('口述与建议稿分裂 → 注入 ground_truth_override', split.includes('ground_truth_override'))
+    ok('圆场段带上了口述原文', split.includes(spoken))
+    ok('圆场段明确禁止再提原方案', split.includes('Never mention the suggested version again'))
+
+    const fragment = buildSplitBrainGuardBlock({
+      previousTurn: { ...baseTurn, actualSpokenAnswer: '嗯，对', truthSource: 'mic_captured' } as never,
+      currentQuestion: '那你觉得瓶颈在哪？',
+      questionType: 'technical'
+    })
+    ok('「嗯，对」这类碎片不触发圆场', fragment === '', fragment.slice(0, 30))
+    ok(`口述长度门槛保持 ${SPLIT_BRAIN_MIN_SPOKEN}`, SPLIT_BRAIN_MIN_SPOKEN === 12)
+
+    const manual = buildSplitBrainGuardBlock({
+      previousTurn: { ...baseTurn, actualSpokenAnswer: 'Codex', truthSource: 'manual_override' } as never,
+      currentQuestion: '那它比 Claude Code 强在哪？',
+      questionType: 'technical'
+    })
+    ok('手动纠偏不受长度门槛限制', manual.includes('ground_truth_override') && manual.includes('「Codex」'))
+
+    const read = buildSplitBrainGuardBlock({
+      previousTurn: { ...baseTurn, actualSpokenAnswer: suggested, truthSource: 'mic_captured' } as never,
+      currentQuestion: '那你觉得瓶颈在哪？',
+      questionType: 'technical'
+    })
+    ok('照念建议稿不算分裂', read === '')
+
+    const guard = buildSplitBrainGuardBlock({
+      previousTurn: baseTurn,
+      currentQuestion: '为什么喜欢它？',
+      questionType: 'general'
+    })
+    ok('无口述 + 模糊追问 → ambiguous_followup_guard', guard.includes('ambiguous_followup_guard'))
+    ok('兜底给出三点式结构', guard.includes('主流程克制') && guard.includes('异常断网兜底'))
+    ok(
+      '短预算题型不注入兜底',
+      buildSplitBrainGuardBlock({ previousTurn: baseTurn, currentQuestion: '能实习多久', questionType: 'fact' }) === ''
+    )
+    ok(
+      '没有问题 / 没有上一轮 → 空串',
+      buildSplitBrainGuardBlock({ previousTurn: null, currentQuestion: '为什么' }) === ''
+    )
+  }
+
+  console.log('\n--- I-7d 历史渲染与 KV 前缀铁律 ---')
+  {
+    const spokenTurn = {
+      id: 't',
+      question: '用什么工具？',
+      answer: 'AI 建议：Claude Code',
+      actualSpokenAnswer: 'Codex',
+      createdAt: 1
+    } as never
+    const rendered = renderHistoryTurn(spokenTurn)
+    ok('有口述时历史只说我真说过的话', rendered.includes('【候选人实际口述】Codex') && !rendered.includes('Claude Code'))
+    ok(
+      '没有口述时沿用 My previous answer',
+      renderHistoryTurn({ id: 't', question: 'q', answer: 'A', createdAt: 1 } as never).includes('My previous answer: A')
+    )
+
+    ok('重合度是「A 被 B 覆盖」的有向口径', calcBigramOverlap('虚拟滚动', '虚拟滚动加固定行高') > 0.9)
+
+    const prefixOf = (prompt: string): string => {
+      const at = prompt.lastIndexOf(FOLLOW_UP_HANDLING)
+      return at > 0 ? prompt.slice(0, at + FOLLOW_UP_HANDLING.length) : ''
+    }
+    const base = buildSystemPrompt({
+      context: '目标岗位：Agent 开发。',
+      knowledgeBases: [],
+      activeIDs: [],
+      questionType: 'technical'
+    })
+    const basePrefix = prefixOf(base)
+    ok('静态前缀非空且以 ROLE 段开头', basePrefix.length > 1000 && base.startsWith(basePrefix.slice(0, 80)))
+
+    const variants = [
+      buildSystemPrompt({
+        context: '目标岗位：Agent 开发。',
+        knowledgeBases: [],
+        activeIDs: [],
+        questionType: 'behavioral',
+        recentTurns: [
+          {
+            id: 'b',
+            question: 'Q2',
+            answer: 'A2',
+            actualSpokenAnswer: '实际口述内容在这里，足够具体足够长',
+            truthSource: 'manual_override',
+            createdAt: 2
+          } as never
+        ]
+      }),
+      buildSystemPrompt({
+        context: '目标岗位：Agent 开发。',
+        knowledgeBases: [],
+        activeIDs: [],
+        questionType: 'design',
+        presetTip: { title: '被质疑没准备过', content: '先承认，再给最近一次真实交付。' } as never
+      })
+    ]
+    for (const [index, prompt] of variants.entries()) {
+      eq(`只改动态输入时静态前缀字节一致(${index})`, prefixOf(prompt), basePrefix)
+      ok(
+        `静态前缀不含 v2.0.19 注入标记(${index})`,
+        !/GROUND TRUTH OVERRIDE|AMBIGUOUS FOLLOW-UP GUARD|候选人实际口述/.test(prefixOf(prompt))
+      )
+    }
   }
 
   console.log('\n==================== 汇总 ====================')

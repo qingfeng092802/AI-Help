@@ -453,6 +453,48 @@ body.resizing {
   font-variant-numeric: tabular-nums;
 }
 
+/* Alt+E 极速纠偏输入框：作为 flex 子项压在最上面，不浮在正文之上。
+   浮层会盖住第一行题目，而这一行恰恰是「我现在在答第几题」的唯一线索。
+   打开时窗口被临时改成可聚焦（见 overlay:setInputMode），所以这里用青色描边
+   明确区分于黄色的「排队胶囊」：一个是「我改口供」，一个是「来新题了」。 */
+.overlay-override {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 4px 8px;
+  border-bottom: 1px solid rgb(34 211 238 / 0.35);
+  background: rgb(34 211 238 / 0.1);
+}
+
+.overlay-override-key {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid rgb(34 211 238 / 0.4);
+  color: rgb(165 243 252);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.overlay-override-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-bottom: 1px solid rgb(34 211 238 / 0.5);
+  background: transparent;
+  color: rgb(236 254 255);
+  font-size: 12px;
+  line-height: 1.5;
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+
+.overlay-override-input::placeholder {
+  color: rgb(165 243 252 / 0.55);
+}
+
 /* 嘴瓢急救：底部四个常驻胶囊，Alt+1..4。
    作为 flex 子项排在滚动区之后，而不是 absolute 覆盖在上面 ——
    覆盖会和「跟随尾巴滚动」打架：滚动对齐到容器底边时，最后一行正好被压住
