@@ -112,9 +112,14 @@
 在家目录（`C:\Users\15539`）直接跑会报 `src refspec main does not match any` /
 `Failed to resolve 'HEAD'` / `ENOENT package.json` —— 那三句都是「不在项目里」。
 
+**本次 v2.0.18 的 `git push` 与 `v2.0.18` Tag 已由助手完成**（`775695f..56487c3 main -> main`、`[new tag] v2.0.18`）。所以本次只需要下面三行中的第 1、2、4 行；中间那三行 git 命令是**后续版本**发版时才要跑的，重复跑会报 `already exists`。
+
 ```powershell
 Set-Location -LiteralPath 'D:\workbuddy outside\2026-10-16-18-34-55\AI-interview-Assistant-Windows'
 $env:GH_TOKEN = 'ghp_你的真实PAT'
+git push origin main
+git tag -a v2.0.18 -m "v2.0.18 应用内检查更新"
+git push origin v2.0.18
 npm run publish:github
 ```
 
