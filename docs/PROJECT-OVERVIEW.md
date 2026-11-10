@@ -30,7 +30,7 @@
 | 代码来源 | [pennyzhaozhao/AI-interview-Assistant](https://github.com/pennyzhaozhao/AI-interview-Assistant)（macOS/iOS，SwiftUI）的 **Windows 重写版** |
 | 重写原因 | 原版依赖 SwiftUI / SwiftData / AppKit / ScreenCaptureKit / Apple Speech，这些框架在 Windows 上不存在，无法通过改代码移植 |
 | 保留内容 | 产品逻辑、提示词设计、数据模型字段、视觉规范 |
-| 规模 | 46 个源码文件，约 1.2 万行 TypeScript / TSX / CSS |
+| 规模 | `src/` 下 76 个文件；其中 `ipc.ts` / `prompts.ts` / `promptTypes.ts` / `kbMatch.ts` 四件已超 6600 行 |
 | 许可证 | MIT |
 
 **它不是「语音转文字工具」，也不是「题库」。** 核心链路只有一条：听到问题 → 判断这是不是一个真问题 → 生成一段口语化、能直接念出来的回答 → 显示在不影响面试的窗口里。
@@ -93,7 +93,7 @@
 - 两种模式：**预设区域**（记住上次框选的位置，一键截同一块）与**手动框选**（全屏半透明遮罩上拖框）。
 - 全局快捷键 `Ctrl+Shift+S`，可在设置里重新录制。
 - 截图后统一缩放到最长边 1568px 再送模型，控制 token 消耗。
-- 需要多模态模型。DeepSeek 当前无公开视觉模型，选中它时截图按钮会给出明确提示，不会静默失败。
+- 需要多模态模型。按 `modelSupportsVision(provider, model)` 判定：DeepSeek 的 `deepseek-flash` 支持图像理解，`deepseek-v4-pro` 不支持，选中后者时截图按钮会明确提示更换模型，不会静默失败。
 - 走**结构化技术提示词**：算法题强制输出「思路 / 步骤 / 代码 / 复杂度」四段，代码放 fenced code block；非算法题输出可读的技术解释。
 
 ### 3.5 知识库（KnowledgePage）
@@ -157,9 +157,9 @@
 
 | 层 | 技术 | 版本 | 用途 |
 | --- | --- | --- | --- |
-| 运行时 | Electron | 33.2.1 | 桌面容器、窗口、全局热键、截图、safeStorage |
+| 运行时 | Electron | 45.1.0 | 桌面容器、窗口、全局热键、截图、safeStorage |
 | UI | React | 18.3.1 | 主窗口、提示板、框选层 |
-| 语言 | TypeScript | 5.7.2 | 全量类型覆盖，主/渲染两套 tsconfig |
+| 语言 | TypeScript | 5.9.3 | 全量类型覆盖，主/渲染两套 tsconfig |
 | 构建 | electron-vite | 2.3.0 | 主进程 / preload / 渲染进程三产物构建 |
 | 打包 | electron-builder | 25.1.8 | NSIS 安装包 + portable 免安装版 |
 | 样式 | TailwindCSS | 3.4.17 | 原子化样式，配合 CSS 变量做主题 |
@@ -168,7 +168,7 @@
 | PDF | pdfjs-dist | 4.9.155 | PDF 文本提取 |
 | WebSocket | ws | 8.18.0 | 火山流式 ASR |
 
-> 运行时依赖只有 `ws` 和 `pdfjs-dist` 两个。其余全部在 devDependencies 里由构建期处理，安装包体积与攻击面都更小。
+> 运行时依赖是 `ws`、`pdfjs-dist` 和 `minisearch` 三个（`minisearch` 供 BM25 兜底检索）。其余全部在 devDependencies 里由构建期处理，安装包体积与攻击面都更小。
 
 ### 4.2 平台能力映射
 
@@ -200,7 +200,7 @@
 │                                                              │
 │  index.ts        生命周期 / 全局热键 / 单实例锁 / 托盘          │
 │  windows.ts      主窗口 · 提示板 · 框选窗口                    │
-│  ipc.ts          53 个 IPC 处理器，全部业务编排                │
+│  ipc.ts          69 个 IPC 处理器，全部业务编排（约 2900 行）   │
 │  capture.ts      desktopCapturer 截图 + 缩放                  │
 │  ai/             6 家服务商适配 + 提示词构建 + SSE 解析         │
 │  asr/            火山 V3 协议 · Whisper 分段 · VAD 状态机       │
@@ -264,7 +264,7 @@ src/
 ├── main/                     # 主进程
 │   ├── index.ts              # 入口：单实例、权限、热键、托盘
 │   ├── windows.ts            # 三类窗口的创建与尺寸策略
-│   ├── ipc.ts                # 全部 IPC 处理器（1448 行，按域分节）
+│   ├── ipc.ts                # 全部 IPC 处理器（约 2900 行，按域分节）
 │   ├── capture.ts            # 截图、区域裁剪、缩放
 │   ├── export.ts             # 导出落盘：复制截图 + 写文件
 │   ├── ai/
@@ -455,9 +455,9 @@ KnowledgeEntry { id, title, content, source, createdAt, updatedAt, isEnabled }
 | 层次 | 内容 |
 | --- | --- |
 | 类型检查 | `tsconfig.node.json` + `tsconfig.web.json` 两套，`npm run typecheck` |
-| 单元测试 | `_qa/unit/tests.ts`，**207 项**，覆盖热词预算、转写分类、提示词构建、导出格式、数据迁移、URL 白名单等纯逻辑 |
+| 单元测试 | `_qa/unit/tests.ts`（esbuild 打包，**972 项**）+ `tests/*.test.ts`（Vitest，**103 项**），覆盖热词预算、转写分类、提示词构建、导出格式、数据迁移、URL 白名单等纯逻辑 |
 | 真实场次回放 | 96 条冻结转写样本，锁定分类器行为（58 / 3 / 35） |
-| e2e | `_qa/e2e/` 下 16 个脚本，用真实 Electron 进程跑，AI 请求指向本地 stub |
+| e2e | `_qa/e2e/playwright/` 下 26 个用例，用真实 Electron 进程跑，AI 请求指向本地 stub |
 | IPC 审计 | `_qa/ipc-audit.cjs`，检查「写通道必须广播」「订阅的通道必须真有发送方」 |
 | 打包校验 | `npm run check:icon` 解析 PE 资源，确认 exe 内嵌图标正确 |
 
@@ -491,11 +491,11 @@ npm run dist         # 受限环境打包（跳过符号链接步骤，手工补
 
 | 文件 | 说明 |
 | --- | --- |
-| `dist/InterviewAssistant-1.0.0-win-x64.exe` | NSIS 安装包，可选目录、建快捷方式 |
-| `dist/InterviewAssistant-1.0.0-portable.exe` | 免安装版 |
+| `dist/InterviewAssistant-2.0.14-win-x64.exe` | NSIS 安装包，可选目录、建快捷方式 |
+| `dist/InterviewAssistant-2.0.14-portable.exe` | 免安装版 |
 | `dist/win-unpacked/` | 未打包目录，直接运行 `InterviewAssistant.exe` |
 
-打包只带入 `ws` 与 `pdfjs-dist` 两个运行时依赖，其余文件被 `files` 白名单排除。
+打包带入 `ws`、`pdfjs-dist` 与 `minisearch` 三个运行时依赖，其余文件被 `files` 白名单排除。`dist/` 本身不入库，需本地构建。
 
 ---
 
@@ -507,18 +507,19 @@ npm run dist         # 受限环境打包（跳过符号链接步骤，手工补
 | --- | --- |
 | 仅 Windows x64 | 打包配置只出 x64；未做 ARM64 与 Linux/macOS 构建 |
 | 系统音频需默认输出设备 | Chromium loopback 跟随默认输出；播放声音的应用切到非默认设备时可能捕获不到 |
-| DeepSeek 不支持截图问答 | 无公开多模态模型，选中时截图按钮会明确提示 |
+| `deepseek-v4-pro` 不支持截图问答 | 该模型为纯文本；`deepseek-flash` 已支持识图。按模型判定，选中前者时截图按钮明确提示更换模型 |
 | 火山热词上限约 100 tokens | `bigmodel_async` 端点限制；超限按顺序截断，靠后的词先丢 |
 | 热词救不了 `RAG` | 中文语境下稳定被识别成 `react`，真实英文词压过解码偏置 |
 | 数据全量读写 JSON | 单机规模够用；十万轮以上需换 SQLite |
-| 无 token 用量统计 | 当前未解析响应里的 `usage` 字段，看不到「这场面试花了多少」 |
+| token 用量统计只覆盖 DeepSeek | 仅 DeepSeek 分支解析 `usage` 与前缀缓存命中；Claude / Gemini 分支不解析，KV 日志恒为 null |
 | 提示板历史全量渲染 | 长场次（数百轮）首屏渲染开销上升，暂未做虚拟滚动 |
 
 ### 9.2 未实现（原版有，Windows 版未做）
 
-- **模拟面试**：多轮问答流程 + 评分 + 总结反馈（数据结构里已预留 `kind: 'mock'`、`overallScore`、`summaryFeedback` 等字段）。
-- **本地说话人识别**：原版用 sherpa-onnx CAMPPlus 做声纹分离，区分面试官与候选人。
+- **本地说话人识别**：原版用 sherpa-onnx CAMPPlus 做声纹分离，区分面试官与候选人。当前只有基于双路能量峰值的 v0 二元判定，默认关闭。
 - **局域网 Director 模式**：多设备协同。
+
+> 模拟面试已在 1.0.18 实现：`MockPage.tsx` + `shared/mock.ts` 四维打分，`mock:start` / `evaluate` / `summary` 三个 IPC 通道，历史记录页可回看评分。
 
 ---
 

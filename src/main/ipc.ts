@@ -13,35 +13,51 @@ import {
   type ExportFormat,
   type ExportSessionResult
 } from '../shared/export'
-import { PROVIDERS } from '../shared/providers'
+import { modelSupportsVision, PROVIDERS } from '../shared/providers'
 import { isAllowedExternalUrl, isLoopbackHost } from '../shared/url'
 import { ASK_COMMAND_LABELS, type AskCommand } from '../shared/askCommands'
 import {
   ANSWER_REPEAT_THRESHOLD,
   classifyUtterance,
   DUPLICATE_THRESHOLD,
+  isShortFollowUpOrPrompt,
   questionSimilarity
 } from '../shared/utterances'
 import {
   charBudgetForParts,
+  classifyInterviewRegister,
   CLARIFICATION_FALLBACK,
   countAnswerChars,
   countNumberedItems,
   decideClarificationAction,
   detectNamedTechs,
+  detectRoleLens,
   extractExplicitParts,
   findOverusedFillers,
+  HR_DAILY_MAX_CHARS,
   isContinuationQuestion,
   maxTokensFor,
   promisedEnumeration,
   QUESTION_BUDGETS,
   resolveQuestionType,
+  SHORT_INTRO_CHARS,
   shouldRetryCompletion,
   stripClosingClarifyingQuestion,
+  TECH_DEEP_MAX_CHARS,
   tidyAnswerTail,
   trimToCharBudget
 } from '../shared/promptTypes'
-import { budgetWithKbMatch, buildMatchQuery, findKbMatch, warmKbCache } from '../shared/kbMatch'
+import {
+  budgetWithKbMatch,
+  buildMatchQuery,
+  findKbMatch,
+  isVerbatimEntry,
+  warmKbCache
+} from '../shared/kbMatch'
+import { normalizeInterviewQuery } from '../shared/queryNormalizer'
+import { isHrSmallTalk } from '../shared/intentRouter'
+import { annotateTechTerms, buildRescueAnswer, matchRescueCard } from '../shared/rescueCards'
+import { createEvidenceLedger } from '../shared/evidenceLedger'
 import { computeFollowupDepth, decayedCharBudget, detectChallengeSignal } from '../shared/followupBudget'
 import { PREP_KB_MARK, PREP_KB_NAME, parsePrepPlan } from '../shared/prepPlan'
 import { selectInterviewTip } from '../shared/presets'
@@ -948,6 +964,99 @@ function registerAiHandlers(): void {
         const recentTurns = [...(session?.turns ?? [])].sort((a, b) => a.createdAt - b.createdAt)
 
         /**
+         * 短追问 / 催促语的**主进程兜底**。
+         *
+         * 主拦截在提示板 `OverlayApp.feedUtterance` / `handleQuestion`：那里才知道
+         * 「上一题答案是不是正显示在屏幕上」。这里再挡一次，防的是将来新增调用点
+         * 绕过渲染层直接打 ai:ask，把正在展示的答案顶走。
+         *
+         * 必须要求本场已有 turn：开局第一句就是「有吗」时没有可锁定的答案，
+         * 应该照常提问。
+         */
+        const lastTurnAt = recentTurns.at(-1)?.createdAt ?? 0
+        if (lastTurnAt > 0 && isShortFollowUpOrPrompt(question, lastTurnAt)) {
+          writeDiagLog(`[short_followup] 主进程兜底拦截：「${question}」`)
+          return { ok: true, skipped: true, reason: 'short-followup' }
+        }
+
+        /**
+         * 提问归一化（输入层）。
+         *
+         * 两件事在这里一次做完：
+         *   1. **同音错词静默纠正**——ASR 把「全栈」听成「全单」时，原样送进
+         *      知识库和提示词，模型会先解释「我按前端方向理解这道题」，
+         *      这是最典型的提词器痕迹（2026-11-09 真实记录）；
+         *   2. **口语前缀与助词坍缩**——「你好，请介绍下你自己」和
+         *      「面试官您好，请介绍一下你自己」必须归一成同一串，
+         *      否则只差一个助词就漏判知识库。
+         *
+         * `askedQuestion` 用于检索与提示词；`question`（原始转写）仍然写进
+         * turn.question，因为导出记录要如实反映「当时听到的是什么」。
+         */
+        const normalizedQuery = normalizeInterviewQuery(question)
+        const askedQuestion = normalizedQuery.promptText
+        if (normalizedQuery.hotwordHits.length || normalizedQuery.strippedLead) {
+          writeDiagLog(
+            `[normalize] raw="${question}" -> "${askedQuestion}"` +
+              (normalizedQuery.hotwordHits.length
+                ? ` hotwords=${normalizedQuery.hotwordHits.map((hit) => `${hit.from}->${hit.to}`).join(',')}`
+                : '') +
+              (normalizedQuery.strippedLead ? ` lead="${normalizedQuery.strippedLead}"` : '')
+          )
+        }
+
+        /**
+         * 高频必考速答卡：命中即短路，不再进知识库检索、不再调模型。
+         *
+         * 2026-11-10 真实 HR 面里，HR 自报家门被命中成《自我介绍》、
+         * 「加班单休」被命中成《个人技术短板》。这类题有唯一正确且必须简短的
+         * 答法，交给覆盖率检索本身就是错的。放在归一化之后、findKbMatch 之前，
+         * 伪命中从根上消失；绕开模型则保证零首字延迟、答案一字不差。
+         *
+         * 首行是 ≤20 字的速答锚点，提示板会把它当首句放大显示（3 秒速瞄）。
+         * 静态 cues 落进 turn.cuePoints，复盘清单不再机器抽残句。
+         */
+        const rescueCard = matchRescueCard(normalizedQuery.normalized)
+        if (rescueCard) {
+          const text = buildRescueAnswer(rescueCard)
+          writeDiagLog(`[rescue_card] id=${rescueCard.id} chars=${countAnswerChars(text)}`)
+          const signal = beginAskRequest()
+          try {
+            for (let offset = 0; offset < text.length; offset += 24) {
+              if (signal.aborted) break
+              broadcastToAll('ai:token', { requestId, token: text.slice(offset, offset + 24) })
+              await new Promise((resolve) => setTimeout(resolve, 6))
+            }
+            if (signal.aborted) return { ok: true, skipped: true, reason: 'aborted' }
+
+            let cardTurnId: string | undefined
+            if (saveTurn && session && !session.endedAt) {
+              const saved = database.addTurn(sessionId, {
+                question,
+                answer: text,
+                speakerLabel: 'interviewer'
+              })
+              cardTurnId = saved?.id
+              if (cardTurnId) {
+                database.updateTurn(sessionId, cardTurnId, {
+                  /**
+                   * 刻意**不**标 kbMatched：速答卡在 findKbMatch 之前就短路了，
+                   * 它从来没命中过用户的知识库。标 true 会让复盘清单显示
+                   * 「已命中知识库」，也会把这题从「一键入库」候选里错误排除。
+                   * 命中来源看 [rescue_card] 诊断日志即可。
+                   */
+                  cuePoints: [...rescueCard.cues]
+                })
+              }
+            }
+            broadcastToAll('ai:done', { requestId, text, turnId: cardTurnId })
+            return { ok: true, text, turnId: cardTurnId }
+          } finally {
+            endAskRequest(signal)
+          }
+        }
+
+        /**
          * 近乎逐字重复的提问（本场 Q5 与 Q8 的自我介绍答案逐字相同）。
          * 不做「直接跳过」—— 面试官重复问往往是因为没听清，跳过会让候选人彻底沉默；
          * 改成只答增量，并允许在开头纠正对方听错的地方。
@@ -955,7 +1064,7 @@ function registerAiHandlers(): void {
         const repeated = recentTurns
           .slice(-3)
           .reverse()
-          .find((turn) => questionSimilarity(question, turn.question) >= DUPLICATE_THRESHOLD)
+          .find((turn) => questionSimilarity(askedQuestion, turn.question) >= DUPLICATE_THRESHOLD)
 
         /**
          * 上一题的问题文本。三处要用，先算出来：
@@ -999,7 +1108,7 @@ function registerAiHandlers(): void {
           repeatAsIncrement,
           continuation
         } = resolveQuestionType({
-          text: question,
+          text: askedQuestion,
           isRepeat: Boolean(repeated),
           hasScreenshot: false,
           previousText: anchorQuestion
@@ -1014,6 +1123,18 @@ function registerAiHandlers(): void {
          *
          * 只查标题和「正文原样包含问题」，不做语义匹配——宁可漏判，不可误判。
          */
+        /**
+         * 「请简单介绍一下自己」要的是 60 秒版。
+         *
+         * 只认明确的简短指令：裸「介绍」不算。判定放在调用点是因为
+         * `buildSystemPrompt` 拿不到原句，只有题型。
+         *
+         * 光在提示词里写「≤250」不够：命中知识库时「覆盖条目每个要点」
+         * 会压过它，实测仍写出 446 字。所以这里同时把预算压到 250，
+         * 由 `trimToCharBudget` 兜底——提示词负责「想写短」，裁剪负责「必须短」。
+         */
+        const shortVersion = /(简单|简短|简要|一句话|快速)/.test(askedQuestion)
+
         const activeKBIds = session?.activeKBIds ?? []
         /**
          * 追问补全：把上一题的问题拼进来**只用于匹配**。
@@ -1024,9 +1145,16 @@ function registerAiHandlers(): void {
          * 注意 `matchQuery` 绝不能进 prompt——`userPrompt` 用的仍是原始 `question`。
          */
         const matchQuery = buildMatchQuery(
-          question,
+          askedQuestion,
           continuation ? anchorQuestion : previousQuestion
         )
+        /**
+         * 检索用的规范串：追问补全之后再过一遍归一化。
+         *
+         * 补进来的上一题是**原始转写**（可能带「全单」这类错词），
+         * 不重新归一化会让刚修好的错词从上一题重新漏进来。
+         */
+        const normalizedMatchQuery = normalizeInterviewQuery(matchQuery).normalized
         /**
          * 影子纠错：只记录疑似错词，question 原文一个字都不改——
          * 影子模式的价值是攒真机错例，任何自动替换都要等影子数据复核后再开。
@@ -1039,14 +1167,84 @@ function registerAiHandlers(): void {
           writeDiagLog(`[shadow_correction] ${shadowChange.from} -> ${shadowChange.to}`)
         }
 
-        const kbMatch = findKbMatch(matchQuery, database.listKnowledgeBases(), activeKBIds, {
-          enableBM25: settings.get('enableBM25')
-        })
+        /**
+         * 面试背景要提前算：岗位视角（前端 / 后端）参与知识库检索，
+         * 而不只是参与提示词。放在 kbMatch 之后会出现「检索时还不知道
+         * 这是前端岗」——正是「做过什么项目」答成储能优化的原因。
+         */
+        const sessionContext = buildSessionContext(sessionId)
+        const roleLens = detectRoleLens(sessionContext)
+
+        /**
+         * HR 闲聊护栏：速答卡没接住的边缘问法，也不能被 400 字的长条目劫持。
+         * 主修复在更上游的 rescueCards，这里只兜「正则没覆盖到」的那一层。
+         */
+        const hrGuard = isHrSmallTalk(normalizedQuery.normalized)
+        if (hrGuard) writeDiagLog(`[kb_guard] HR 闲聊题跳过知识库检索`)
+        const kbMatch = hrGuard
+          ? null
+          : findKbMatch(matchQuery, database.listKnowledgeBases(), activeKBIds, {
+              enableBM25: settings.get('enableBM25'),
+              role: roleLens,
+              normalizedQuery: normalizedMatchQuery
+            })
         if (kbMatch) {
           writeDiagLog(
             `[kb_match] via=${kbMatch.via} src=${kbMatch.matchSource} kb=${kbMatch.kbName} entry=${kbMatch.entryTitle}` +
-              ` chars=${kbMatch.entryChars}${matchQuery === question ? '' : ' ctx=yes'}`
+              ` chars=${kbMatch.entryChars}${matchQuery === askedQuestion ? '' : ' ctx=yes'}` + (roleLens ? ` role=${roleLens}` : '')
           )
+        }
+
+        /**
+         * 逐字作答：命中标了 `verbatim` 的条目时，直接输出正文，不经过模型。
+         *
+         * 为什么必须绕开模型：命中知识库的默认路径是「按要点重讲」，
+         * 提示词允许改写口语化、也会按题型字数放宽或压缩——自我介绍这类
+         * 逐字打磨过的稿子，走这条路一定会变。只有跳过模型才能保证一字不差。
+         *
+         * 打字机效果仍然保留：分片推 token。一次性推整段会让提示板闪一下，
+         * 用户会以为界面卡了。
+         */
+        const matchedEntry = kbMatch
+          ? (database
+              .listKnowledgeBases()
+              .find((kb) => kb.id === kbMatch.kbId)
+              ?.entries.find((entry) => entry.id === kbMatch.entryId) ?? null)
+          : null
+        if (isVerbatimEntry(matchedEntry)) {
+          const text = String(matchedEntry!.content).trim()
+          writeDiagLog(
+            `[kb_verbatim] entry=${matchedEntry!.title} chars=${countAnswerChars(text)}`
+          )
+          const signal = beginAskRequest()
+          try {
+            for (let offset = 0; offset < text.length; offset += 24) {
+              if (signal.aborted) break
+              broadcastToAll('ai:token', { requestId, token: text.slice(offset, offset + 24) })
+              await new Promise((resolve) => setTimeout(resolve, 6))
+            }
+            if (signal.aborted) return { ok: true, skipped: true, reason: 'aborted' }
+
+            let verbatimTurnId: string | undefined
+            if (saveTurn && session && !session.endedAt) {
+              const saved = database.addTurn(sessionId, {
+                question,
+                answer: text,
+                speakerLabel: 'interviewer'
+              })
+              verbatimTurnId = saved?.id
+              if (verbatimTurnId) {
+                database.updateTurn(sessionId, verbatimTurnId, {
+                  kbMatched: true,
+                  shadowCorrection
+                })
+              }
+            }
+            broadcastToAll('ai:done', { requestId, text, turnId: verbatimTurnId })
+            return { ok: true, text, turnId: verbatimTurnId }
+          } finally {
+            endAskRequest(signal)
+          }
         }
 
         /**
@@ -1074,7 +1272,7 @@ function registerAiHandlers(): void {
          */
         if (continuation) {
           extraRules.push(
-            `对方说的是「${question}」，这是接着上一题（${anchorQuestion}）往下问，不是新题。` +
+            `对方说的是「${askedQuestion}」，这是接着上一题（${anchorQuestion}）往下问，不是新题。` +
               '不要重复上一题已经讲过的内容，直接补充新的：项目题补下一个项目，' +
               '或者补上一题的难点、失败尝试、量化结果；技术题补下一个点（边界条件、失败场景、参数取舍）。' +
               '不要重新自我介绍，也不要用「还有一点」「还有一些」这种空话开头，第一句就要给实质内容。'
@@ -1097,11 +1295,10 @@ function registerAiHandlers(): void {
           )
         }
 
-        const sessionContext = buildSessionContext(sessionId)
         const codeLanguage = detectPrimaryCodeLanguage(sessionContext)
         const userPrompt =
           buildQuestionPrompt(
-            question,
+            askedQuestion,
             settings.get('asrLanguage'),
             codeLanguage,
             questionType
@@ -1119,14 +1316,15 @@ function registerAiHandlers(): void {
          */
         const followupDepth = computeFollowupDepth(
           recentTurns.map((turn) => turn.question),
-          question
+          askedQuestion
         )
-        const challenged = detectChallengeSignal(question)
-        const explicitPartCount = extractExplicitParts(question).length
-        const hasNamedTech = detectNamedTechs(question).length > 0
-        const baseCharBudget = kbMatch
+        const challenged = detectChallengeSignal(askedQuestion)
+        const explicitPartCount = extractExplicitParts(askedQuestion).length
+        const hasNamedTech = detectNamedTechs(askedQuestion).length > 0
+        const rawBudget = kbMatch
           ? budgetWithKbMatch(QUESTION_BUDGETS[questionType].maxChars, kbMatch.entryChars)
           : charBudgetForParts(questionType, explicitPartCount, hasNamedTech)
+        const baseCharBudget = shortVersion ? Math.min(rawBudget, SHORT_INTRO_CHARS) : rawBudget
         if (explicitPartCount >= 2) {
           writeDiagLog(
             `[multi_part] type=${questionType} parts=${explicitPartCount} ` +
@@ -1134,10 +1332,30 @@ function registerAiHandlers(): void {
           )
         }
         const charBudget = decayedCharBudget(baseCharBudget, followupDepth, challenged)
-        const budgetOverride = followupDepth > 0 || challenged ? charBudget : undefined
+
+        /**
+         * 面试环节分档：HR 日常题 100 字、技术深水区 180 字。
+         *
+         * 只压字数、不改题型，所以 QUESTION_BUDGETS / LENGTH_INSTRUCTIONS 的
+         * 既有断言和 KV 静态前缀都不受影响。与追问衰减叠加时取更小值。
+         */
+        const register = classifyInterviewRegister(askedQuestion, questionType)
+        const registerCap =
+          register === 'hr_daily'
+            ? HR_DAILY_MAX_CHARS
+            : register === 'tech_deep'
+              ? TECH_DEEP_MAX_CHARS
+              : undefined
+        const effectiveCharBudget =
+          registerCap !== undefined ? Math.min(charBudget, registerCap) : charBudget
+        const budgetOverride =
+          followupDepth > 0 || challenged || registerCap !== undefined
+            ? effectiveCharBudget
+            : undefined
         if (budgetOverride !== undefined) {
           writeDiagLog(
-            `[budget] depth=${followupDepth} challenged=${challenged} base=${baseCharBudget} -> ${charBudget}`
+            `[budget] depth=${followupDepth} challenged=${challenged} register=${register}` +
+              ` base=${baseCharBudget} -> ${effectiveCharBudget}`
           )
         }
         const baseTokens = maxTokensFor(questionType)
@@ -1145,10 +1363,29 @@ function registerAiHandlers(): void {
           verdict.kind === 'social'
             ? Math.min(120, baseTokens)
             : budgetOverride !== undefined
-              ? Math.max(200, Math.min(baseTokens, Math.ceil(charBudget * 2.5)))
+              ? Math.max(200, Math.min(baseTokens, Math.ceil(effectiveCharBudget * 2.5)))
               : kbMatch
                 ? Math.max(baseTokens, Math.ceil(charBudget * 2.5))
                 : baseTokens
+
+        /**
+         * 会话级证据账本（状态层）。
+         *
+         * 从本场**所有** turn 重建，而不是维护一份内存状态：
+         *   · 进程重启、切会话、导出复盘都不依赖残留内存；
+         *   · 计数天然正确（同一锚点说过几次，答案里就在几次）。
+         *
+         * 只喂 `anchors` 的标签，不喂计数——模型需要知道「哪些说过了」，
+         * 不需要知道「说过几次」，后者只会诱导它自我评价。
+         */
+        const evidenceLedger = createEvidenceLedger(session?.turns ?? [])
+        const alreadyMentioned = evidenceLedger.anchors.map((anchor) => anchor.label)
+        if (alreadyMentioned.length >= 3) {
+          writeDiagLog(
+            `[evidence] anchors=${evidenceLedger.size} repeated=${evidenceLedger.repeated.length} ` +
+              `inject=${Math.min(alreadyMentioned.length, 12)}`
+          )
+        }
 
         const systemPrompt = buildSystemPrompt({
           context: sessionContext,
@@ -1164,7 +1401,10 @@ function registerAiHandlers(): void {
             ? { entryTitle: kbMatch.entryTitle, entryChars: kbMatch.entryChars }
             : undefined,
           charBudgetOverride: budgetOverride,
-          presetTip: presetTip ?? undefined
+          presetTip: presetTip ?? undefined,
+          alreadyMentioned,
+          shortVersion,
+          register
         })
 
         const config = currentAPIConfig()
@@ -1399,6 +1639,21 @@ function registerAiHandlers(): void {
            * 去空白计字），看日志会以为「125 字却没被截断」。这行把题型、实际字数、
            * 预算、是否截断写在一起，用户反馈「回答被砍了」时也能直接看出原因。
            */
+          /**
+           * 技术深水区：给生僻 API 补中文呼叫锚点。
+           *
+           * 流式已经把原始术语逐字推给了提示板，所以必须广播一次 `ai:replace`
+           * 让提示板整体替换，否则注释只存在于落库文本、屏幕上永远看不到。
+           * 只作用在技术深水区，HR 日常题本来就不该出现英文术语。
+           */
+          if (register === 'tech_deep') {
+            const annotated = annotateTechTerms(answer)
+            if (annotated !== answer) {
+              answer = annotated
+              broadcastToAll('ai:replace', { requestId, text: answer })
+            }
+          }
+
           writeDiagLog(
             `[answer] type=${questionType} chars=${countAnswerChars(answer)}` +
               ` max=${charBudget || 'none'} trimmed=${wasTrimmed ? 'yes' : 'no'}` +
@@ -1485,8 +1740,13 @@ function registerAiHandlers(): void {
         const config = currentAPIConfig()
         const meta = PROVIDERS[config.provider]
 
-        if (!meta.supportsVision) {
-          const message = `${meta.shortLabel} 不支持图片输入，请在「设置 → API 配置」中切换到 OpenAI / Claude / Gemini / 火山方舟 / Ollama 的多模态模型后再使用截图问答。`
+        // 按「服务商 + 具体模型」判定，别按服务商一刀切：DeepSeek 的 flash 能看图、
+        // v4-pro 不能。判定发生在发请求之前，避免把图片发给纯文本模型再吃 400。
+        if (!modelSupportsVision(config.provider, config.model)) {
+          const message =
+            `${meta.shortLabel} 的当前模型「${config.model}」不支持图片输入。` +
+            `请在「设置 → API 配置」里换成支持识图的模型（DeepSeek 请选 deepseek-flash），` +
+            `或改用 OpenAI / Claude / Gemini / 火山方舟 / Ollama 的多模态模型。`
           broadcastToAll('ai:done', { requestId, text: '', error: message })
           return { ok: false, error: message }
         }

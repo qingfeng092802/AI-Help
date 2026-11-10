@@ -9,7 +9,12 @@ import {
   mergeSupersededAnswers,
   type AskCommand
 } from '@shared/askCommands'
-import { FRAGMENT_MERGE_MS, isImmediateQuestion, MAX_PENDING_MS } from '@shared/utterances'
+import {
+  FRAGMENT_MERGE_MS,
+  isImmediateQuestion,
+  isShortFollowUpOrPrompt,
+  MAX_PENDING_MS
+} from '@shared/utterances'
 import { useAudioCapture } from './useAudioCapture'
 
 type AudioSource = 'microphone' | 'system' | 'mute'
@@ -45,6 +50,29 @@ export default function OverlayApp(): JSX.Element {
   /* ------------------------------ 状态 ------------------------------ */
 
   const [collapsed, setCollapsed] = useState(false)
+
+  /**
+   * 短追问 / 催促语防抖。
+   *
+   * 2026-11-10 真实 HR 面：07:30 问「有哪些交互细节」，候选人沉默 37 秒，
+   * HR 补了一句「嗯，有吗？」被当成第 19 题重新发起生成，正在读的第 18 题
+   * 答案被 setAnswer('') 顶走。这里记住「上一题何时提问、屏幕上有没有答案」，
+   * 命中短催促时直接 return，既不新建卡片也不清空主视图。
+   */
+  const lastQuestionAtRef = useRef(0)
+  const answerVisibleRef = useRef(false)
+
+  /**
+   * 短追问被拦下时，只在当前卡片底部追加一行静默提示，6 秒后自动消失。
+   * 不改 question / answer / streaming，主视图一个像素都不刷新。
+   */
+  const [followupHint, setFollowupHint] = useState('')
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const showFollowupHint = useCallback((text: string): void => {
+    setFollowupHint(text)
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
+    hintTimerRef.current = setTimeout(() => setFollowupHint(''), 6000)
+  }, [])
 
   /**
    * 挂载时向主进程问一次真实状态。
@@ -157,6 +185,11 @@ export default function OverlayApp(): JSX.Element {
     const active = selectActiveSession(sessions, 'formal')
     sessionIdRef.current = active?.id ?? null
     setHasSession(!!active)
+    // 没有进行中的面试时清掉锁定态，避免下一场开局第一题被当成「同题催促」
+    if (!active) {
+      answerVisibleRef.current = false
+      lastQuestionAtRef.current = 0
+    }
     setSessionTitle(active?.title ?? '')
     // 提示板要能回看本次面试的全部问答，而不只是当前这一条
     setTurns(active?.turns ?? [])
@@ -186,6 +219,20 @@ export default function OverlayApp(): JSX.Element {
 
   const handleQuestion = useCallback(
     async (text: string): Promise<void> => {
+      /**
+       * 拦截层一（兜底）：所有发起新题的路径最终都汇到这里，
+       * 在这里再挡一次，保证任何调用点都不会清空正在展示的答案。
+       */
+      if (answerVisibleRef.current && isShortFollowUpOrPrompt(text, lastQuestionAtRef.current)) {
+        diag(`短催促合并：保持上一题答案不动「${text}」`)
+        showFollowupHint('对方在等你回答 · 上一题答案保持不动')
+        return
+      }
+      if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
+      setFollowupHint('')
+      lastQuestionAtRef.current = Date.now()
+      answerVisibleRef.current = true
+
       // 有会话就不多查一次 —— 这条路径每识别出一句话都会走
       const sessionId = sessionIdRef.current ?? (await requireSession())
       if (!sessionId) return
@@ -218,7 +265,7 @@ export default function OverlayApp(): JSX.Element {
         showToast(result.error)
       }
     },
-    [requireSession, showToast, diag]
+    [requireSession, showToast, diag, showFollowupHint]
   )
 
   useEffect(() => {
@@ -331,6 +378,19 @@ export default function OverlayApp(): JSX.Element {
       const text = String(raw ?? '').trim()
       if (!text) return
 
+      /**
+       * 拦截层二（主拦截）：短催促连碎片聚合器都不进。
+       *
+       * 放在这里而不只放在 handleQuestion，是为了避免「嗯，有吗」被拼进
+       * pendingRef 后再触发一次静默到期提问 —— 那同样会刷新主视图。
+       * 上一题答案保持高亮锁定，不做任何界面改动。
+       */
+      if (answerVisibleRef.current && isShortFollowUpOrPrompt(text, lastQuestionAtRef.current)) {
+        diag(`短催促合并：不新建题目卡片「${text}」`)
+        showFollowupHint('对方在等你回答 · 上一题答案保持不动')
+        return
+      }
+
       const now = Date.now()
       if (!pendingRef.current) pendingStartRef.current = now
       const merged = `${pendingRef.current}${text}`
@@ -358,7 +418,7 @@ export default function OverlayApp(): JSX.Element {
         FRAGMENT_MERGE_MS
       )
     },
-    [diag, flushPendingFragments, handleQuestion]
+    [diag, flushPendingFragments, handleQuestion, showFollowupHint]
   )
 
   // 事件监听只注册一次，用 ref 拿最新实现，避免闭包过期
@@ -1093,6 +1153,14 @@ export default function OverlayApp(): JSX.Element {
                   </div>
                 ) : (
                   streaming && <div className="text-[12px] text-app-muted/70">正在生成回答…</div>
+                )}
+                {followupHint && (
+                  <div
+                    data-testid="overlay-followup-hint"
+                    className="mt-2 border-t border-app-border/40 pt-1.5 text-[11px] text-app-muted/80"
+                  >
+                    {followupHint}
+                  </div>
                 )}
               </div>
             )}

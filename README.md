@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.11-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.14-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-923%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-1075%20passing-brightgreen">
 </p>
 
 ![历史记录：每场面试的问答与评分](docs/images/history.png)
@@ -129,6 +129,13 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 
 提示板页有「屏幕共享时隐藏提示板」开关（默认关闭）。开启后，主窗口和提示板都会设置内容保护（Windows 上对应 `WDA_EXCLUDEFROMCAPTURE`），对 Zoom / Teams / 腾讯会议这类系统级画面捕获有效；手机拍屏、外接采集卡不在防护范围内。
 
+## 2.0.14 修复
+
+- **真实 HR 面复盘五连修**：短追问/催促语防抖（不再顶走正在读的答案）、知识库三处伪命中断路、复盘要点残句根治、HR 日常题 100 字 / 技术深水区 180 字分档、6 张内置速答卡绕开模型零延迟。
+- **提示词内部 4 组硬冲突消解**；自我介绍块不再硬编码候选人真实信息；60,000 字符预算把动态段计入。
+- **交付闭环**：`npm ci` 的 ETARGET 修好、版本与文档口径对齐、新测试文件纳入索引、安装包重新打包。
+- 单测 972 / 972（legacy）+ 103 / 103（Vitest），e2e 26 / 26。完整四段式记录见 [更新日志](CHANGELOG.md)。
+
 ## 2.0.11 修复
 
 - Q3 的「对用户体验和 Agent 形态意味着什么」拆成两个编号项，Agent 形态不再漏答。
@@ -227,11 +234,11 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 
 ### 直接用
 
-打包后的安装包在 `dist/InterviewAssistant-2.0.0-win-x64.exe`，免安装版是 `dist/InterviewAssistant-2.0.0-portable.exe`。`dist/` 不入库，需要在本地构建。
+打包后的安装包在 `dist/InterviewAssistant-2.0.14-win-x64.exe`，免安装版是 `dist/InterviewAssistant-2.0.14-portable.exe`。`dist/` 不入库，需要在本地构建。
 
 程序未做代码签名（个人项目），首次运行 Windows SmartScreen 可能提示「已保护你的电脑」：点【更多信息】→【仍要运行】。
 
-静默安装：`InterviewAssistant-2.0.0-win-x64.exe /S`，请在 PowerShell 或 CMD 中执行；Git Bash 会把 `/S` 当成路径转换，导致进入安装向导。
+静默安装：`InterviewAssistant-2.0.14-win-x64.exe /S`，请在 PowerShell 或 CMD 中执行；Git Bash 会把 `/S` 当成路径转换，导致进入安装向导。
 
 ### 从源码
 
@@ -256,7 +263,7 @@ npm run dist
 1. **设置 → API 配置**：选服务商（DeepSeek、OpenAI、Claude、Gemini、火山方舟，或本地 Ollama），填 Key，点「测试连接」。
 2. **设置 → 语音识别**：选豆包流式识别或 Whisper API，填凭证后点「测试语音识别连接」。
 3. **设置 → 术语表**：填本场会出现的专业术语；也可以先在一键备战里生成再改。
-4. **知识库**：新建资料，导入 PDF / DOCX / Markdown / TXT，或粘贴网页链接。
+4. **知识库**：新建资料，导入 PDF / DOCX / Markdown / TXT，或粘贴网页链接。导入 Markdown 前请先读 [知识库 Markdown 文档规范](docs/知识库Markdown规范.md) —— 一个文件是一条答案，文件名就是标题，不解析 front matter，超 1500 字会被静默截断。
 5. **面试准备**：填岗位与 JD，勾选本场要用的知识库，点「开始面试」。
 
 ## 界面
@@ -301,8 +308,9 @@ NESER STORES      -> vector store
 
 | 判据 | 范围 / 方法 | 读数 | 日期 |
 | --- | --- | --- | --- |
-| 单测 | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 923 / 923 | 2026-10-31 |
-| UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 24 / 24 | 2026-10-31 |
+| 单测（legacy） | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 972 / 972 | 2026-11-10 |
+| 单测（Vitest） | `npm run test:unit`，shared 层纯函数 | 103 / 103 | 2026-11-10 |
+| UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 26 / 26 | 2026-11-10 |
 | 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |
 | DeepSeek 前缀缓存 | 同一多轮会话 3 轮，字数约束后置 | 0 → 128 tokens / 轮 | 1.0.26 |
@@ -324,8 +332,8 @@ NESER STORES      -> vector store
 ## 已知限制
 
 - 只有 Windows x64 版本。
-- 截图问答需要支持图片输入的模型；DeepSeek 目前没有公开的多模态模型，选它时截图问答会给出明确提示。
-- **关于截图问答**：本工具默认不包含本地中文 OCR 功能。使用 DeepSeek 等纯文本模型时，建议直接复制题目文本粘贴；无法复制的题目，推荐使用 QQ / 微信自带的截图提取文字功能，或配置支持视觉的多模态大模型。
+- 截图问答需要支持图片输入的模型：DeepSeek 的 `deepseek-flash` **支持识图**，`deepseek-v4-pro` 是纯文本模型，选中后者时截图问答会明确提示更换模型。
+- **关于截图问答**：本工具默认不包含本地中文 OCR 功能。使用纯文本模型（如 `deepseek-v4-pro`）时，建议直接复制题目文本粘贴；无法复制的题目，推荐使用 QQ / 微信自带的截图提取文字功能，或切换到支持视觉的多模态模型。
 - 系统音频捕获要求正在发声的应用使用**默认输出设备**，否则可能录不到。
 - 说话人判定 v0 是**实验性功能，默认关闭**：按最近 2 秒双路能量峰值做二元判断，不区分多个面试官。外放场景已验证会降级为 unknown；戴耳机的主路验收仍挂起。出现回答不触发时请关闭此项。
 - 音频默认不采集；开始识别时通常选「系统音频」——只有这一路进 ASR，另一路仅在开启门控时用于测电平。
@@ -385,9 +393,20 @@ src/
 ## 开发与测试
 
 ```bash
-node _qa/unit/run.cjs
+node _qa/unit/run.cjs          # legacy 断言集，972 条
+npm run test:unit              # Vitest，shared 层纯函数，103 条
 npm run build && npm run test:e2e
 ```
+
+**干净克隆后先恢复测试环境**（`dist/` 与 `node_modules/` 都不入库）：
+
+```bash
+npm ci
+npm --prefix _qa/tools install
+npm run typecheck && npm test
+```
+
+Vitest 装在 `_qa/tools/` 私有目录、不进根依赖树：根 `package-lock.json` 曾锁着 registry 上不存在的 `@types/unist@2.0.12`，任何 `npm i` 都 ETARGET；现已锁到真实存在的 2.0.11。
 
 单测用 esbuild 把 `tests.ts` 连同真实源码模块打成 CJS 再跑；e2e 用 Playwright 驱动真实 Electron，AI 全部走 `127.0.0.1` 本地 Stub，不会误打真实 API。架构细节见 [项目概览](docs/PROJECT-OVERVIEW.md)。
 

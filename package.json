@@ -1,6 +1,6 @@
 {
   "name": "interview-assistant-win",
-  "version": "2.0.11",
+  "version": "2.0.14",
   "description": "Windows 版 AI 面试辅助工具（InterviewAssistant 的 Electron 重写版）",
   "main": "./out/main/index.js",
   "author": "InterviewAssistant Windows Port",
@@ -18,7 +18,10 @@
     "dist": "node scripts/pack-win.js",
     "test:e2e": "node _qa/e2e/run-playwright.cjs",
     "test:e2e:build": "npm run build && node _qa/e2e/run-playwright.cjs",
-    "check:icon": "node scripts/check-icon.js dist/win-unpacked/InterviewAssistant.exe"
+    "check:icon": "node scripts/check-icon.js dist/win-unpacked/InterviewAssistant.exe",
+    "test:unit": "node _qa/tools/node_modules/vitest/vitest.mjs run -c _qa/tools/vitest.config.ts",
+    "test:legacy": "node _qa/unit/run.cjs",
+    "test": "npm run test:unit && npm run test:legacy"
   },
   "dependencies": {
     "minisearch": "^7.2.0",

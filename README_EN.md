@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.11-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.14-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-923%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-1075%20passing-brightgreen">
 </p>
 
 ![History: questions, answers and scores for every session](docs/images/history.png)
@@ -129,6 +129,13 @@ The overlay is shown with `showInactive()`: clicking it does not push the interv
 
 The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
 
+## Fixes in 2.0.14
+
+- Driven by a real HR screen recording: short follow-up/prompt debounce (no longer clears the answer being read), three knowledge-base false positives short-circuited, broken review cues fixed, 100-char HR / 180-char technical length tiers, and six built-in rescue cards that bypass the model entirely.
+- Removed four mutually conflicting rules from the system prompt; the self-introduction block no longer hardcodes the candidate's real name, school, company and metrics; the 60,000-character budget now counts the dynamic sections.
+- `npm ci` no longer fails with ETARGET; package version, docs and the installer are aligned at 2.0.14.
+- Unit tests 972 / 972 (legacy) + 103 / 103 (Vitest), e2e 26 / 26. Full record in [CHANGELOG.md](CHANGELOG.md).
+
 ## Fixes in 2.0.11
 
 - Split "what does this mean for user experience and Agent form" into two numbered items so the Agent-form half is not dropped.
@@ -227,11 +234,11 @@ Built-in interview material and one-click self-intro:
 
 ### Install
 
-The packaged installer is `dist/InterviewAssistant-2.0.0-win-x64.exe`; the portable build is `dist/InterviewAssistant-2.0.0-portable.exe`. `dist/` is not tracked, so build it locally.
+The packaged installer is `dist/InterviewAssistant-2.0.14-win-x64.exe`; the portable build is `dist/InterviewAssistant-2.0.14-portable.exe`. `dist/` is not tracked, so build it locally.
 
 The binary is unsigned (a personal project), so Windows SmartScreen may warn once: "More info" → "Run anyway".
 
-Silent install: `InterviewAssistant-2.0.0-win-x64.exe /S`, run it from PowerShell or CMD. Git Bash converts `/S` into a path and drops you into the installer wizard instead.
+Silent install: `InterviewAssistant-2.0.14-win-x64.exe /S`, run it from PowerShell or CMD. Git Bash converts `/S` into a path and drops you into the installer wizard instead.
 
 ### From source
 
@@ -256,7 +263,7 @@ npm run dist
 1. **Settings → API**: pick a provider (DeepSeek, OpenAI, Claude, Gemini, Volcano Ark, or a local Ollama), paste the key, hit "Test connection".
 2. **Settings → Speech**: choose Doubao streaming ASR or Whisper API, fill in credentials, test the connection.
 3. **Settings → Glossary**: add the domain terms for this interview; or generate them in one-click prep first and edit.
-4. **Knowledge base**: create one, import PDF / DOCX / Markdown / TXT, or paste a URL.
+4. **Knowledge base**: create one, import PDF / DOCX / Markdown / TXT, or paste a URL. Before importing Markdown, read the [Knowledge Base Markdown Spec](docs/知识库Markdown规范.md) — one file is one answer, the filename is the title, front matter is not parsed, and content beyond 1500 chars is silently cut.
 5. **Prepare**: fill in the role and job description, tick the knowledge bases to use, press "Start".
 
 ## Screens
@@ -301,8 +308,9 @@ One term per line, `Chinese=English` or `Chinese | English`; the paired form reg
 
 | Check | Scope / method | Reading | Date |
 | --- | --- | --- | --- |
-| Unit tests | `node _qa/unit/run.cjs`, pure logic and the data layer | 923 / 923 | 2026-10-31 |
-| UI e2e | Playwright driving real Electron, AI via a local stub | 24 / 24 | 2026-10-31 |
+| Unit tests (legacy) | `node _qa/unit/run.cjs`, pure logic and the data layer | 972 / 972 | 2026-11-10 |
+| Unit tests (Vitest) | `npm run test:unit`, shared pure functions | 103 / 103 | 2026-11-10 |
+| UI e2e | Playwright driving real Electron, AI via a local stub | 26 / 26 | 2026-11-10 |
 | Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |
 | DeepSeek prefix cache | Same multi-turn session, 3 rounds, length line moved after dynamic content | 0 → 128 tokens / turn | 1.0.26 |
@@ -324,8 +332,8 @@ Check your interview's rules, local law, and the terms of any third-party servic
 ## Known limitations
 
 - Windows x64 only.
-- Screenshot Q&A needs a vision-capable model. DeepSeek has no public multimodal model; selecting it surfaces a clear message.
-- **Screenshot Q&A in Chinese**: this build does not include local Chinese OCR. With a text-only model such as DeepSeek, paste the question text instead; if it cannot be copied, use the built-in text extraction in QQ / WeChat, or configure a vision-capable model.
+- Screenshot Q&A needs a vision-capable model: DeepSeek's `deepseek-flash` **supports image input**, while `deepseek-v4-pro` is text-only. Selecting the latter surfaces a clear message asking you to switch models.
+- **Screenshot Q&A in Chinese**: this build does not include local Chinese OCR. With a text-only model such as `deepseek-v4-pro`, paste the question text instead; if it cannot be copied, use the built-in text extraction in QQ / WeChat, or switch to a vision-capable model.
 - System-audio capture requires the app producing sound to use the **default output device**.
 - Speaker gating v0 is **experimental and off by default**: a binary decision from dual-channel energy peaks over the last 2 seconds; it does not tell multiple interviewers apart. Speakerphone degrades to unknown; headset validation is still pending. Turn it off if answers stop triggering.
 - Audio is not captured by default; when starting recognition you normally choose "system audio" — only that path goes to ASR, and the other is used for level measurement only when gating is on.

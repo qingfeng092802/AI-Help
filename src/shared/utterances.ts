@@ -205,6 +205,77 @@ function bigrams(value: string): Set<string> {
   return set
 }
 
+/* ==========================================================================
+ * 短追问 / 催促语防抖
+ * ========================================================================== */
+
+/**
+ * 同一道题的时间窗。
+ *
+ * 2026-11-10 真实 HR 面：07:30 问「有哪些交互细节」，候选人沉默 37 秒，
+ * HR 在中间补了一句「嗯，有吗？」。系统把这句当成第 19 题重新发起生成，
+ * 正在读的第 18 题答案被顶走，最后只憋出「我感觉都差不多吧」。
+ * 60 秒覆盖「思考停顿 + 一次催促」的完整区间，再长就该算新题了。
+ */
+export const SHORT_FOLLOWUP_WINDOW_MS = 60_000
+
+/** 清洗用的句首应答词，反复剥 */
+const FOLLOWUP_LEAD = /^(嗯|啊|呃|额|噢|哦|唉|哎|好的|好|那个|那|对|是)+/
+
+/**
+ * 催促语片段。用来做**整串覆盖**而不是「包含即命中」。
+ *
+ * 只写「包含」会误杀真问题：「嗯，为什么会喜欢他们呢？」也含「为什么」，
+ * 但它是第 17 题的正经追问。整串覆盖要求每个字都属于催促片段，
+ * 「会喜欢他们」剩下的部分就把它挡回去了；「物理呢？」「React 呢？」
+ * 同理不会被吃掉 —— 这两句在 2026-10-18 的回放里是必须保留的真问题。
+ */
+const FOLLOWUP_TOKEN =
+  /(有有吗|有吗|还是说没有呢|还是说没有|是吗|对吧|对吗|哪些呢|哪一些|学的哪一些|有看过哪一些|看过哪一些|比如说呢|为什么呢|怎么说|具体呢|然后呢|学的|看过|比如说|没有|具体|哪些|为什么|怎么|还是|呢|吧|啊|呀|嘛|哦|啦|吗|的|说|有|看|学|一|些|嗯)/g
+
+/** 出现实义内容的词，一律不按催促语处理（双保险） */
+const FOLLOWUP_SUBSTANTIVE =
+  /(react|vue|vite|flutter|项目|源码|薪资|加班|单休|城市|到岗|产品|体验|框架|算法|性能|测试|简历|开源|前端|后端|喜欢他们|会喜欢)/i
+
+/**
+ * 判定一条转写是不是「同题催促 / 短追问」，不该新建题目卡片。
+ *
+ * 三条同时成立才返回 true：
+ *   1. 去标点、去句首应答词后长度在 1..12 字；
+ *   2. 整串都能被催促片段覆盖（没有实义残余），且不含实义名词；
+ *   3. 距上一题不超过 `SHORT_FOLLOWUP_WINDOW_MS`。
+ *
+ * `prevQuestionTime` 传 0 表示「调用方自己保证有正在展示的答案」，
+ * 此时跳过时间判定，方便单测与其它调用点复用纯文本判定。
+ *
+ * 调用方还必须自己确认「上一题已有答案或正在流式输出」——
+ * 开局第一句就是「有吗」时没有可锁定的答案，应该照常提问。
+ */
+export function isShortFollowUpOrPrompt(
+  rawText: string,
+  prevQuestionTime = 0,
+  now = Date.now()
+): boolean {
+  const text = String(rawText ?? '').trim()
+  if (!text) return false
+
+  let core = text.replace(PUNCT, '')
+  for (let i = 0; i < 4; i += 1) {
+    const next = core.replace(FOLLOWUP_LEAD, '')
+    if (next === core) break
+    core = next
+  }
+  if (!core || core.length > 12) return false
+  if (FOLLOWUP_SUBSTANTIVE.test(core)) return false
+
+  // 整串覆盖：把所有催促片段抠掉后不应剩下实义内容
+  const residual = core.replace(FOLLOWUP_TOKEN, '').trim()
+  if (residual) return false
+
+  if (prevQuestionTime > 0 && now - prevQuestionTime > SHORT_FOLLOWUP_WINDOW_MS) return false
+  return true
+}
+
 /**
  * 两句提问的相似度（Dice 系数，0..1）。
  *

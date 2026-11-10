@@ -1,0 +1,8 @@
+{
+  "name": "ia-qa-tools",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "vitest": "^3.2.7"
+  }
+}

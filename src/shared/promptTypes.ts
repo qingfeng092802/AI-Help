@@ -201,9 +201,19 @@ const RESUME_OWN_PROJECT =
   /(简历里|简历中的|你(?:做|主创|负责)的|你的).{0,40}(项目|平台|系统)/
 
 const CONCEPT_TRIGGER =
-  /(你了解|了解.*吗|是什么|什么是|有什么区别|和.*区别|有些?什么区别|解决了什么问题|核心机制|原理是什么|异同|怎么理解|有何不同|有什么不同|怎么通信|怎么协作|怎么配合|怎么工作|如何防止|怎么防止|怎样防止)/
+  /(你了解|了解.*吗|是什么|什么是|有什么区别|和.*区别|有些?什么区别|(哪些|什么)(新|核心|主要)?特性|解决了什么问题|核心机制|原理是什么|异同|怎么理解|有何不同|有什么不同|怎么通信|怎么协作|怎么配合|怎么工作|如何防止|怎么防止|怎样防止)/
+/**
+ * 2026-11-09：`React` 之前**只是碰巧**被 `ReAct` 加 `/i` 命中，所以
+ * 「Vue 和 React 的区别」走 concept 400、「Vue2 和 Vue3 有什么区别」走
+ * technical 200——同一问法差 58/88 分（30 题实测 Q2 vs Q8）。这里显式收下
+ * 两个框架名，不再依赖那次大小写巧合。
+ *
+ * 刻意**不加** Webpack / Vite：Q9「Webpack 和 Vite 的区别（构建方式、diff、
+ * 底层实现）」现在靠括号清单进 design 420 并实测 84 分，concept 在它之前判，
+ * 一加就会把已跑通的 design 抢走。
+ */
 const CONCEPT_SUBJECT =
-  /(MCP|A2A|LangGraph|LangChain|CrewAI|AutoGen|ADK|Harness|Agent\s*Skills|Skill|OpenClaw|DeepSeek|Qwen|Transformer|RAG|Function\s*Calling|ReAct|Agent|SSE|API|Python|GIL|asyncio|MySQL|Redis|SQLite|数据库|索引|框架|协议|模型|算法|技术|Prompt|Memory)/i
+  /(MCP|A2A|LangGraph|LangChain|CrewAI|AutoGen|ADK|Harness|Agent\s*Skills|Skill|OpenClaw|DeepSeek|Qwen|Transformer|RAG|Function\s*Calling|ReAct|React|Vue|Agent|SSE|API|Python|GIL|asyncio|MySQL|Redis|SQLite|数据库|索引|框架|协议|模型|算法|技术|Prompt|Memory)/i
 const CONCEPT_NEGATIVE = /(怎么设计|怎么搭建|方案设计|架构设计|落地|评估|设计成)/
 
 function isConceptQuestion(core: string): boolean {
@@ -226,6 +236,22 @@ function isConceptQuestion(core: string): boolean {
  */
 const FACT =
   /(是不是|有没有|会不会|能不能|可不可以|对吗|对吧|是吧|是否|今年多大|几岁|哪一年|哪年毕业|什么时候毕业|什么专业|哪个学校|哪里人|籍贯|几届|毕业时间|什么时候能到岗|多久到岗|能实习多久|实习多久|什么时候能来)/
+
+/**
+ * 「有没有做过 X」里 X 是具体技术对象时，这不是是非题。
+ *
+ * 2026-11-09 前端岗真实场次第 7 题：「你有没有做过 Markdown 代码块渲染？」
+ * TECHNICAL 表里没有 Markdown / 渲染 / 代码块，于是落到 FACT，60 字硬上限，
+ * 答案只剩一句 48 字的「做过，我用 React 18 自己写的」，连 react-markdown
+ * 或 highlight.js 都没提——面试官眼里就是敷衍。
+ *
+ * 刻意不把这些词塞进 TECHNICAL 大表：那张表排在 DESIGN / ALGORITHM 之后、
+ * 被几十条既有断言钉着，加宽会牵动整条判定链。这里只在**已经命中 FACT**
+ * 时做一次窄改判，影响面仅限「是非句式 + 具体技术对象」这一种组合。
+ * 「你今年多大」「能实习多久」不含技术对象，仍是 fact。
+ */
+const TECHNICAL_OBJECT =
+  /(Markdown|代码块|代码高亮|语法高亮|渲染|组件|可视化|图表|路由|状态管理|打包|构建|布局|响应式|动画|性能监控|Hooks?|组件库|脚手架|工程化|SSE|WebSocket|微前端|SSR|表单|表格|拖拽|语法解析)/i
 
 /**
  * 自我介绍：**必须单独成类**，不能落到 general。
@@ -257,7 +283,7 @@ const INTRO =
  *   8. 技术概念        → concept      （MCP/A2A/Harness/Agent Skills 等客观直答）
  *   9. 设计动作        → design       （怎么设计/搭建/评估/架构；400 字）
  *  10. 技术词命中      → technical    （原理机制；200 字）
- *  11. 是非 / 事实命中 → fact         （晚于 technical：带技术词的是非题归技术）
+ *  11. 是非 / 事实命中 → fact         （带技术词或具体技术对象的，改判 technical，见 TECHNICAL_OBJECT）
  *  12. 自我介绍命中    → intro
  *  13. 项目介绍命中    → project      （晚于 intro：「介绍自己的项目」不算自我介绍）
  *  14. 行为词命中      → behavioral
@@ -270,6 +296,10 @@ const INTRO =
  * 技术必须排在行为之前：「团队用什么技术栈」里同时有「团队」和「技术栈」，
  * 它问的是技术，不是团队协作。
  */
+/** 方案 / 规划类问法（见 classifyQuestionType 里的用法） */
+const PLAN_ASK =
+  /(怎么制定|如何制定|制定.{0,6}(计划|方案)|怎么规划|如何规划|从哪(些|几个)维度|怎么重构|如何重构|怎么落地|如何落地|迁移计划|技术跨越|替代方案)/
+
 export function classifyQuestionType(input: QuestionTypeInput): QuestionType {
   const text = String(input?.text ?? '').trim()
   if (input?.hasScreenshot) return 'screenshot'
@@ -289,8 +319,24 @@ export function classifyQuestionType(input: QuestionTypeInput): QuestionType {
   if (hasParentheticalPartList(text)) return 'design'
   if (ACTION_TASK.test(core)) return 'design'
   if (DESIGN.test(core)) return 'design'
+  /**
+   * 规划 / 方案类：问的是「怎么制定计划」「从哪些维度重构」，不是原理。
+   *
+   * 2026-11-09 十题真机压测：「两周接 Flutter 需求怎么制定技术跨越计划」
+   * 被判成 technical（200 字），模型只写完第一周就收尾；「从哪些维度把
+   * Trinity 重构到手机」被判成 general（200 字），第三点只剩标题没有内容。
+   * 这两道都是设计题，需要 400 字才装得下多维度的取舍。
+   *
+   * 放在 TECHNICAL 之前、DESIGN 之后：已经判成 design 的题目不受影响，
+   * 只有「带技术名词但问的是方案」的才会走到这里。
+   */
+  if (PLAN_ASK.test(core)) return 'design'
   if (TECHNICAL.test(core)) return 'technical'
-  if (FACT.test(core)) return 'fact'
+  if (FACT.test(core)) {
+    // 是非句式问的是具体技术对象时，要给技术题的预算，见 TECHNICAL_OBJECT
+    if (TECHNICAL_OBJECT.test(core)) return 'technical'
+    return 'fact'
+  }
   if (INTRO.test(core)) return 'intro'
   if (PROJECT.test(core)) return 'project'
   if (BEHAVIORAL.test(core)) return 'behavioral'
@@ -311,6 +357,28 @@ export function classifyQuestionType(input: QuestionTypeInput): QuestionType {
 interface ExplicitPartsInfo {
   parts: string[]
   parenItems: string[]
+}
+
+/**
+ * 「（比如宝塔面板、CI/CD 设计）」的举例前缀不是维度名，剥掉才知道要答什么。
+ * 只认「比如/例如」，不收裸「如」——「如果」会被误剥成「果」。
+ */
+const EXAMPLE_PREFIX = /^(?:比如|例如)[是为:：]?\s*/
+
+/**
+ * 「请讲得细一点」是对**上一问**的口吻要求，不是第二个必答维度。
+ * 30 题实测：Q1 的骨架因此长出「2. 请讲得细一点。」，两跑模型都把它合理化成
+ * 一段正文（run1「2. 细一点的关键是……」、run2「2. 细讲一下最实用的……」），
+ * 挤掉一个真维度。
+ */
+const META_INSTRUCTION =
+  /^(?:请|麻烦|你)?(?:讲|说|答|展开|补充|介绍|谈|聊|举|给)(?:得|一下|些|点|个|条|详细|具体|细)/
+
+/** 整项只是一个括号举例（「（比如用 Sentinel）」）时不算必答维度 */
+const EXAMPLE_ONLY = /^[（(]\s*(?:比如|例如)/
+
+function isNotARequirement(clause: string): boolean {
+  return META_INSTRUCTION.test(clause) || EXAMPLE_ONLY.test(clause)
 }
 
 function collectExplicitParts(text: string): ExplicitPartsInfo {
@@ -334,8 +402,15 @@ function collectExplicitParts(text: string): ExplicitPartsInfo {
   const paren = source.match(/[（(]([^（）()]{2,100})[)）]/)
   if (paren) {
     const items = paren[1]
-      .split(/[、,，/／|]/)
-      .map((item) => item.trim())
+      /**
+       * 括号项**不再按 `/` 拆**。Q21「（比如 AI 工具调研接入、CI/CD 设计、
+       * 共享文档实现）」原来被拆成「CI」+「CD 设计」两个假维度，答案开头直接
+       * 念出「AI 工具调研接入、CI、CD 设计、共享文档实现四个维度」；Q20 的
+       * 「MySQL/Redis 连接」同样被劈开。斜杠并列另有 rule 2（只认中文两侧）
+       * 处理，这里拆它是重复且有害的。
+       */
+      .split(/[、,，|｜]/)
+      .map((item) => item.trim().replace(EXAMPLE_PREFIX, ''))
       .filter(Boolean)
     const looksLikeList =
       items.length >= 3 &&
@@ -416,6 +491,7 @@ function collectExplicitParts(text: string): ExplicitPartsInfo {
     .split(/[?？]/)
     .map((item) => item.trim())
     .filter((item) => item.length >= 2)
+    .filter((clause) => !isNotARequirement(clause))
   if (clauses.length >= 2) {
     if (parts.length >= 2) {
       // 分项之外还有独立问句（尤其「依据/标准」）时，单独补一项，别并进上一段
@@ -712,8 +788,23 @@ export interface QuestionBudget {
  * 本身就是「基础问题」的一种，两档同预算不会互相挤占。区别只在提示词里的
  * 结构要求（STAR vs 先答后证），不在字数。
  *
+ * ── 第六次校准：intro 350 → 550（2026-11-09，用户指定）────────────────
+ *
+ * 用户原话「自我介绍字数还是太少多一些」。实测两场真实面试的自我介绍都是
+ * 339 / 340 字——不是模型偷懒，是**它照着上限写**：提示词里写着
+ * 「90 秒版 300–350 字」，硬线 350，两条线贴在一起，结果必然贴着 350 收尾。
+ *
+ * 500 字左右的口播约 2 分钟，是面试里「请介绍一下你自己」最常见的时长；
+ * 350 字只有 1 分 20 秒，讲到「为什么匹配这个岗位」就没了，听感上像刚热身就停。
+ * 所以硬线抬到 550、目标区间写 480–540，并把结构从三段扩成四段：
+ * 现状 → 最硬的一段证据（问题 + 动作 + 量化结果）→ 一条补充细节 → 岗位匹配。
+ * 多出来的 200 字必须来自第四段的「补充细节」，不许靠形容词注水。
+ *
+ * 命中知识库时 `budgetWithKbMatch` 取两者较大值，550 不会把 515 字的
+ * 「自我介绍」条目压回去（实际会放宽到 576）。
+ *
  * 一致性的老账要记着：`minTokens` 是 `maxChars × 2.5`，200 × 2 = 400 ≤ 500，
- * 仍在安全区内；单测的 `maxChars × 2 ≤ minTokens` 断言依旧成立。
+ * 仍在安全区内；单测的 `maxChars × 2 ≤ minTokens` 断言依旧成立（550 × 2 = 1100 ≤ 1400）。
  * 另外 `trimToCharBudget()` 的 0.75 阈值也跟着放宽——200 字的预算下，
  * 「答到 150 字就收尾」不再被视为「已经够了」，两问句才有机会都答上。
  */
@@ -729,7 +820,7 @@ export const QUESTION_BUDGETS: Record<QuestionType, QuestionBudget> = {
   design: { maxChars: 400, minTokens: 1000 },
   /** 算法：800 字 + 1800 tokens，给完整代码块留出空间 */
   algorithm: { maxChars: 800, minTokens: 1800 },
-  intro: { maxChars: 350, minTokens: 900 },
+  intro: { maxChars: 1250, minTokens: 2800 },
   project: { maxChars: 1000, minTokens: 2500 },
   company: { maxChars: 200, minTokens: 550 },
   /** 求职动机：和 behavioral 同档，强绑定简历 */
@@ -740,36 +831,120 @@ export const QUESTION_BUDGETS: Record<QuestionType, QuestionBudget> = {
 }
 
 /** 取某题型的 max_tokens 下限；未知题型退回 general，避免调用方传错类型时崩掉 */
+/**
+ * 「请简单介绍一下自己」的字数上限（两分钟版，实测用户短版 701 字）。
+ *
+ * 提示词里写了「简短版 450-520」还不够——命中知识库时「覆盖条目每个要点」
+ * 会把它压过去（2026-11-09 实测：提示词说 250，实际仍写 446 字）。
+ * 所以调用点也用它压预算，由 `trimToCharBudget` 兜底。
+ */
+export const SHORT_INTRO_CHARS = 750
+
 export function maxTokensFor(type: QuestionType): number {
   return QUESTION_BUDGETS[type]?.minTokens ?? QUESTION_BUDGETS.general.minTokens
 }
 
 /**
- * 多分项 design 的硬上限。
+ * 多分项题的字数上限。
  *
  * 400 字对单题够用，但 Q11 明确点了「接口/前端/联调/测试/监控」五问：
  * 2026-10-31 五题连跑时，模型写到第 4 点就到 400 字，第 5 点「监控」被
  * `trimToCharBudget` 整段切掉。分项越多，每项得到的字数越少，硬上限必须
  * 跟着分项数走，否则「逐项必答」和「≤400」互相打架。
  *
- * 只放宽 design，且最多到 600；其他题型仍用 `QUESTION_BUDGETS`。
+ * 2026-11-09：这条扩容原来**只对 design 生效**，30 题实测把它请出了牢里：
+ * Q24「有没有 offer + 为什么不去」判 fact 60、两跑各 36/59 字，第二问恒常
+ * 被砍；Q11 三项题判 general 200，提示词里 LENGTH≤200 和「必答 3 项」直接
+ * 打架。现在除寒暄/确认/追问增量这三类**本来就不该展开**的题型外，所有题型
+ * 都按 `项数 - 1` 每项加 100 字，上限 640，且**永不缩水到 base 以下**
+ * （algorithm 800、project 1000 这类大档保持原样）。
  */
+const NON_ENUMERABLE_TYPES = new Set<QuestionType>(['greeting', 'confirm', 'duplicate'])
+
 export function charBudgetForParts(
   type: QuestionType,
   partCount: number,
   hasNamedTech = false
 ): number {
   const base = QUESTION_BUDGETS[type]?.maxChars ?? 0
-  if (type !== 'design') return base
-  let budget = base
-  if (partCount >= 3) budget += (partCount - 2) * 20
+  if (type === 'design') {
+    let budget = base
+    if (partCount >= 3) budget += (partCount - 2) * 20
+    /**
+     * 点名开源项目时开头要多一段机制解析；两项题（Q7 接口 + 测试）还需要
+     * 完整写完接口声明和测试用例，实测 440 字仍会在第二项开头被截。
+     */
+    if (partCount === 2 && hasNamedTech) budget += 220
+    else if (partCount >= 3 && hasNamedTech) budget += 60
+    return Math.min(640, budget)
+  }
+  if (NON_ENUMERABLE_TYPES.has(type) || partCount < 2) return base
+  return Math.max(base, Math.min(640, base + (partCount - 1) * 100))
+}
+
+/* ==========================================================================
+ * 面试环节分档：HR 综合面 / 技术深水区 / 常规
+ *
+ * 2026-11-10 真实 HR 初面（27 题、12 分 53 秒）：候选人日常题的真实语速是
+ * 每题 2~3 句大白话，而系统在部分题目弹了 300~400 字技术报告，根本读不完。
+ * 反过来「有了解 React 19 新增哪些东西」这类突击题又需要结构化的三点短句，
+ * 不能用 HR 题的 100 字档。
+ *
+ * 为什么**不新增 QuestionType**：那会牵动 QUESTION_BUDGETS / LENGTH_INSTRUCTIONS /
+ * QUESTION_TYPE_BLOCKS / QUESTION_TYPE_LABELS 四个 Record 以及「minTokens ≥
+ * maxChars × 2」的不变量断言。这里只做一层「按环节覆盖字数」的分类，
+ * 由 buildSystemPrompt 在 dynamicParts 注入指令，静态前缀一个字节都不变。
+ * ========================================================================== */
+
+export type InterviewRegister = 'hr_daily' | 'tech_deep' | 'standard'
+
+export const HR_DAILY_MAX_CHARS = 100
+export const TECH_DEEP_MAX_CHARS = 180
+
+/** HR 面 / 日常寒暄题：城市、求职进度、薪资、到岗、加班、兴趣、反问 */
+const HR_DAILY_ASK =
+  /(在哪个城市|在哪儿|人在哪|找了多久|找工作.*(多久|多长时间|长时间)|关注.*(哪|什么)方面|最看重|期望薪资|薪资.*(多少|期望)|最快到岗|什么时候到岗|什么时候能来|加班|单休|大小周|作息|为什么.*(没找|不做).*本专业|最喜欢的.*产品|喜欢的.*产品|有什么.*想(问|沟通)|想了解.*(哪|什么)|学.*新知识|最近.*学|看.*offer|手上.*offer)/
+
+/** 技术深水区：突击考察原理 / 源码 / AI 依赖质疑 */
+const TECH_DEEP_ASK =
+  /(源码|react\s*19|react19|新(增|的)?(特性|东西|功能)|用过哪些\s*ai|ai.*(写|生成).*代码|全靠\s*ai|都是用\s*ai|精进.*(底层|技术)|底层.*(精进|原理|组件)|虚拟(列表|滚动)|hook|并发渲染|状态管理|订阅粒度|性能.*(优化|调优)|原理|机制|怎么实现|为什么.*(会|要).*(卡|慢|重渲染))/i
+
+/** 整段交付型与技术长答不参与分档，压成 100 字会把项目讲成一句话 */
+const REGISTER_EXEMPT_TYPES = new Set<QuestionType>([
+  'intro',
+  'project',
+  'design',
+  'algorithm',
+  'screenshot',
+  'greeting',
+  'duplicate'
+])
+
+/**
+ * 判定这一轮属于哪个环节。
+ *
+ * 只看题面，不看会话历史：追问预算衰减由 followupBudget 单独负责，
+ * 两者叠加时由调用方取更小的值。
+ */
+export function classifyInterviewRegister(
+  text: string,
+  questionType: QuestionType
+): InterviewRegister {
+  if (REGISTER_EXEMPT_TYPES.has(questionType)) return 'standard'
+  const value = String(text ?? '')
   /**
-   * 点名开源项目时开头要多一段机制解析；两项题（Q7 接口 + 测试）还需要
-   * 完整写完接口声明和测试用例，实测 440 字仍会在第二项开头被截。
+   * 多分项题让位给原有的 MULTI-PART 规则。
+   *
+   * TECH_DEEP_LENGTH_LINE 要求「首句硬结论 + 第一 第二 第三」，
+   * 而 MULTI-PART COVERAGE 与 design 题型块要求「首行必须是 1. 并逐项编号」。
+   * 「React 19 有哪些新特性（Actions、Hooks、ref）」这类题同时命中两边，
+   * 模型会收到两条相反的结构指令。这类题本来就有 charBudgetForParts 扩容，
+   * 不需要分档插手。
    */
-  if (partCount === 2 && hasNamedTech) budget += 220
-  else if (partCount >= 3 && hasNamedTech) budget += 60
-  return Math.min(640, budget)
+  if (extractExplicitParts(value).length >= 2) return 'standard'
+  if (TECH_DEEP_ASK.test(value)) return 'tech_deep'
+  if (HR_DAILY_ASK.test(value)) return 'hr_daily'
+  return 'standard'
 }
 
 export interface TrimResult {
@@ -1026,7 +1201,7 @@ export const LENGTH_INSTRUCTIONS: Record<QuestionType, string> = {
   algorithm:
     '- HARD LENGTH CAP: ≤800 Chinese characters (roughly 2–3 minutes of speech). Structure: 思路 → 关键步骤 → 复杂度. If the question asks for an implementation or you include code, put complete runnable code in a fenced block; a complete fenced code block is exempt from the character cap and must not be trimmed. State time and space complexity.',
   intro:
-    '- HARD LENGTH CAP: ≤350 Chinese characters (about nine to ten spoken sentences, roughly 90 seconds). If the interviewer asks for a 简短 / 简单 version, stop at 250 characters (about 60 seconds). Three beats, each getting a full sentence or two: what I am now → ONE hardest piece of evidence with a number or a tool name → why it fits this role. FLOOR: under 200 characters means a beat was skipped, usually the evidence one — do not stop there. Do not open a list you cannot finish: "我做过两个项目，第一个是…" with no second project reads worse than naming one and telling it properly — in an introduction, one piece of evidence told fully beats two announced and abandoned. Every claim needs a fact behind it; a self-introduction made of adjectives is a failed answer.',
+    '- HARD LENGTH CAP: ≤1250 Chinese characters (about three minutes of speech at a normal reading pace). Aim for 1100-1200. This is a long answer by design: three projects, three matching points, one honest gap, one closing. If the interviewer asks for 简短 / 简单 / 简要, give the two-minute version (650-720 characters), merge project two and three into one sentence, and keep parts 1, 2, 4 and 5. If they ask for 一句话, give two or three sentences (100-150 characters). FLOOR: under 950 characters means project two/three or the three matching points were skipped — go back and put them in. Spoken numbering (第一…第二…第三…) is required for the matching points; Markdown lists and bold are still banned. Every claim needs a fact behind it: a project, a tool, or a number. A self-introduction made of adjectives is a failed answer.',
   project:
     '- HARD LENGTH CAP: ≤1000 Chinese characters (roughly four to five minutes of speech). This is the ONE answer that should be long, so length is not the risk — emptiness is. Aim for 900-1000 when the project has real material: a 600-character answer here usually means a beat was skipped, most often the obstacle or the quantified result. If the question is plural ("你都做了什么项目") and you cover two projects, give each its own problem → my role → approach → hardest point → result, at least 400 characters each; two projects in 400 characters total means both got flattened into a tech-stack list. Never close with "另一个就不细说了 / 跟岗位关系不大" — that is the same as answering only one project. And never open with a count you do not deliver: "我做过两个项目，第一个是…" followed by only one project is worse than naming one from the start. Every paragraph must carry a fact: a tool, a parameter, a runtime, a failure, a number. If a paragraph has no fact in it, delete the paragraph instead of padding it. If you run long, drop the last beat entirely.',
   behavioral:
@@ -1127,4 +1302,56 @@ export function findOverusedFillers(
   threshold: number = FILLER_OVERUSE_THRESHOLD
 ): FillerUsage[] {
   return countFillerWords(text).filter((item) => item.count > threshold)
+}
+
+/* ==========================================================================
+ * 岗位视角对齐（ROLE LENS）
+ *
+ * 2026-11-09 前端岗真实场次：模型按「简历里数字最大 = 最牛」挑证据，
+ * 应聘前端工程师，自我介绍开头却抛出「后端 30 条 FastAPI 路径、2774 条
+ * pytest 用例」，把前端工作台压到最后半句。这不是字数问题，是**选材视角**
+ * 被简历的高权重点绑架了：JD 要的是打磨产品体验、React/Vue，模型没看见。
+ *
+ * 判定只看「目标岗位」与「岗位描述（JD）」两段，刻意不读整段 context：
+ * context 里还含候选人简历，投后端岗的人简历里也可能写 React，
+ * 整段匹配会把后端岗误判成前端岗，反而把该讲的后端成果压掉。
+ * ========================================================================== */
+
+export type RoleLens = 'frontend'
+
+/**
+ * 前端 / UI / 产品体验岗的强信号。
+ * 英文词一律加词边界：`/UI/i` 会命中 build / guide / require 里的 ui，
+ * 不加边界等于把任何含英文的 JD 都判成前端岗。
+ */
+const FRONTEND_LENS_SIGNAL =
+  /(前端|\bReact\b|\bVue\b|移动端|\bUI\b|产品体验|用户体验|交互|\bH5\b|\bFlutter\b|小程序|组件库|设计系统|页面还原|响应式|跨端|Next\.js|\bTauri\b|渲染|视觉|界面)/i
+
+/** JD 段到下一个 section 为止；简历、公司资料都不参与视角判定 */
+const JD_SECTION_END = /\n\s*(?:候选人简历|公司名称|公司官网|公司备注|公司调研摘要)\s*[：:]/
+
+/** 抽出 context 里只描述「岗位」的部分，供 detectRoleLens 与单测复用。 */
+export function roleAndJdSlice(context: string): string {
+  const source = String(context ?? '')
+  const role = source.match(/^\s*目标岗位\s*[：:]\s*(.+)$/m)?.[1] ?? ''
+  const jdStart = source.search(/岗位描述（JD）\s*[：:]/)
+  let jd = ''
+  if (jdStart >= 0) {
+    const tail = source.slice(jdStart)
+    const end = tail.search(JD_SECTION_END)
+    jd = end >= 0 ? tail.slice(0, end) : tail
+  }
+  return `${role}\n${jd}`
+}
+
+/**
+ * 返回本场面试该套用的岗位视角；判不出来就返回 null，调用方不注入任何规则。
+ *
+ * 结构化标记都没有时不猜：老会话或导入的 context 可能整段就是简历，
+ * 这时宁可不生效，也不要凭几个技术词凭空改变整场答题重心。
+ */
+export function detectRoleLens(context: string): RoleLens | null {
+  const source = String(context ?? '')
+  if (!/目标岗位\s*[：:]|岗位描述（JD）\s*[：:]/.test(source)) return null
+  return FRONTEND_LENS_SIGNAL.test(roleAndJdSlice(source)) ? 'frontend' : null
 }
