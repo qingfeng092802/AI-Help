@@ -1,5 +1,3 @@
-import fs from 'node:fs'
-import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   detectDuplicateQuestion,
@@ -187,13 +185,40 @@ describe('多问句不再落 fact（Q24 / Q26 漏答根因）', () => {
 })
 
 describe('30 题真实题库回放（纯逻辑，不调模型）', () => {
-  const bank = JSON.parse(
-    fs.readFileSync(
-      path.resolve(process.cwd(), '_qa/data/fe-hr-30-2.0.12-run1.json'),
-      'utf8'
-    )
-  )
-  const questions: string[] = bank.items.map((item: { question: string }) => item.question)
+  /** 30 题真实题库：逐字内联，避免测试依赖未入库的评测产物 */
+  const QUESTION_BANK: string[] = [
+    'React 19 有哪些新特性？请讲得细一点。',
+    'Vue2 和 Vue3 有什么区别？',
+    'React Fiber 的调度机制是怎么工作的？',
+    '手写深拷贝的话你怎么实现？',
+    '深拷贝遇到循环引用怎么处理？',
+    '怎么避免 script 标签阻塞浏览器加载？',
+    '项目开发中你常用的技术有哪些？',
+    'Vue 和 React 的区别是什么？（响应式实现、状态管理、生态、性能、适用场景）',
+    'Webpack 和 Vite 的区别是什么？（构建方式、diff、底层实现）',
+    '前端性能优化你会怎么做？（资源压缩、接口优化、CDN、懒加载、SSR）',
+    '为什么用 Next.js？SSR 和 CSR 的边界怎么划分？服务端渲染的页面为什么不能直接用客户端对象和钩子？',
+    'Redis 缓存穿透怎么解决？',
+    '限流怎么做？怎么验证限流效果？（比如用 Sentinel）',
+    '有一批组件和一批方法，怎么让某个方法对部分组件不生效？',
+    '黑名单过滤怎么做？如果用 Nacos 配置中心的话怎么设计？',
+    '热点数据缓存怎么做？',
+    'AI 模拟面试的业务逻辑怎么设计？AI 面试官什么时候该结束面试？',
+    '项目里最有挑战的事是什么？',
+    '你是怎么做组件封装和代码复用的？',
+    '项目部署上线踩过哪些坑？（比如宝塔面板、MySQL/Redis 连接、线上登录不跳转）',
+    '分享一篇你觉得有技术含量的文章。（比如 AI 工具调研接入、CI/CD 设计、共享文档实现）',
+    '你怎么看这个方向的未来发展前景？',
+    '你的离职原因是什么？',
+    '手头有没有 offer？为什么不去？',
+    '你平时怎么学习前端和 AI 的？',
+    '有没有欣赏的企业家？为什么？',
+    '说说你的优点和缺点。',
+    '讲一件在没有他人驱动下自己钻研的事。',
+    '你了解我们是做什么的吗？',
+    '了解过 Web3 吗？它有什么特点？'
+  ]
+  const questions = QUESTION_BANK
 
   it('题库确实是 30 题，Q24/Q26 与真实面试原文逐字一致', () => {
     expect(questions).toHaveLength(30)
