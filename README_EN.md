@@ -134,7 +134,7 @@ The overlay page has a "Hide the panel while screen sharing" switch (off by defa
 - **Fully manual update flow**: the "Check for updates" button lives in Settings → About and in the tray menu. A new version opens a dialog with `vX.X.X` and the Release Notes; you choose **Remind me later** or **Update now**; a progress bar shows the download percentage; only after the download completes does **Restart now** appear. `autoDownload = false`, `autoInstallOnAppQuit = false` — no background check, no silent download, no silent restart.
 - **Dev mode is a neutral notice**: when `app.isPackaged === false`, checking returns "current environment is development, skipping update" without a network call or a red error.
 - **Feed**: `build.publish` points to `qingfeng092802/AI-Help`; packaging emits `resources/app-update.yml` and `dist/latest.yml`. `electron-updater` / `electron-log` live in `dependencies` so they actually land inside `app.asar`. Publishing uses `npm run publish:github` (requires `GH_TOKEN`); see [CHANGELOG.md](CHANGELOG.md).
-- Unit tests 982 / 982 (legacy) + 189 / 189 (Vitest), e2e 26 / 26.
+- Unit tests 982 / 982 (legacy) + 189 / 189 (Vitest), e2e 27 / 27.
 
 ## Fixes in 2.0.17 (multi-part answers no longer drop the second question)
 

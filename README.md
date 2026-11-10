@@ -134,7 +134,7 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 - **全链路手动更新**：设置页「关于」和托盘右键都能点【检查更新】。发现新版本后弹窗显示 `vX.X.X` 与 Release Notes，由你选【稍后提醒】或【立即更新】；下载时显示百分比进度条；下载完成后才出现【立即重启】。`autoDownload = false`、`autoInstallOnAppQuit = false`，**没有后台自动检查、没有静默下载、没有静默重启**。
 - **开发环境中性提示**：`app.isPackaged === false` 时直接返回「当前为开发环境，跳过更新」，不联网、不抛红字。
 - **更新源**：`build.publish` 指向 `qingfeng092802/AI-Help`，打包生成 `resources/app-update.yml` 与 `dist/latest.yml`；`electron-updater` / `electron-log` 放在 `dependencies` 才会进 `app.asar`。发布走 `npm run publish:github`（需 `GH_TOKEN`），步骤见 [更新日志](CHANGELOG.md)。
-- 单测 982 / 982（legacy）+ 189 / 189（Vitest），e2e 26 / 26。
+- 单测 982 / 982（legacy）+ 189 / 189（Vitest），e2e 27 / 27。
 
 ## 2.0.17 修复（多问句漏答 / duplicate 判定收紧）
 
@@ -338,7 +338,7 @@ NESER STORES      -> vector store
 | --- | --- | --- | --- |
 | 单测（legacy） | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 982 / 982 | 2026-11-10 |
 | 单测（Vitest） | `npm run test:unit`，shared 层纯函数 | 189 / 189 | 2026-11-10 |
-| UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 26 / 26 | 2026-11-10 |
+| UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 27 / 27 | 2026-11-10 |
 | 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |
 | DeepSeek 前缀缓存 | 同一多轮会话 3 轮，字数约束后置 | 0 → 128 tokens / 轮 | 1.0.26 |

@@ -100,7 +100,7 @@
 | Vitest | 189 / 189（新增 18 条，含 mock autoUpdater 的完整状态流转） |
 | legacy | 982 / 982 |
 | typecheck | 0 错 |
-| e2e | 26 / 26 |
+| e2e | 27 / 27（新增 updater.spec.ts 真窗口验证开发环境跳过） |
 | 打包产物 | `dist/InterviewAssistant-2.0.18-win-x64.exe` + `-portable.exe` + `latest.yml` + `win-unpacked/resources/app-update.yml` |
 | 打包版依赖 | `app.asar` 内含 `electron-updater` / `electron-log`（放 dependencies 才打进去） |
 
