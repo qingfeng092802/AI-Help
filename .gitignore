@@ -31,3 +31,6 @@ _qa/_cdp-probe.js
 
 # 临时取证目录
 .tmp-ui-audit/
+
+# 真实 API 评测临时目录（含加密凭证与答案原文，绝不入库）
+.tmp-eval/

@@ -2211,7 +2211,19 @@ async function main(): Promise<void> {
   )
   ok('截断后保留完整句', trimmedText.text.endsWith('。'), trimmedText.text)
   const oneLongSentence = '这一句话特别长'.repeat(10) + '。'
-  ok('第一句就超限时保留原样', trimToCharBudget(oneLongSentence, 20).trimmed === false)
+  /**
+   * 断点从「一律保留」改成「超过 2 倍才切」（2026-11-10）。
+   * 原来这条守的是「别把一句话切成半句」，但同一规则在 2218 字 / 预算 500 的
+   * 真实答案上就变成了「预算形同虚设」。现在小幅超限仍保留，2 倍以上硬切。
+   */
+  ok(
+    '第一句就超限但未到 2 倍时保留原样',
+    trimToCharBudget(oneLongSentence, 40).trimmed === false,
+    `${Array.from(oneLongSentence).length}/40`
+  )
+  const forced = trimToCharBudget(oneLongSentence, 20)
+  ok('第一句就超限且超过 2 倍时强制截断', forced.trimmed === true, forced.text)
+  ok('强制截断后仍有句末标点', /[。！？!?]$/.test(forced.text.trim()), forced.text)
 
   /**
    * 复现 2026-10-19 第五次真实测试的翻车现场：

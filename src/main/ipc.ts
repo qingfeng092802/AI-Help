@@ -1586,8 +1586,14 @@ function registerAiHandlers(): void {
             const effectiveBudget = enumerationComplete ? charBudget + 180 : charBudget
             const limited = trimToCharBudget(answer, effectiveBudget)
             if (limited.trimmed) {
+              /**
+               * `fence=yes`：代码块被剥掉、只留了正文（见 `CODE_FENCE_MAX_RATIO`）。
+               * 这行单独标出来，否则从 `2631->706` 看不出是裁剪生效还是丢掉了一整段代码。
+               */
+              const fenceDropped = answer.includes('```') && !limited.text.includes('```')
               writeDiagLog(
-                `[length_trim] type=${questionType} ${countAnswerChars(answer)}->${countAnswerChars(limited.text)}`
+                `[length_trim] type=${questionType} ${countAnswerChars(answer)}->${countAnswerChars(limited.text)}` +
+                  (fenceDropped ? ' fence=yes' : '')
               )
               answer = limited.text
               wasTrimmed = true

@@ -32295,11 +32295,38 @@ function trimWouldDropLastNumberedItem(source, out) {
   const firstSentenceEnd = sentenceEnd >= 0 ? last2.index + sentenceEnd + 1 : source.length;
   return countAnswerChars(out) < countAnswerChars(source.slice(0, firstSentenceEnd));
 }
+var NUMBERED_PROTECT_MAX_RATIO = 2;
+var CODE_FENCE_MAX_RATIO = 3;
+var FENCE_PROSE_FLOOR = 120;
+function stripCodeFences(text) {
+  const source = String(text ?? "");
+  const fence = /```[\s\S]*?(?:```|$)/g;
+  let result = "";
+  let cursor = 0;
+  let match;
+  while (match = fence.exec(source)) {
+    const head = source.slice(cursor, match.index).replace(/(^|\n)([ \t]*\d{1,2}[.、)][^\n]{0,20}[：:])[\s]*$/, "$1");
+    result += head;
+    cursor = match.index + match[0].length;
+  }
+  result += source.slice(cursor);
+  return result.replace(/\n{3,}/g, "\n\n").trim();
+}
 function trimToCharBudget(text, maxChars) {
   const source = String(text ?? "").trim();
   if (!source || maxChars <= 0) return { text: source, trimmed: false };
   if (countAnswerChars(source) <= maxChars) return { text: source, trimmed: false };
-  if (containsCodeFence(source)) return { text: source, trimmed: false };
+  if (containsCodeFence(source)) {
+    if (countAnswerChars(source) <= maxChars * CODE_FENCE_MAX_RATIO) {
+      return { text: source, trimmed: false };
+    }
+    const prose = stripCodeFences(source);
+    if (countAnswerChars(prose) < Math.max(FENCE_PROSE_FLOOR, maxChars * 0.5)) {
+      return { text: source, trimmed: false };
+    }
+    const tidy = tidyAnswerTail(prose);
+    return { text: trimToCharBudget(tidy.text, maxChars).text, trimmed: true };
+  }
   const sentences = source.split(/(?<=[。！？；!?;\n])/).map((sentence) => sentence.trim()).filter(Boolean);
   let out = "";
   for (const sentence of sentences) {
@@ -32312,9 +32339,17 @@ function trimToCharBudget(text, maxChars) {
     }
     out = next;
   }
-  if (!out) return { text: source, trimmed: false };
+  if (!out) {
+    const severe = maxChars > 0 && countAnswerChars(source) > maxChars * NUMBERED_PROTECT_MAX_RATIO;
+    if (!severe) return { text: source, trimmed: false };
+    const hard = Array.from(source.replace(/\s/g, "")).slice(0, maxChars).join("").replace(DANGLING, "");
+    return { text: SENTENCE_END.test(hard) ? hard : `${hard}\u3002`, trimmed: true };
+  }
   if (trimWouldDropLastNumberedItem(source, out)) {
-    return { text: source, trimmed: false };
+    const ratio = maxChars > 0 ? countAnswerChars(source) / maxChars : 1;
+    if (ratio <= NUMBERED_PROTECT_MAX_RATIO) {
+      return { text: source, trimmed: false };
+    }
   }
   out = out.replace(DANGLING, "");
   if (!SENTENCE_END.test(out)) out += "\u3002";
@@ -37426,7 +37461,14 @@ async function main() {
   );
   ok("\u622A\u65AD\u540E\u4FDD\u7559\u5B8C\u6574\u53E5", trimmedText.text.endsWith("\u3002"), trimmedText.text);
   const oneLongSentence = "\u8FD9\u4E00\u53E5\u8BDD\u7279\u522B\u957F".repeat(10) + "\u3002";
-  ok("\u7B2C\u4E00\u53E5\u5C31\u8D85\u9650\u65F6\u4FDD\u7559\u539F\u6837", trimToCharBudget(oneLongSentence, 20).trimmed === false);
+  ok(
+    "\u7B2C\u4E00\u53E5\u5C31\u8D85\u9650\u4F46\u672A\u5230 2 \u500D\u65F6\u4FDD\u7559\u539F\u6837",
+    trimToCharBudget(oneLongSentence, 40).trimmed === false,
+    `${Array.from(oneLongSentence).length}/40`
+  );
+  const forced = trimToCharBudget(oneLongSentence, 20);
+  ok("\u7B2C\u4E00\u53E5\u5C31\u8D85\u9650\u4E14\u8D85\u8FC7 2 \u500D\u65F6\u5F3A\u5236\u622A\u65AD", forced.trimmed === true, forced.text);
+  ok("\u5F3A\u5236\u622A\u65AD\u540E\u4ECD\u6709\u53E5\u672B\u6807\u70B9", /[。！？!?]$/.test(forced.text.trim()), forced.text);
   const thinThenHuge = "\u6211\u7684\u6280\u672F\u6808\u4E3B\u8981\u56F4\u7ED5\u4EFF\u771F\u4EA4\u4ED8\u548C AI \u5E94\u7528\u4E24\u6761\u7EBF\u3002\u4EFF\u771F\u8FD9\u5757\u4EE5 Python \u4E3A\u4E3B\uFF0C\u7528 Pyomo \u5EFA MILP \u6A21\u578B\u8C03 Gurobi \u6C42\u89E3\uFF0C\u70ED\u6A21\u578B\u81EA\u5DF1\u5199\u4E00\u9636 RC\uFF0C\u7ED3\u679C\u540E\u5904\u7406\u7528 pandas \u548C matplotlib\uFF1BAI \u8FD9\u5757\u7528 LangGraph \u642D\u591A Agent \u6D41\u7A0B\uFF0C\u914D RAG \u505A\u68C0\u7D22\u8BC4\u6D4B\uFF0C\u90E8\u7F72\u5728 Linux \u670D\u52A1\u5668\u4E0A\u8DD1\uFF0C\u811A\u672C\u548C\u547D\u4EE4\u884C\u90FD\u6BD4\u8F83\u719F\u3002";
   const filled = trimToCharBudget(thinThenHuge, 120);
   ok("\u7A7A\u6CDB\u5F00\u5934 + \u8D85\u957F\u53E5\uFF1A\u4ECD\u7136\u622A\u65AD", filled.trimmed === true);

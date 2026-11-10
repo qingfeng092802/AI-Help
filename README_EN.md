@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.15-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.16-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
@@ -129,6 +129,12 @@ The overlay is shown with `showInactive()`: clicking it does not push the interv
 
 The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
 
+## Fixes in 2.0.16 (over-long answers no longer reach the panel)
+
+- **Code fences no longer bypass the character budget unconditionally**: a real design answer (budget 500 chars) came out as 716 chars of prose plus **1,877 chars of Python**, 2,631 in total, and was passed through verbatim just because it contained a fence — still ending in a clause truncated by `max_tokens`. Anything past 3x the budget now drops the code block and keeps the speakable prose (`2631 → 706` chars); the code is kept only when there is less than 120 chars of prose, i.e. when the code really is the answer.
+- **Two other ways the budget could be bypassed are closed**: the numbered-item protection lock and the "no punctuation at all" fallback could both pass through any multiple of the budget; both now share the same 2x ceiling. Normal multi-part answers (1.2–1.5x) are unaffected.
+- Unit tests 974 / 974 (legacy) + 150 / 150 (Vitest), e2e 26 / 26. Full record in [CHANGELOG.md](CHANGELOG.md).
+
 ## Fixes in 2.0.15 (engineering debt)
 
 - **Retry budget**: three independent retries per question (re-answer a clarifying question, re-angle a repeated follow-up, complete a short multi-part answer) each capped at one attempt and unaware of each other, so the worst case stacked to four model requests. They now share one global budget capped at two, bringing the worst case down to three; when the budget runs out the sacrifice order is "wrong answer > duplicate > too short", logged as `[retry_budget]`.
@@ -242,11 +248,11 @@ Built-in interview material and one-click self-intro:
 
 ### Install
 
-The packaged installer is `dist/InterviewAssistant-2.0.15-win-x64.exe`; the portable build is `dist/InterviewAssistant-2.0.15-portable.exe`. `dist/` is not tracked, so build it locally.
+The packaged installer is `dist/InterviewAssistant-2.0.16-win-x64.exe`; the portable build is `dist/InterviewAssistant-2.0.16-portable.exe`. `dist/` is not tracked, so build it locally.
 
 The binary is unsigned (a personal project), so Windows SmartScreen may warn once: "More info" → "Run anyway".
 
-Silent install: `InterviewAssistant-2.0.15-win-x64.exe /S`, run it from PowerShell or CMD. Git Bash converts `/S` into a path and drops you into the installer wizard instead.
+Silent install: `InterviewAssistant-2.0.16-win-x64.exe /S`, run it from PowerShell or CMD. Git Bash converts `/S` into a path and drops you into the installer wizard instead.
 
 ### From source
 
@@ -316,8 +322,8 @@ One term per line, `Chinese=English` or `Chinese | English`; the paired form reg
 
 | Check | Scope / method | Reading | Date |
 | --- | --- | --- | --- |
-| Unit tests (legacy) | `node _qa/unit/run.cjs`, pure logic and the data layer | 972 / 972 | 2026-11-10 |
-| Unit tests (Vitest) | `npm run test:unit`, shared pure functions | 134 / 134 | 2026-11-10 |
+| Unit tests (legacy) | `node _qa/unit/run.cjs`, pure logic and the data layer | 974 / 974 | 2026-11-10 |
+| Unit tests (Vitest) | `npm run test:unit`, shared pure functions | 150 / 150 | 2026-11-10 |
 | UI e2e | Playwright driving real Electron, AI via a local stub | 26 / 26 | 2026-11-10 |
 | Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |

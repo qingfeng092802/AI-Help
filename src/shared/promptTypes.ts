@@ -1045,6 +1045,8 @@ export function shouldRetryCompletion(text: string, expectedParts: number): bool
  * 2026-10-31 实测：Q7 的三条判断标准常被 400 字上限从句号处砍掉第 3 条，
  * 评分器直接按「漏答一个必答项」扣到 60-74 档，导致同题 82 与 58 的巨幅波动。
  * 宁可让答案多几十字，也不允许把编号项整个砍没。
+ *
+ * **但它必须有上界**，见 `NUMBERED_PROTECT_MAX_RATIO`。
  */
 function trimWouldDropLastNumberedItem(source: string, out: string): boolean {
   const markers = numberedItemMarkers(source)
@@ -1060,6 +1062,68 @@ function trimWouldDropLastNumberedItem(source: string, out: string): boolean {
 }
 
 /**
+ * 编号项保护锁的**上界**：原文超过预算这么多倍时，放弃保护、强制截断。
+ *
+ * 保护锁本身是必要的（见 `trimWouldDropLastNumberedItem` 的 Q7 事故），但它原来
+ * **没有上界**：只要最后一项会被切到，哪怕原文是预算的十倍也整段放行。这条路径
+ * 本身是干净的（真实答案里最长的多分项答案也就 1.2-1.5 倍），但它是「预算可以被
+ * 绕过」的第二个入口，和代码围栏那条一样该封。
+ *
+ * 注意：2026-11-10 抓到的那条 2218 字 / 预算 500 的答案**不是**走的这条路径
+ * （它含 1877 字代码，被 `containsCodeFence` 放行），归因见
+ * `CODE_FENCE_MAX_RATIO`。这里封的是另一条同构的洞，不要混为一谈。
+ *
+ * 2 倍是权衡点：正常的多分项答案（3 项，每项 120-150 字）约 1.2-1.5 倍，
+ * 不会被误伤；一旦到 2 倍，说明模型完全没守字数指令，这时「少说一两点」
+ * 远好于「说十一分钟」。
+ */
+export const NUMBERED_PROTECT_MAX_RATIO = 2
+
+/**
+ * 代码围栏的上界：超过预算这么多倍时，放弃「整段放行」，只保留正文。
+ *
+ * 围栏放行的本意是「别把代码切一半」——算法题把函数拦腰砍断，比答案超字数
+ * 更糟。但这条规则原来没有上界，2026-11-10 真实验证抓到：Q5（design，预算
+ * 500 字）写了一段 716 字正文 + **1877 字 Python 代码**，总计 2631 字，
+ * `containsCodeFence` 一眼命中，整段原样推上提示板。2631 字在口播里约 11 分钟，
+ * 而且结尾还被 `max_tokens` 掐成半句「正是我后面」。
+ *
+ * 3 倍是权衡点：算法题（预算 800）正常答案含 1200-2000 字代码仍在 3 倍内，
+ * 不受影响；一旦到 3 倍，代码已经不是在「补一个函数」，而是在把答案撑爆。
+ */
+export const CODE_FENCE_MAX_RATIO = 3
+
+/**
+ * 丢掉代码块之后，正文至少要剩这么多字，否则判定「代码才是答案主体」，保持原样。
+ *
+ * 没有这条兜底，一道纯代码算法题会被剥成「思路如下。」五个字。
+ */
+const FENCE_PROSE_FLOOR = 120
+
+/**
+ * 去掉围栏代码块（含被 `max_tokens` 掐断、没有闭合围栏的那一段），只留正文。
+ *
+ * 紧贴在代码块前面、自己没有内容的一行小标题（`3. 代码：`）也一起删掉：
+ * 代码没了，这个标题就成了一个空壳，念出来「第三，代码」后面什么都没有。
+ */
+function stripCodeFences(text: string): string {
+  const source = String(text ?? '')
+  const fence = /```[\s\S]*?(?:```|$)/g
+  let result = ''
+  let cursor = 0
+  let match: RegExpExecArray | null
+  while ((match = fence.exec(source))) {
+    const head = source
+      .slice(cursor, match.index)
+      .replace(/(^|\n)([ \t]*\d{1,2}[.、)][^\n]{0,20}[：:])[\s]*$/, '$1')
+    result += head
+    cursor = match.index + match[0].length
+  }
+  result += source.slice(cursor)
+  return result.replace(/\n{3,}/g, '\n\n').trim()
+}
+
+/**
  * 按句截断到字数上限。
  *
  * 为什么需要硬截断：真实测试（2026-10-19，DeepSeek）里，提示词写了
@@ -1068,7 +1132,8 @@ function trimWouldDropLastNumberedItem(source: string, out: string): boolean {
  * 中文 tokenizer 比「1 字 2 token」的估计省得多。
  *
  * 规则：
- *  - 只要出现代码围栏，整段放行（见 `containsCodeFence`）；
+ *  - 出现代码围栏时整段放行，但**有上界**：超过 `CODE_FENCE_MAX_RATIO` 倍
+ *    就丢掉代码块、只裁正文（见下）；
  *  - 按 `。！？；!?;\n` 切句，优先保留完整句；
  *  - 剩下的位置连一整句都放不下、而当前内容又不足预算六成时，按分句补满
  *    （见 `fillByClause`），末尾补句号；
@@ -1089,8 +1154,30 @@ export function trimToCharBudget(text: string, maxChars: number): TrimResult {
   const source = String(text ?? '').trim()
   if (!source || maxChars <= 0) return { text: source, trimmed: false }
   if (countAnswerChars(source) <= maxChars) return { text: source, trimmed: false }
-  /** 代码块优先于字数：只要出现围栏就整段放行 */
-  if (containsCodeFence(source)) return { text: source, trimmed: false }
+  if (containsCodeFence(source)) {
+    /**
+     * 代码块优先于字数，但**不是无条件的**（见 `CODE_FENCE_MAX_RATIO`）。
+     *
+     * 先看总长：3 倍以内照旧整段放行，算法题的大段代码不受影响。
+     * 超过 3 倍才动手，且只丢代码、保留正文——因为提示板上的答案是给人念的，
+     * 1877 字代码在口播里既念不出来也来不及看，正文才是能说出口的部分。
+     * 正文不足 `FENCE_PROSE_FLOOR` 时说明代码就是答案主体，保持原样。
+     */
+    if (countAnswerChars(source) <= maxChars * CODE_FENCE_MAX_RATIO) {
+      return { text: source, trimmed: false }
+    }
+    const prose = stripCodeFences(source)
+    if (countAnswerChars(prose) < Math.max(FENCE_PROSE_FLOOR, maxChars * 0.5)) {
+      return { text: source, trimmed: false }
+    }
+    /**
+     * 剥掉代码后正文自己也可能停在半句——Q5 的正文就是被 `max_tokens` 掐在
+     * 「……正是我后面」。调用方的 `tidyAnswerTail` 在有围栏时整段跳过，
+     * 所以这里补一次收尾，否则半句会直接上提示板。
+     */
+    const tidy = tidyAnswerTail(prose)
+    return { text: trimToCharBudget(tidy.text, maxChars).text, trimmed: true }
+  }
 
   const sentences = source
     .split(/(?<=[。！？；!?;\n])/)
@@ -1109,9 +1196,32 @@ export function trimToCharBudget(text: string, maxChars: number): TrimResult {
     }
     out = next
   }
-  if (!out) return { text: source, trimmed: false }
+  if (!out) {
+    /**
+     * 一句都装不进预算：整段没有任何停顿符（模型偶发写成无标点长串）。
+     *
+     * 原来这里无条件放行，于是「2016 字 / 预算 500」也会原样推上提示板——
+     * 这是「预算可以被绕过」的第三个入口，同样是 2026-11-10 审代码时发现的。
+     * 现在只有严重超预算才硬切；小幅超限仍沿用原来的取舍：
+     * 宁可超长，也不留半句。
+     */
+    const severe = maxChars > 0 && countAnswerChars(source) > maxChars * NUMBERED_PROTECT_MAX_RATIO
+    if (!severe) return { text: source, trimmed: false }
+    const hard = Array.from(source.replace(/\s/g, ''))
+      .slice(0, maxChars)
+      .join('')
+      .replace(DANGLING, '')
+    return { text: SENTENCE_END.test(hard) ? hard : `${hard}。`, trimmed: true }
+  }
   if (trimWouldDropLastNumberedItem(source, out)) {
-    return { text: source, trimmed: false }
+    /**
+     * 保护锁只管「小幅超预算」。超出 `NUMBERED_PROTECT_MAX_RATIO` 倍就放行截断，
+     * 否则「十项编号 + 每项 200 字」这种答案会被原样推上提示板。
+     */
+    const ratio = maxChars > 0 ? countAnswerChars(source) / maxChars : 1
+    if (ratio <= NUMBERED_PROTECT_MAX_RATIO) {
+      return { text: source, trimmed: false }
+    }
   }
   // 切在「；」「，」上会留下悬空停顿，抹掉再补句号，读起来才像一句话
   out = out.replace(DANGLING, '')
