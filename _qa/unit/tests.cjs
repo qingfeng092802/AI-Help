@@ -31992,6 +31992,7 @@ function isConceptQuestion(core) {
 var FACT = /(是不是|有没有|会不会|能不能|可不可以|对吗|对吧|是吧|是否|今年多大|几岁|哪一年|哪年毕业|什么时候毕业|什么专业|哪个学校|哪里人|籍贯|几届|毕业时间|什么时候能到岗|多久到岗|能实习多久|实习多久|什么时候能来)/;
 var TECHNICAL_OBJECT = /(Markdown|代码块|代码高亮|语法高亮|渲染|组件|可视化|图表|路由|状态管理|打包|构建|布局|响应式|动画|性能监控|Hooks?|组件库|脚手架|工程化|SSE|WebSocket|微前端|SSR|表单|表格|拖拽|语法解析)/i;
 var INTRO = /(自我介绍|(介绍|说说|讲讲|聊聊|谈一谈)(一下|下|一)?(你)?自己(?!的?(项目|经历|作品|工作|公司|实习))|你是个什么样的人|自我评价|你的个人情况|介绍一下你的情况)/;
+var MOTIVATION_TOPIC = /(offer|离职|辞职|跳槽|为什么(不|没)?去|为什么不来|为什么选|选择我们|择业|职业规划|薪资|期望|到岗|入职)/i;
 var PLAN_ASK = /(怎么制定|如何制定|制定.{0,6}(计划|方案)|怎么规划|如何规划|从哪(些|几个)维度|怎么重构|如何重构|怎么落地|如何落地|迁移计划|技术跨越|替代方案)/;
 function classifyQuestionType(input) {
   const text = String(input?.text ?? "").trim();
@@ -32013,6 +32014,9 @@ function classifyQuestionType(input) {
   if (TECHNICAL.test(core)) return "technical";
   if (FACT.test(core)) {
     if (TECHNICAL_OBJECT.test(core)) return "technical";
+    if (extractExplicitParts(text).length >= 2) {
+      return MOTIVATION_TOPIC.test(core) ? "fit" : "behavioral";
+    }
     return "fact";
   }
   if (INTRO.test(core)) return "intro";
@@ -33134,13 +33138,26 @@ function buildMultiPartDirective(rawText, questionType) {
   const cnCount = ["\u96F6", "\u4E00", "\u4E8C", "\u4E09", "\u56DB", "\u4E94", "\u516D", "\u4E03", "\u516B", "\u4E5D", "\u5341"][parts.length] ?? String(parts.length);
   const openingRule = hasParentheticalPartList(rawText) ? `- OPENING (mandatory): the question lists ${parts.length} dimensions in parentheses. The first sentence of the body must name every one of them \u2014 \u300C\u9488\u5BF9\u60A8\u63D0\u5230\u7684 ${parts.join("\u3001")} ${cnCount}\u4E2A\u7EF4\u5EA6\uFF0C\u6211\u7684\u770B\u6CD5\u662F\u2026\u2026\u300D \u2014 and only then start the numbered points. If a TECH PARSE block appears above, do the tech parse first, then this dimension sentence, then \u300C1.\u300D.
 ` : "";
+  const structuralOverride = questionType === "fit" || questionType === "behavioral" ? `- The numbered skeleton above OVERRIDES any structure named in the question-type block (STAR / three beats / one story). Do not merge the parts into prose. Keep each point short and spoken \u2014 this is still a live interview, not a written memo.
+` : "";
   return `
 
 REQUIRED PARTS \u2014 this question explicitly contains ${parts.length} items. Produce exactly ${parts.length} numbered points, in this order:
 ${skeleton}
 
 MANDATORY FORMAT:
-${openingRule}- Start the numbered body with \u300C1.\u300D (after the required opening sentence). Every item above must appear as its own numbered point; never merge two items into one paragraph.
+` + /**
+   * 非 design 题型的类型块会跟编号骨架抢指令：fit 写「three beats」、
+   * behavioral 写「STAR, one story」、fact 写「one sentence」。
+   * 2026-11-10 真实回放：Q24 判 fit 后两问都答了，却写成了两段散文，
+   * 编号骨架形同虚设。这里在**用户消息**（动态段，不动 KV 前缀）里明写
+   * 覆盖关系，让「逐项编号」赢过类型块的结构示范。
+   *
+   * 只对 fit / behavioral 加，design / technical / concept / general 的
+   * 用户消息保持逐字不变——那些题型的编号骨架本来就没被类型块压制，
+   * 不该为了修 Q24 把整场 30 题的输出形态都搅动一遍。
+   */
+  structuralOverride + `${openingRule}- Start the numbered body with \u300C1.\u300D (after the required opening sentence). Every item above must appear as its own numbered point; never merge two items into one paragraph.
 - Each point names at least one concrete action; add a short basis or acceptance check (how you know it worked) when space allows.
 - Sentence cap per point: strictly 1 to 2 short sentences per numbered point (never exceed 2 periods \u300C\u3002\u300D inside one point). Finish all ${parts.length} points first before adding any extra detail.
 - Do not stop after the first point or the first two: a ${parts.length}-item question needs all ${parts.length} points. If the answer is running long, shorten each point instead of dropping the last one.
@@ -33427,7 +33444,62 @@ function questionSimilarity(a, b) {
   for (const gram of x) if (y.has(gram)) intersection += 1;
   return 2 * intersection / (x.size + y.size);
 }
-var DUPLICATE_THRESHOLD = 0.75;
+var DUPLICATE_THRESHOLD = 0.88;
+var QUESTION_MARKER = /(有没有|是不是|能不能|会不会|为什么|为啥|怎么|怎样|如何|什么|哪些|哪个|多少|吗|呢|吧)/g;
+var CLAUSE_SPLIT2 = /[？?；;。！!]+/;
+var NAMED_ENTITY = /[A-Za-z][A-Za-z0-9+#.]{1,}/g;
+function questionClauses(text) {
+  return String(text ?? "").split(CLAUSE_SPLIT2).map((clause) => clause.trim()).filter(Boolean);
+}
+function questionMarkers(text) {
+  return new Set(String(text ?? "").match(QUESTION_MARKER) ?? []);
+}
+function namedEntities(text) {
+  return new Set(
+    (String(text ?? "").match(NAMED_ENTITY) ?? []).map((entity) => entity.toLowerCase())
+  );
+}
+function detectDuplicateQuestion(current, recentQuestions, threshold = DUPLICATE_THRESHOLD) {
+  const asked = normalizeForCompare(current);
+  const candidates = recentQuestions.slice(-3).reverse().map((raw) => ({
+    raw,
+    norm: normalizeForCompare(raw),
+    score: questionSimilarity(current, raw)
+  }));
+  if (!asked || !candidates.length) {
+    return { duplicate: false, score: 0, matched: "", reason: "no-match" };
+  }
+  const exact = candidates.find((candidate) => candidate.norm === asked);
+  if (exact) return { duplicate: true, score: 1, matched: exact.raw, reason: "identical" };
+  const best = candidates.reduce((left, right) => right.score > left.score ? right : left);
+  if (best.score < threshold) {
+    return { duplicate: false, score: best.score, matched: best.raw, reason: "no-match" };
+  }
+  const currentClauses = questionClauses(current);
+  const bestClauses = questionClauses(best.raw);
+  const newMarkers = [...questionMarkers(current)].filter(
+    (marker) => !questionMarkers(best.raw).has(marker)
+  );
+  if (currentClauses.length > bestClauses.length || currentClauses.length >= 2 && newMarkers.length) {
+    return {
+      duplicate: false,
+      score: best.score,
+      matched: best.raw,
+      reason: "new-question"
+    };
+  }
+  const currentEntities = namedEntities(current);
+  const bestEntities = namedEntities(best.raw);
+  if (currentEntities.size && bestEntities.size && [...currentEntities].every((entity) => !bestEntities.has(entity))) {
+    return {
+      duplicate: false,
+      score: best.score,
+      matched: best.raw,
+      reason: "different-topic"
+    };
+  }
+  return { duplicate: true, score: best.score, matched: best.raw, reason: "near-identical" };
+}
 var ANSWER_REPEAT_THRESHOLD = 0.45;
 
 // src/main/asr/volcanoMessages.ts
@@ -37448,6 +37520,55 @@ async function main() {
   ok("\u91CD\u8BD5\u5DF2\u6B63\u5E38 \u2192 accept", decideClarificationAction("\u6211\u6309\u6E29\u5EA6\u7EA6\u675F\u90A3\u6761\u7EBF\u6765\u8BF4", true) === "accept");
   ok("\u91CD\u8BD5\u4E0A\u9650\u4E3A 1", MAX_CLARIFICATION_RETRIES === 1);
   ok("\u515C\u5E95\u8BDD\u672F\u672C\u8EAB\u4E0D\u89E6\u53D1\u6F84\u6E05\u68C0\u6D4B", isClarificationReply(CLARIFICATION_FALLBACK) === false);
+  ok("\u95EE\u9898\u91CD\u590D\u9608\u503C\u6536\u7D27\u5230 0.88", DUPLICATE_THRESHOLD === 0.88, `${DUPLICATE_THRESHOLD}`);
+  ok(
+    "\u9010\u5B57\u91CD\u590D\u4ECD\u5224 duplicate",
+    detectDuplicateQuestion("\u4F60\u5148\u7B80\u5355\u81EA\u6211\u4ECB\u7ECD\u4E00\u4E0B\u5457\u3002", [
+      "\u4F60\u5148\u7B80\u5355\u81EA\u6211\u4ECB\u7ECD\u4E00\u4E0B\u5457"
+    ]).duplicate === true
+  );
+  ok(
+    "\u5C11\u4E2A\u4E3B\u8BED\u7684\u5408\u6CD5\u91CD\u590D\u4ECD\u5224 duplicate",
+    detectDuplicateQuestion("\u8BF7\u505A\u4E00\u4E0B\u81EA\u6211\u4ECB\u7ECD", ["\u505A\u4E00\u4E0B\u81EA\u6211\u4ECB\u7ECD"]).duplicate === true
+  );
+  ok(
+    "\u65B0\u589E\u5E76\u5217\u95EE\u53E5\u7EDD\u4E0D\u5224 duplicate",
+    detectDuplicateQuestion("\u624B\u5934\u6709\u6CA1\u6709 offer\uFF1F\u4E3A\u4EC0\u4E48\u4E0D\u53BB\uFF1F", ["\u624B\u5934\u6709\u6CA1\u6709 offer\uFF1F"], 0.3).reason === "new-question"
+  );
+  ok(
+    "\u5177\u4F53\u9879\u76EE\u540D\u4E0D\u540C\u4E0D\u5224 duplicate",
+    detectDuplicateQuestion(
+      "\u8BF7\u8BE6\u7EC6\u8BB2\u8BB2\u4F60\u5728 Trinity \u8FD9\u4E2A\u9879\u76EE\u91CC\u8D1F\u8D23\u7684\u67B6\u6784\u8BBE\u8BA1\u3001\u9047\u5230\u7684\u6700\u5927\u56F0\u96BE\u4EE5\u53CA\u6700\u540E\u600E\u4E48\u9A8C\u8BC1\u6548\u679C\u7684",
+      ["\u8BF7\u8BE6\u7EC6\u8BB2\u8BB2\u4F60\u5728 AgentDeck \u8FD9\u4E2A\u9879\u76EE\u91CC\u8D1F\u8D23\u7684\u67B6\u6784\u8BBE\u8BA1\u3001\u9047\u5230\u7684\u6700\u5927\u56F0\u96BE\u4EE5\u53CA\u6700\u540E\u600E\u4E48\u9A8C\u8BC1\u6548\u679C\u7684"],
+      0.3
+    ).reason === "different-topic"
+  );
+  ok(
+    "Q24 \u5224 fit\u3001Q26 \u5224 behavioral\uFF08\u4E0D\u518D\u662F fact 60 \u5B57\uFF09",
+    classifyQuestionType({
+      text: "\u624B\u5934\u6709\u6CA1\u6709 offer\uFF1F\u4E3A\u4EC0\u4E48\u4E0D\u53BB\uFF1F",
+      isDuplicate: false,
+      hasScreenshot: false
+    }) === "fit" && classifyQuestionType({
+      text: "\u6709\u6CA1\u6709\u6B23\u8D4F\u7684\u4F01\u4E1A\u5BB6\uFF1F\u4E3A\u4EC0\u4E48\uFF1F",
+      isDuplicate: false,
+      hasScreenshot: false
+    }) === "behavioral"
+  );
+  ok(
+    "Q24 \u62FF\u5230 REQUIRED PARTS \u7F16\u53F7\u9AA8\u67B6",
+    buildQuestionPrompt("\u624B\u5934\u6709\u6CA1\u6709 offer\uFF1F\u4E3A\u4EC0\u4E48\u4E0D\u53BB\uFF1F", "zh-CN", "python", "fit").includes(
+      "REQUIRED PARTS"
+    )
+  );
+  ok(
+    "\u5355\u95EE\u53E5\u4ECD\u7136\u5224 fact\uFF0C\u4E0D\u8BEF\u4F24\u6210 200 \u5B57\u957F\u7B54",
+    classifyQuestionType({
+      text: "\u4F60\u4EC0\u4E48\u65F6\u5019\u6BD5\u4E1A\uFF1F",
+      isDuplicate: false,
+      hasScreenshot: false
+    }) === "fact"
+  );
   ok("\u77ED\u6587\u672C\u4E0D\u622A\u65AD", trimToCharBudget("\u6211\u505A\u8FC7\u50A8\u80FD\u8C03\u5EA6\u3002", 60).trimmed === false);
   ok("\u4E0A\u9650\u4E3A 0 \u4E0D\u622A\u65AD", trimToCharBudget("\u4E00\u4E8C\u4E09\u56DB\u4E94", 0).trimmed === false);
   ok("\u7A7A\u4E32\u4E0D\u622A\u65AD", trimToCharBudget("", 60).trimmed === false);

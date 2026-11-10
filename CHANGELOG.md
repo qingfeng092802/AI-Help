@@ -1,6 +1,6 @@
 # 更新日志
 
-**当前版本 2.0.16**（2026-11-10）
+**当前版本 2.0.17**（2026-11-10）
 
 这份文档记录**每一个版本改了什么、为什么改、改完的实测数字**。写法统一成四段：
 
@@ -17,6 +17,7 @@
 
 | 版本 | 日期 | 主题 | 单测 |
 | --- | --- | --- | --- |
+| [2.0.17](#2017--多问句漏答与-duplicate-判定收紧) | 11-10 | 多问句漏答 / duplicate 判定收紧 | 982 + 171 |
 | [2.0.16](#2016--超长答案不再上提示板) | 11-10 | 超长答案不再上提示板 | 974 + 150 |
 | [2.0.15](#2015--工程债清理) | 11-10 | 重试预算 / BM25 单一事实源 / 跨 provider token 用量 | 972 + 134 |
 | [2.0.14](#2014--真实-hr-面复盘闭环--提示词冲突消解--交付闭环) | 11-10 | HR 面复盘 5 大模块 / 提示词冲突消解 / 交付闭环 | 972 + 103 |
@@ -61,6 +62,64 @@
 | [1.0.2](#102--知识库保真度第一轮) | 10-20 | 答的和库里存的不一样 | 367 |
 | [1.0.1](#101--题型扩到-11-种项目题-1000-字) | 10-19 | 题型与预算重定 | 348 |
 | [1.0.0](#100--首个可分发版本) | 10-19 | 提示词分层 + 转写过滤 + 导出 | 303 |
+
+---
+
+## 2.0.17 · 多问句漏答与 duplicate 判定收紧
+
+**2026-11-10**
+
+### 起因
+
+用户下达「最高优先级」修复令：duplicate 误判污染所有面试题输出，要求按「先加日志、不乱改 → 收紧阈值 → 修 Q24 多问漏答 → 30 题回放」四步执行。依据是 2.0.15 真实验证后的复盘结论：30 题里 Q24 / Q26 被压到 35–91 字，怀疑被 `detectDuplicateQuestion` 判成重复提问。
+
+### 根因
+
+**诊断阶段先纠正了三处归因，这一条比改动本身重要。**
+
+1. **Q24 / Q26 从来不是 duplicate。** 把 30 题按 `ipc.ts` 的判定链做纯逻辑回放，结果 **0 个 duplicate**：Q24 最高相似度 0.091、Q26 最高 0.320，离 0.75 的阈值极远。翻真实运行日志，两题是：
+   ```
+   [multi_part] type=fact parts=2 tech=no budget=160
+   [answer] type=fact chars=53 max=160 trimmed=no
+   ```
+   **题型是 `fact`**，而且多问扩容逻辑没失效（60 → 160 字）。模型只写 35–89 字，是它主动停了，不是预算把它砍了。
+2. **日志里那几行 `type=duplicate` 来自方差实验。** `variance-probe.cjs` 把同一道题在**同一个 session 连问 3 次**（Q20、Q1 各 3 遍），`part=3 / chars=62` 的重复判定完全合法。上一轮把这两组日志剪在一起，得出「连问不同题会误判重复」的结论，是拼接错误。
+3. **`classifyQuestionType()` 的 duplicate 分支在主链路根本不会被命中。** 它是 shared 层纯函数，`resolveQuestionType` 调用它时固定传 `isDuplicate: false`；真正的判定在 `ipc.ts` 的 `questionSimilarity(...) >= DUPLICATE_THRESHOLD`。所以 `[classifier]` 日志必须落在 `ipc.ts` 的判定点，才有「上一轮问题原文」和「相似度」可打。
+
+**Q24 漏答的真实链条**（三条叠在一起，缺一不可）：
+
+- `FACT` 正则命中「有没有」→ 判 `fact`；
+- `MULTI_PART_TYPES` **明确排除 fact**（注释写着「fact 是一句话题型，强行编号只会把 20 字变成 60 字」），于是用户消息里**根本没有** `REQUIRED PARTS` 的 `1. / 2.` 骨架；
+- `QUESTION_TYPE_BLOCKS.fact` 写「One sentence」、`LENGTH_INSTRUCTIONS.fact` 写「≤60 字，一句话」。
+
+第一问「有没有 offer」答完就收，第二问「为什么不去」恒常消失。`fit` / `behavioral` 都在 `MULTI_PART_TYPES` 里——**改对题型，编号骨架自动就有，不用动提示词静态前缀**。
+
+### 改动
+
+- **诊断日志**：`ipc.ts` 每题打两行 `[classifier]`——`decision / reason / best / threshold / current / previous / bestMatched` 与 `type / repeatAsIncrement / continuation`，离线回放不必重跑模型。
+- **duplicate 收紧**：`DUPLICATE_THRESHOLD` 0.75 → **0.88**（实测合法重复仍在内：逐字 1.000、少主语 0.923、少「再」0.941；「有没有 offer？」vs「有没有 offer？为什么不去？」0.783 出局）。新增 `detectDuplicateQuestion()` 返回结构化判定，三条硬否决优先于分数：新增并列问句、新增疑问词、具体项目名不同（Trinity vs AgentDeck）。只有「标点清理后完全相同」是无条件通道。
+- **多问句不落 fact**：`classifyQuestionType` 的 `FACT` 分支里，若 `extractExplicitParts(text).length >= 2`，按话题归 `fit`（offer / 离职 / 动机）或 `behavioral`。单问句仍判 `fact`，60 字不变。
+- **编号骨架压过类型块**：`buildMultiPartDirective` 对 `fit` / `behavioral` 追加一条动态覆盖声明（`OVERRIDES any structure named in the question-type block`），因为 `fit` 的「three beats」、`behavioral` 的「STAR one story」会跟编号模板抢指令。**只加这两类**，其余题型的用户消息逐字不变，避免搅动整场 30 题。放在用户消息（动态段），KV 静态前缀未改。
+- **格式兜底重试**：`shouldRetryMultiPart()` 把短答重试从「只对 design」扩到 `fit` / `behavioral` 的多问句，且这两类**只在编号项不足时**重试（不用 design 的 120 字下限，短而完整的两问答案不该多花一次请求）。全局重试预算仍是 2。
+- 新增 `tests/duplicate-classifier.test.ts`（21 条）；legacy 补 8 条断言。
+
+### 实测
+
+30 题真实 API 回放（`report-30q-2.0.17-final.json`，30 ask + 30 eval，0 失败）：
+
+| 项 | 基线 2.0.15 | 2.0.17 |
+| --- | --- | --- |
+| Q24「有没有 offer？为什么不去？」 | 54 字 / 68 分，只有前半问 | **154 字 / 78 分**，`1. 有没有` + `2. 为什么不去` 两问齐全 |
+| Q26「有没有欣赏的企业家？为什么？」 | 73 字 / 68 分，散文一句话 | **209 字 / 72 分**，`1.` + `2.` 两问齐全 |
+| 全场 `[classifier]` 判 duplicate | — | **0 次**（60 行日志逐题可查） |
+| 平均分 / 平均字数 | 75.6 / 261 | **76.0 / 265** |
+| 显著变长（>+60 字） | — | 3 题：Q24、Q26 是修复目标，Q17 +66 字（`design`，72→84 分，属采样波动） |
+| 显著变短（<-60 字） | — | 1 题：Q2 -94 字（417→323，采样波动） |
+| Vitest / legacy / typecheck / e2e | 150 / 974 / 0 / 26 | **171 / 982 / 0 / 26** |
+
+口径：单次采样的已知方差是 **20–28 分**（同题连跑 3 次 Q20 = 100/72/72），所以 **76.0 vs 75.6 不声称提升、也不声称退化**。能确定的是结构性结果：两问都答了、编号格式稳定、全场 0 duplicate、其余 28 题没有系统性变长（平均字数只 +4）。KV 静态前缀逐字未变，`[Token]` 62 行与 `[KV-Cache]` 62 行逐一对应。
+
+代价：阈值提到 0.88 后，换语序的重复（「做一下自我介绍」vs「请再做一次自我介绍」0.571）不再被捕获。可接受的理由：`resolveQuestionType` 本来就不把 `intro` / `project` 降级成 duplicate，少判一次只会得到完整重讲，不会得到半句答案。
 
 ---
 

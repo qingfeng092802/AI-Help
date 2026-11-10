@@ -296,6 +296,13 @@ const INTRO =
  * 技术必须排在行为之前：「团队用什么技术栈」里同时有「团队」和「技术栈」，
  * 它问的是技术，不是团队协作。
  */
+/**
+ * 求职状态 / 动机类话题：多问句里出现这些词时归 `fit`（问的是选择与动机）。
+ * 其余多问句归 `behavioral`（问的是经历、判断与理由）。
+ */
+const MOTIVATION_TOPIC =
+  /(offer|离职|辞职|跳槽|为什么(不|没)?去|为什么不来|为什么选|选择我们|择业|职业规划|薪资|期望|到岗|入职)/i
+
 /** 方案 / 规划类问法（见 classifyQuestionType 里的用法） */
 const PLAN_ASK =
   /(怎么制定|如何制定|制定.{0,6}(计划|方案)|怎么规划|如何规划|从哪(些|几个)维度|怎么重构|如何重构|怎么落地|如何落地|迁移计划|技术跨越|替代方案)/
@@ -335,6 +342,23 @@ export function classifyQuestionType(input: QuestionTypeInput): QuestionType {
   if (FACT.test(core)) {
     // 是非句式问的是具体技术对象时，要给技术题的预算，见 TECHNICAL_OBJECT
     if (TECHNICAL_OBJECT.test(core)) return 'technical'
+    /**
+     * 多问句**绝不能**判 fact（2026-11-10 Q24/Q26 事故）。
+     *
+     * 「手头有没有 offer？为什么不去？」被 FACT 命中成 fact，于是：
+     *   · `QUESTION_TYPE_BLOCKS.fact` 明写「One sentence」；
+     *   · `LENGTH_INSTRUCTIONS.fact` 明写「≤60 字，一句话」；
+     *   · 更要命的是 `MULTI_PART_TYPES` 把 fact 排除了，用户消息里**根本没有**
+     *     `REQUIRED PARTS` 的 1./2. 骨架（那条排除规则的注释写的是「强行编号
+     *     只会把 20 字变成 60 字」，对单问句成立，对两问句是灾难）。
+     * 三条叠起来，模型只答「目前没有 offer」，第二问恒常消失，实测 35–89 字。
+     *
+     * fit / behavioral 都在 MULTI_PART_TYPES 里，改完题型就自动拿到编号骨架，
+     * 不需要动提示词静态前缀。
+     */
+    if (extractExplicitParts(text).length >= 2) {
+      return MOTIVATION_TOPIC.test(core) ? 'fit' : 'behavioral'
+    }
     return 'fact'
   }
   if (INTRO.test(core)) return 'intro'
@@ -1037,6 +1061,35 @@ export function countNumberedItems(text: string): number {
 export function shouldRetryCompletion(text: string, expectedParts: number): boolean {
   if (expectedParts < 2) return false
   return countAnswerChars(text) < 120 || countNumberedItems(text) < expectedParts
+}
+
+/**
+ * 哪些题型的多分项答案值得花一次重试去「补全」。
+ *
+ * design 是老规矩；fit / behavioral 是 2026-11-10 加的——它们的类型块
+ * （three beats / STAR one story）会跟编号骨架抢指令，模型偶发把「1.」漏写，
+ * 只剩「2.」。其余题型的骨架实测稳定，不为格式多花一次模型请求。
+ */
+export const COMPLETION_RETRY_TYPES: ReadonlySet<QuestionType> = new Set([
+  'design',
+  'fit',
+  'behavioral'
+])
+
+/** 抽成纯函数，好让主进程的「要不要补一次」能被单测钉住 */
+export function shouldRetryMultiPart(
+  questionType: QuestionType,
+  expectedParts: number,
+  text: string
+): boolean {
+  if (expectedParts < 2 || !COMPLETION_RETRY_TYPES.has(questionType)) return false
+  if (questionType === 'design') return shouldRetryCompletion(text, expectedParts)
+  /**
+   * fit / behavioral 只补「编号项不足」，不用 design 的 120 字下限：
+   * 「1. 没有 offer。2. 方向不对。」只有二十几字，但两问都答了、格式也对，
+   * 为一个短而完整的 HR 答案再发一次请求纯属浪费。
+   */
+  return countNumberedItems(text) < expectedParts
 }
 
 /**

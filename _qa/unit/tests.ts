@@ -68,6 +68,7 @@ import { loadPresetsFromDir } from '../../src/main/knowledge/presetFiles'
 import {
   ANSWER_REPEAT_THRESHOLD,
   classifyUtterance,
+  detectDuplicateQuestion,
   DUPLICATE_THRESHOLD,
   isImmediateQuestion,
   isCompleteUtterance,
@@ -2196,6 +2197,59 @@ async function main(): Promise<void> {
   ok('重试已正常 → accept', decideClarificationAction('我按温度约束那条线来说', true) === 'accept')
   ok('重试上限为 1', MAX_CLARIFICATION_RETRIES === 1)
   ok('兜底话术本身不触发澄清检测', isClarificationReply(CLARIFICATION_FALLBACK) === false)
+
+  /* ---------- I-7b. duplicate 判定收紧 + 多问句不落 fact（2026-11-10） ---------- */
+  ok('问题重复阈值收紧到 0.88', DUPLICATE_THRESHOLD === 0.88, `${DUPLICATE_THRESHOLD}`)
+  ok(
+    '逐字重复仍判 duplicate',
+    detectDuplicateQuestion('你先简单自我介绍一下呗。', [
+      '你先简单自我介绍一下呗'
+    ]).duplicate === true
+  )
+  ok(
+    '少个主语的合法重复仍判 duplicate',
+    detectDuplicateQuestion('请做一下自我介绍', ['做一下自我介绍']).duplicate === true
+  )
+  ok(
+    '新增并列问句绝不判 duplicate',
+    detectDuplicateQuestion('手头有没有 offer？为什么不去？', ['手头有没有 offer？'], 0.3)
+      .reason === 'new-question'
+  )
+  ok(
+    '具体项目名不同不判 duplicate',
+    detectDuplicateQuestion(
+      '请详细讲讲你在 Trinity 这个项目里负责的架构设计、遇到的最大困难以及最后怎么验证效果的',
+      ['请详细讲讲你在 AgentDeck 这个项目里负责的架构设计、遇到的最大困难以及最后怎么验证效果的'],
+      0.3
+    ).reason === 'different-topic'
+  )
+  ok(
+    'Q24 判 fit、Q26 判 behavioral（不再是 fact 60 字）',
+    classifyQuestionType({
+      text: '手头有没有 offer？为什么不去？',
+      isDuplicate: false,
+      hasScreenshot: false
+    }) === 'fit' &&
+      classifyQuestionType({
+        text: '有没有欣赏的企业家？为什么？',
+        isDuplicate: false,
+        hasScreenshot: false
+      }) === 'behavioral'
+  )
+  ok(
+    'Q24 拿到 REQUIRED PARTS 编号骨架',
+    buildQuestionPrompt('手头有没有 offer？为什么不去？', 'zh-CN', 'python', 'fit').includes(
+      'REQUIRED PARTS'
+    )
+  )
+  ok(
+    '单问句仍然判 fact，不误伤成 200 字长答',
+    classifyQuestionType({
+      text: '你什么时候毕业？',
+      isDuplicate: false,
+      hasScreenshot: false
+    }) === 'fact'
+  )
 
   /* ---------- I-8. 按句硬截断 ---------- */
   ok('短文本不截断', trimToCharBudget('我做过储能调度。', 60).trimmed === false)

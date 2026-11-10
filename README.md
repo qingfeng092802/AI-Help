@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.16-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.17-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
@@ -129,11 +129,18 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 
 提示板页有「屏幕共享时隐藏提示板」开关（默认关闭）。开启后，主窗口和提示板都会设置内容保护（Windows 上对应 `WDA_EXCLUDEFROMCAPTURE`），对 Zoom / Teams / 腾讯会议这类系统级画面捕获有效；手机拍屏、外接采集卡不在防护范围内。
 
+## 2.0.17 修复（多问句漏答 / duplicate 判定收紧）
+
+- **[classifier] 诊断日志**：每题留下当前问题、上一轮问题、最像的历史问题、相似度与判定理由，离线回放不用重跑模型就能核对判定链。
+- **duplicate 判定收紧**：阈值 0.75 → 0.88，并改成结构化判定——只有「标点清理后完全相同」或「近乎逐字重复」才算；新增并列问句 / 新疑问词 / 具体项目名不同，三条硬否决一律判新问题。
+- **多问句不再落 `fact`**：Q24「有没有 offer？为什么不去？」和 Q26「有没有欣赏的企业家？为什么？」原来被判成 `fact`（60 字、一句话），而 `fact` 被 `MULTI_PART_TYPES` 排除，用户消息里**根本没有** `REQUIRED PARTS` 编号骨架，第二问恒常消失。现在分别判 `fit` / `behavioral`，自动拿到 1. 2. 骨架；编号项不足时补一次生成。
+- 单测 982 / 982（legacy）+ 171 / 171（Vitest），e2e 26 / 26。完整四段式记录见 [更新日志](CHANGELOG.md)。
+
 ## 2.0.16 修复（超长答案不再上提示板）
 
 - **代码块不再无条件绕过字数预算**：一条 design 题（预算 500 字）的真实答案写了 716 字正文 + **1877 字 Python 代码**，总计 2631 字，只因为含代码围栏就被整段放行，还带着被 `max_tokens` 掐断的半句。现在超过预算 3 倍时丢掉代码块、只留能念出口的正文（`2631 → 706` 字），正文不足 120 字时才判定「代码就是答案主体」并保持原样。
 - **另两条「预算可被绕过」的入口一并封掉**：编号项保护锁与「整段无停顿符」兜底原来都能放行任意倍数，现在同用 2 倍上界。正常多分项答案（1.2–1.5 倍）不受影响。
-- 单测 974 / 974（legacy）+ 150 / 150（Vitest），e2e 26 / 26。完整四段式记录见 [更新日志](CHANGELOG.md)。
+- 单测 974 / 974（legacy）+ 150 / 150（Vitest），e2e 26 / 26。
 
 ## 2.0.15 修复（工程债清理）
 
@@ -248,11 +255,11 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 
 ### 直接用
 
-打包后的安装包在 `dist/InterviewAssistant-2.0.16-win-x64.exe`，免安装版是 `dist/InterviewAssistant-2.0.16-portable.exe`。`dist/` 不入库，需要在本地构建。
+打包后的安装包在 `dist/InterviewAssistant-2.0.17-win-x64.exe`，免安装版是 `dist/InterviewAssistant-2.0.17-portable.exe`。`dist/` 不入库，需要在本地构建。
 
 程序未做代码签名（个人项目），首次运行 Windows SmartScreen 可能提示「已保护你的电脑」：点【更多信息】→【仍要运行】。
 
-静默安装：`InterviewAssistant-2.0.16-win-x64.exe /S`，请在 PowerShell 或 CMD 中执行；Git Bash 会把 `/S` 当成路径转换，导致进入安装向导。
+静默安装：`InterviewAssistant-2.0.17-win-x64.exe /S`，请在 PowerShell 或 CMD 中执行；Git Bash 会把 `/S` 当成路径转换，导致进入安装向导。
 
 ### 从源码
 
@@ -322,8 +329,8 @@ NESER STORES      -> vector store
 
 | 判据 | 范围 / 方法 | 读数 | 日期 |
 | --- | --- | --- | --- |
-| 单测（legacy） | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 974 / 974 | 2026-11-10 |
-| 单测（Vitest） | `npm run test:unit`，shared 层纯函数 | 150 / 150 | 2026-11-10 |
+| 单测（legacy） | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 982 / 982 | 2026-11-10 |
+| 单测（Vitest） | `npm run test:unit`，shared 层纯函数 | 171 / 171 | 2026-11-10 |
 | UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 26 / 26 | 2026-11-10 |
 | 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |
@@ -407,8 +414,8 @@ src/
 ## 开发与测试
 
 ```bash
-node _qa/unit/run.cjs          # legacy 断言集，974 条
-npm run test:unit              # Vitest，shared 层纯函数，150 条
+node _qa/unit/run.cjs          # legacy 断言集，982 条
+npm run test:unit              # Vitest，shared 层纯函数，171 条
 npm run build && npm run test:e2e
 ```
 

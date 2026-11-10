@@ -19,6 +19,7 @@ import { ASK_COMMAND_LABELS, type AskCommand } from '../shared/askCommands'
 import {
   ANSWER_REPEAT_THRESHOLD,
   classifyUtterance,
+  detectDuplicateQuestion,
   DUPLICATE_THRESHOLD,
   isShortFollowUpOrPrompt,
   questionSimilarity
@@ -41,7 +42,7 @@ import {
   QUESTION_BUDGETS,
   resolveQuestionType,
   SHORT_INTRO_CHARS,
-  shouldRetryCompletion,
+  shouldRetryMultiPart,
   stripClosingClarifyingQuestion,
   TECH_DEEP_MAX_CHARS,
   tidyAnswerTail,
@@ -1062,10 +1063,35 @@ function registerAiHandlers(): void {
          * 不做「直接跳过」—— 面试官重复问往往是因为没听清，跳过会让候选人彻底沉默；
          * 改成只答增量，并允许在开头纠正对方听错的地方。
          */
-        const repeated = recentTurns
-          .slice(-3)
-          .reverse()
-          .find((turn) => questionSimilarity(askedQuestion, turn.question) >= DUPLICATE_THRESHOLD)
+        const recentCandidates = recentTurns.slice(-3).reverse()
+        /**
+         * 2026-11-10：从「一个 Dice 分数」换成结构化判定
+         * （逐字相同 / 新增并列问句 / 具体名词不同三条硬否决），见
+         * `detectDuplicateQuestion`。此前 0.75 会把「有没有 offer？」
+         * 和「有没有 offer？为什么不去？」判成同一题。
+         */
+        const duplicateVerdict = detectDuplicateQuestion(
+          askedQuestion,
+          recentTurns.map((turn) => turn.question)
+        )
+        const repeated = duplicateVerdict.duplicate
+          ? recentCandidates.find((turn) => turn.question === duplicateVerdict.matched)
+          : undefined
+
+        /**
+         * [classifier] 诊断行：duplicate 误判会污染整场评测，必须能回溯「为什么」。
+         *
+         * 保留 current / previous / bestMatched / score / reason 五项，离线回放
+         * 不重跑模型也能验证判定链。注意 500 字上限，JSON 串只留问题原文。
+         */
+        writeDiagLog(
+          `[classifier] decision=${duplicateVerdict.duplicate ? 'duplicate' : 'new'}` +
+            ` reason=${duplicateVerdict.reason} best=${duplicateVerdict.score.toFixed(3)}` +
+            ` threshold=${DUPLICATE_THRESHOLD}` +
+            ` current=${JSON.stringify(askedQuestion)}` +
+            ` previous=${JSON.stringify(recentTurns.at(-1)?.question ?? '')}` +
+            ` bestMatched=${JSON.stringify(duplicateVerdict.matched)}`
+        )
 
         /**
          * 上一题的问题文本。三处要用，先算出来：
@@ -1114,6 +1140,10 @@ function registerAiHandlers(): void {
           hasScreenshot: false,
           previousText: anchorQuestion
         })
+        writeDiagLog(
+          `[classifier] type=${questionType} repeatAsIncrement=${repeatAsIncrement}` +
+            ` continuation=${continuation}`
+        )
 
         /**
          * 知识库命中检测。
@@ -1612,14 +1642,21 @@ function registerAiHandlers(): void {
 
           /**
            * 短答重试：Q9 出现过一次 79 字、只写 3/4 个编号项就早停。
-           * 只对 design 多分项触发，**本处**最多补一次，且只有候选更长/更完整才采用。
+           * 最多补一次，且只有候选更长/更完整才采用。
            * 它排在全局预算的最后一位：预算被 clarification/continuation 用光时，
            * 这里会被跳过并留下 `[retry_budget] skip=completion` 日志。
+           *
+           * 2026-11-10：从「只对 design」扩到 fit / behavioral 的多问句。
+           * Q24「有没有 offer？为什么不去？」改成 fit 后两问都答了，但 30 题
+           * 全量回放里模型把首项的「1.」漏写了，只剩「2.」——内容齐、格式残。
+           * 只对这两类加，是因为它们的类型块（three beats / STAR）本来就会跟
+           * 编号骨架抢指令；design / technical 的骨架实测稳定，不必多花一次请求。
            */
-          const needsCompletionRetry =
-            questionType === 'design' &&
-            explicitPartCount >= 2 &&
-            shouldRetryCompletion(answer, explicitPartCount)
+          const needsCompletionRetry = shouldRetryMultiPart(
+            questionType,
+            explicitPartCount,
+            answer
+          )
           if (needsCompletionRetry && spendRetry('completion')) {
             writeDiagLog(
               `[completion_retry] type=${questionType} parts=${explicitPartCount} ` +

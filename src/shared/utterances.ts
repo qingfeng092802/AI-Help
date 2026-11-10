@@ -294,8 +294,126 @@ export function questionSimilarity(a: string, b: string): number {
   return (2 * intersection) / (x.size + y.size)
 }
 
-/** 判定为「同一问题」的阈值 */
-export const DUPLICATE_THRESHOLD = 0.75
+/**
+ * 判定为「同一问题」的阈值。
+ *
+ * 2026-11-10 从 0.75 提到 0.88：0.75 会把「手头有没有 offer？为什么不去？」
+ * 和「手头有没有 offer？」判成同一题（实测 Dice **0.783**）——后半问被整段吞掉。
+ * 实测合法重复仍在阈值内：
+ *   逐字重复 1.000 / 「请做一下自我介绍」vs「做一下自我介绍」0.923 /
+ *   「再讲一遍你做过的项目」vs「讲一遍你做过的项目」0.941。
+ * 而真正的不同问题（Q24 vs Q26、Trinity vs AgentDeck）都在 0.32 以下。
+ *
+ * 代价：换语序的重复（「做一下自我介绍」vs「请再做一次自我介绍」0.571）
+ * 不再由这里捕获。这是可接受的——intro / project 本来就不降级成 duplicate
+ * （见 `resolveQuestionType`），少判一次只会得到完整重讲，不会得到半句答案。
+ */
+export const DUPLICATE_THRESHOLD = 0.88
+
+/** 疑问信号：出现「上一题没有的新疑问词」就说明这是新问题，不是复述 */
+const QUESTION_MARKER =
+  /(有没有|是不是|能不能|会不会|为什么|为啥|怎么|怎样|如何|什么|哪些|哪个|多少|吗|呢|吧)/g
+/** 并列问句切分：问号 / 分号 / 句号都算一问 */
+const CLAUSE_SPLIT = /[？?；;。！!]+/
+/** 具体名词（项目名、技术名）：两题各有一个、且完全不同时不能算同一题 */
+const NAMED_ENTITY = /[A-Za-z][A-Za-z0-9+#.]{1,}/g
+
+function questionClauses(text: string): string[] {
+  return String(text ?? '')
+    .split(CLAUSE_SPLIT)
+    .map((clause) => clause.trim())
+    .filter(Boolean)
+}
+
+function questionMarkers(text: string): Set<string> {
+  return new Set(String(text ?? '').match(QUESTION_MARKER) ?? [])
+}
+
+function namedEntities(text: string): Set<string> {
+  return new Set(
+    (String(text ?? '').match(NAMED_ENTITY) ?? []).map((entity) => entity.toLowerCase())
+  )
+}
+
+export interface DuplicateVerdict {
+  duplicate: boolean
+  /** 与最像的那条历史问题的相似度；没有候选时为 0 */
+  score: number
+  /** 最像的那条历史问题原文（没命中时也填，供日志解释「差一点就撞上」） */
+  matched: string
+  reason: 'identical' | 'near-identical' | 'new-question' | 'different-topic' | 'no-match'
+}
+
+/**
+ * 「这是不是上一题的重复提问」——比光看一个 Dice 分数严格。
+ *
+ * 三条硬否决（优先级高于相似度）：
+ *  1. 标点清理后**完全相同** → 直接 duplicate（唯一无条件通道）；
+ *  2. 当前题比命中题**多出并列问句 / 多出疑问词** → 新问题；
+ *     例：「手头有没有 offer？」→「手头有没有 offer？为什么不去？」
+ *  3. 两题只共享「项目 / 经历」这类壳词，具体名词不同（Trinity vs AgentDeck）
+ *     → 不同题。
+ *
+ * `recentQuestions` 按时间正序传入，内部只看最近 3 条、从新到旧找，
+ * 与 `ipc.ts` 原来的 `slice(-3).reverse()` 口径一致。
+ */
+export function detectDuplicateQuestion(
+  current: string,
+  recentQuestions: string[],
+  threshold: number = DUPLICATE_THRESHOLD
+): DuplicateVerdict {
+  const asked = normalizeForCompare(current)
+  const candidates = recentQuestions
+    .slice(-3)
+    .reverse()
+    .map((raw) => ({
+      raw,
+      norm: normalizeForCompare(raw),
+      score: questionSimilarity(current, raw)
+    }))
+  if (!asked || !candidates.length) {
+    return { duplicate: false, score: 0, matched: '', reason: 'no-match' }
+  }
+
+  const exact = candidates.find((candidate) => candidate.norm === asked)
+  if (exact) return { duplicate: true, score: 1, matched: exact.raw, reason: 'identical' }
+
+  const best = candidates.reduce((left, right) => (right.score > left.score ? right : left))
+  if (best.score < threshold) {
+    return { duplicate: false, score: best.score, matched: best.raw, reason: 'no-match' }
+  }
+
+  const currentClauses = questionClauses(current)
+  const bestClauses = questionClauses(best.raw)
+  const newMarkers = [...questionMarkers(current)].filter(
+    (marker) => !questionMarkers(best.raw).has(marker)
+  )
+  if (currentClauses.length > bestClauses.length || (currentClauses.length >= 2 && newMarkers.length)) {
+    return {
+      duplicate: false,
+      score: best.score,
+      matched: best.raw,
+      reason: 'new-question'
+    }
+  }
+
+  const currentEntities = namedEntities(current)
+  const bestEntities = namedEntities(best.raw)
+  if (
+    currentEntities.size &&
+    bestEntities.size &&
+    [...currentEntities].every((entity) => !bestEntities.has(entity))
+  ) {
+    return {
+      duplicate: false,
+      score: best.score,
+      matched: best.raw,
+      reason: 'different-topic'
+    }
+  }
+
+  return { duplicate: true, score: best.score, matched: best.raw, reason: 'near-identical' }
+}
 
 /**
  * 连续追问时，判定「这段答案和上一段几乎重复」的阈值。

@@ -1261,9 +1261,27 @@ function buildMultiPartDirective(rawText: string, questionType: QuestionType): s
       `and only then start the numbered points. If a TECH PARSE block appears above, do the tech parse first, ` +
       `then this dimension sentence, then 「1.」.\n`
     : ''
+  const structuralOverride =
+    questionType === 'fit' || questionType === 'behavioral'
+      ? `- The numbered skeleton above OVERRIDES any structure named in the question-type block ` +
+        `(STAR / three beats / one story). Do not merge the parts into prose. ` +
+        `Keep each point short and spoken — this is still a live interview, not a written memo.\n`
+      : ''
   return `\n\nREQUIRED PARTS — this question explicitly contains ${parts.length} items. ` +
     `Produce exactly ${parts.length} numbered points, in this order:\n${skeleton}\n\n` +
     `MANDATORY FORMAT:\n` +
+    /**
+     * 非 design 题型的类型块会跟编号骨架抢指令：fit 写「three beats」、
+     * behavioral 写「STAR, one story」、fact 写「one sentence」。
+     * 2026-11-10 真实回放：Q24 判 fit 后两问都答了，却写成了两段散文，
+     * 编号骨架形同虚设。这里在**用户消息**（动态段，不动 KV 前缀）里明写
+     * 覆盖关系，让「逐项编号」赢过类型块的结构示范。
+     *
+     * 只对 fit / behavioral 加，design / technical / concept / general 的
+     * 用户消息保持逐字不变——那些题型的编号骨架本来就没被类型块压制，
+     * 不该为了修 Q24 把整场 30 题的输出形态都搅动一遍。
+     */
+    structuralOverride +
     `${openingRule}` +
     `- Start the numbered body with 「1.」 (after the required opening sentence). Every item above must appear as its own numbered point; never merge two items into one paragraph.\n` +
     `- Each point names at least one concrete action; add a short basis or acceptance check (how you know it worked) when space allows.\n` +

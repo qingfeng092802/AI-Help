@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.16-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.17-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
@@ -128,6 +128,13 @@ The overlay is shown with `showInactive()`: clicking it does not push the interv
 | `Alt+Shift+M` / `S` / `X` | Microphone / system audio / mute |
 
 The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
+
+## Fixes in 2.0.17 (multi-part answers no longer drop the second question)
+
+- **`[classifier]` trace**: every question now logs the current text, the previous question, the closest historical question, the similarity score and the decision reason, so the classifier chain can be replayed without calling the model.
+- **Stricter duplicate detection**: threshold 0.75 → 0.88 plus a structured verdict. Only punctuation-normalised identical strings or near-verbatim repeats count; a new parallel clause, a new interrogative, or a different project name (Trinity vs AgentDeck) vetoes the match.
+- **Multi-part questions no longer land on `fact`**: Q24 ("Any offers? Why not take them?") and Q26 were classified as `fact` (60 chars, one sentence), and `fact` is excluded from `MULTI_PART_TYPES` — so the user message contained **no** `REQUIRED PARTS` skeleton and the second question was always dropped. They now resolve to `fit` / `behavioral` and get the `1. 2.` skeleton; a missing numbered item triggers one completion attempt.
+- Unit tests 982 / 982 (legacy) + 171 / 171 (Vitest), e2e 26 / 26. Full record in [CHANGELOG.md](CHANGELOG.md).
 
 ## Fixes in 2.0.16 (over-long answers no longer reach the panel)
 
@@ -248,11 +255,11 @@ Built-in interview material and one-click self-intro:
 
 ### Install
 
-The packaged installer is `dist/InterviewAssistant-2.0.16-win-x64.exe`; the portable build is `dist/InterviewAssistant-2.0.16-portable.exe`. `dist/` is not tracked, so build it locally.
+The packaged installer is `dist/InterviewAssistant-2.0.17-win-x64.exe`; the portable build is `dist/InterviewAssistant-2.0.17-portable.exe`. `dist/` is not tracked, so build it locally.
 
 The binary is unsigned (a personal project), so Windows SmartScreen may warn once: "More info" → "Run anyway".
 
-Silent install: `InterviewAssistant-2.0.16-win-x64.exe /S`, run it from PowerShell or CMD. Git Bash converts `/S` into a path and drops you into the installer wizard instead.
+Silent install: `InterviewAssistant-2.0.17-win-x64.exe /S`, run it from PowerShell or CMD. Git Bash converts `/S` into a path and drops you into the installer wizard instead.
 
 ### From source
 
@@ -322,8 +329,8 @@ One term per line, `Chinese=English` or `Chinese | English`; the paired form reg
 
 | Check | Scope / method | Reading | Date |
 | --- | --- | --- | --- |
-| Unit tests (legacy) | `node _qa/unit/run.cjs`, pure logic and the data layer | 974 / 974 | 2026-11-10 |
-| Unit tests (Vitest) | `npm run test:unit`, shared pure functions | 150 / 150 | 2026-11-10 |
+| Unit tests (legacy) | `node _qa/unit/run.cjs`, pure logic and the data layer | 982 / 982 | 2026-11-10 |
+| Unit tests (Vitest) | `npm run test:unit`, shared pure functions | 171 / 171 | 2026-11-10 |
 | UI e2e | Playwright driving real Electron, AI via a local stub | 26 / 26 | 2026-11-10 |
 | Knowledge-base cache | 1000 entries × 5000 chars, hot path | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 fallback | 20 paraphrased questions + 10 unrelated negatives | miss 45% → 5%, false recalls 0 / 10 | 1.0.27 |
