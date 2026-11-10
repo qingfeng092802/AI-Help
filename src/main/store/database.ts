@@ -220,7 +220,7 @@ export class Database {
   updateEntry(
     kbId: string,
     entryId: string,
-    patch: Partial<Pick<KnowledgeEntry, 'title' | 'content' | 'aliases' | 'isEnabled'>>
+    patch: Partial<Pick<KnowledgeEntry, 'title' | 'content' | 'aliases' | 'isEnabled' | 'verbatim'>>
   ): KnowledgeEntry | null {
     const kb = this.data.knowledgeBases.find((item) => item.id === kbId)
     const entry = kb?.entries.find((item) => item.id === entryId)
@@ -230,6 +230,7 @@ export class Database {
     // 别名单独洗一遍：渲染进程传什么都不能全信，空串别名会命中一切
     if (patch.aliases !== undefined) entry.aliases = normalizeAliases(patch.aliases)
     if (patch.isEnabled !== undefined) entry.isEnabled = patch.isEnabled
+    if (patch.verbatim !== undefined) entry.verbatim = patch.verbatim
     entry.updatedAt = Date.now()
     if (kb) kb.updatedAt = entry.updatedAt
     this.markDirty()

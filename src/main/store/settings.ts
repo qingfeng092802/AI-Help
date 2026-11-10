@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import type { AppSettings } from '../../shared/types'
 import { DEFAULT_SPEAKER_GATING } from '../../shared/speakerGate'
+import { DEFAULT_ENABLE_BM25 } from '../../shared/kbLimits'
 
 /** 默认设置。dataDir 在 app ready 后才能求值，故用函数生成。 */
 export function defaultSettings(): AppSettings {
@@ -25,8 +26,8 @@ export function defaultSettings(): AppSettings {
     hiddenFromScreenCapture: false,
     // 实验性：部分环境系统回环电平读不到会误拦截，默认关闭
     speakerGating: DEFAULT_SPEAKER_GATING,
-    // 实验性：BM25 兜底检索，默认关闭
-    enableBM25: false,
+    // 实验性：BM25 兜底检索。默认值来自 shared/kbLimits，与测试同一事实源
+    enableBM25: DEFAULT_ENABLE_BM25,
     overlayOpaque: false,
     // 置顶是默认行为（原版也是），但用户可以关掉，关掉之后必须记住
     overlayPinned: true,

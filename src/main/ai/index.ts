@@ -1,4 +1,11 @@
-import { normalizeAPIBase, PROVIDERS } from '../../shared/providers'
+import { modelSupportsVision, normalizeAPIBase, PROVIDERS } from '../../shared/providers'
+import {
+  formatTokenUsageLine,
+  parseAnthropicUsage,
+  parseGeminiUsage,
+  parseOpenAIUsage,
+  type TokenUsage
+} from '../../shared/tokenUsage'
 import type { APIConfig, AIProvider } from '../../shared/types'
 
 /**
@@ -177,6 +184,26 @@ interface StreamOptions {
   cacheLabel?: string
   /** 评分等需要可复现的场景传 0 */
   temperature?: number
+  /** 拿到本轮 token 用量时回调；provider 不返回用量时不会被调用 */
+  onUsage?: (usage: TokenUsage) => void
+}
+
+/**
+ * 打一行统一用量日志，并转发给调用方。
+ *
+ * 三家 provider 的用量字段名都不一样（见 `shared/tokenUsage.ts`），
+ * 统一在 `parseXxxUsage` 里归一化，这里只负责"有没有值"和"输出"。
+ * `usage` 为 null 表示响应里确实没有用量——此时**什么都不打**，
+ * 避免出现 `in=0` 这种看起来像统计坏了的噪声行。
+ */
+function emitUsage(
+  usage: TokenUsage | null,
+  label: string,
+  onUsage?: (usage: TokenUsage) => void
+): void {
+  if (!usage) return
+  console.info(formatTokenUsageLine(usage, label))
+  onUsage?.(usage)
 }
 
 /**
@@ -255,8 +282,10 @@ async function streamOpenAICompatible(options: StreamOptions): Promise<string> {
     }
   })
 
-  const cacheLine = formatCacheUsage(usage, options.cacheLabel ?? config.provider)
+  const usageLabel = options.cacheLabel ?? config.provider
+  const cacheLine = formatCacheUsage(usage, usageLabel)
   if (cacheLine) console.info(cacheLine)
+  emitUsage(parseOpenAIUsage(usage), usageLabel, options.onUsage)
 
   const text = full.trim()
   if (!text) throw new AIError('AI 返回为空，请检查模型名称、API Key 或 API 地址。')
@@ -301,9 +330,27 @@ async function streamClaude(options: StreamOptions): Promise<string> {
   if (!response.ok) throw new AIError(await readError(response, 'Claude API 请求失败'))
 
   let full = ''
+  /**
+   * Anthropic 的用量分两处到达，缺一不可：
+   *   · `message_start` 带输入侧（input / cache_read / cache_creation），
+   *     此时 `output_tokens` 还是 0；
+   *   · `message_delta` 带累计的 `output_tokens`。
+   * 所以先收 start、再用 delta 合并覆盖。只取其中一个都会少一半数据。
+   */
+  let usageRaw: Record<string, unknown> | null = null
+  const asRecord = (value: unknown): Record<string, unknown> | null =>
+    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null
+
   await consumeSSE(response, (payload) => {
     try {
       const json = JSON.parse(payload)
+      if (json?.type === 'message_start') {
+        const startUsage = asRecord(json?.message?.usage)
+        if (startUsage) usageRaw = { ...startUsage }
+      } else if (json?.type === 'message_delta') {
+        const deltaUsage = asRecord(json?.usage)
+        if (deltaUsage) usageRaw = { ...(usageRaw ?? {}), ...deltaUsage }
+      }
       if (json?.type === 'content_block_delta' && typeof json?.delta?.text === 'string') {
         full += json.delta.text
         onToken(json.delta.text)
@@ -315,6 +362,7 @@ async function streamClaude(options: StreamOptions): Promise<string> {
       /* ignore */
     }
   })
+  emitUsage(parseAnthropicUsage(usageRaw), options.cacheLabel ?? 'claude', options.onUsage)
 
   const text = full.trim()
   if (!text) throw new AIError('Claude 返回为空，请检查模型名称或 API Key。')
@@ -350,9 +398,14 @@ async function streamGemini(options: StreamOptions): Promise<string> {
   if (!response.ok) throw new AIError(await readError(response, 'Gemini API 请求失败'))
 
   let full = ''
+  /** Gemini 的用量在 `usageMetadata` 里，每个 chunk 都可能带，取最后一个即为累计值 */
+  let usageRaw: Record<string, unknown> | null = null
   await consumeSSE(response, (payload) => {
     try {
       const json = JSON.parse(payload)
+      if (json?.usageMetadata && typeof json.usageMetadata === 'object') {
+        usageRaw = json.usageMetadata as Record<string, unknown>
+      }
       // 一个候选的文本可能被拆进多个 parts，只取 parts[0] 会**静默丢字**；
       // 这里把该候选的所有 part 文本拼起来。
       const parts = json?.candidates?.[0]?.content?.parts
@@ -371,6 +424,7 @@ async function streamGemini(options: StreamOptions): Promise<string> {
       /* ignore */
     }
   })
+  emitUsage(parseGeminiUsage(usageRaw), options.cacheLabel ?? 'gemini', options.onUsage)
 
   const result = full.trim()
   if (!result) throw new AIError('Gemini 返回为空，请检查模型名称或 API Key。')
@@ -394,6 +448,8 @@ export interface StreamCallbacks {
   cacheLabel?: string
   /** 评分等需要可复现的场景传 0 */
   temperature?: number
+  /** 拿到本轮 token 用量时回调；provider 不返回用量时不会被调用 */
+  onUsage?: (usage: TokenUsage) => void
 }
 
 /**
@@ -418,7 +474,8 @@ export async function streamResponse(
     onToken: callbacks.onToken,
     signal: callbacks.signal,
     cacheLabel: callbacks.cacheLabel,
-    temperature: callbacks.temperature
+    temperature: callbacks.temperature,
+    onUsage: callbacks.onUsage
   }
   let text: string
   switch (config.provider) {
@@ -482,7 +539,11 @@ export async function testConnection(config: APIConfig): Promise<string> {
   }
 }
 
-export function providerSupportsVision(provider: AIProvider): boolean {
-  return PROVIDERS[provider].supportsVision
+/**
+ * 兼容旧签名：不传 model 时按该服务商的默认模型判定。
+ * 截图问答请直接调用 modelSupportsVision(config.provider, config.model)。
+ */
+export function providerSupportsVision(provider: AIProvider, model?: string): boolean {
+  return modelSupportsVision(provider, model ?? PROVIDERS[provider].defaultModel)
 }
 

@@ -34,6 +34,30 @@ export default function KnowledgePage(): JSX.Element {
     [knowledgeBases, selectedId]
   )
 
+  /**
+   * 重名知识库计数。
+   *
+   * 列表副标题本来就有「条目数 · 更新日期」，两个同名库通常还能靠这两项分开。
+   * 分不开的只剩「同名 + 条目数相同 + 同一天更新」这一种——那时两行长得一模一样，
+   * 选中哪个纯靠猜。而选错库不是显示问题：面试时检索会拿另一套资料去答，
+   * 属于**静默错误**（答案本身通顺，只是用了错的知识）。
+   *
+   * 所以重名时额外加一个标记，并把副标题的日期换成创建时间（精确到分钟）——
+   * 用 `updatedAt` 不行，两个库如果同时被编辑过，它反而会一起变。
+   */
+  const duplicateNames = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const kb of knowledgeBases) {
+      const key = kb.name.trim()
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    const dup = new Set<string>()
+    for (const [name, count] of counts) {
+      if (count > 1) dup.add(name)
+    }
+    return dup
+  }, [knowledgeBases])
+
   const selectedEntry = useMemo(
     () => selected?.entries.find((entry) => entry.id === selectedEntryId) ?? null,
     [selected, selectedEntryId]
@@ -96,7 +120,13 @@ export default function KnowledgePage(): JSX.Element {
   }
 
   const updateEntry = async (
-    patch: { title?: string; content?: string; aliases?: string[]; isEnabled?: boolean }
+    patch: {
+      title?: string
+      content?: string
+      aliases?: string[]
+      isEnabled?: boolean
+      verbatim?: boolean
+    }
   ): Promise<void> => {
     if (!selected || !selectedEntry) return
     const entry = (await window.api.kb.updateEntry(
@@ -236,9 +266,27 @@ export default function KnowledgePage(): JSX.Element {
                   : 'border-transparent bg-app-border/[0.03] hover:bg-app-surface-2'
               }`}
             >
-              <span className="block truncate text-sm font-medium">{kb.name}</span>
+              <span className="flex items-center gap-1.5">
+                <span className="block min-w-0 truncate text-sm font-medium">{kb.name}</span>
+                {duplicateNames.has(kb.name.trim()) && (
+                  <span
+                    className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] leading-none text-amber-400"
+                    title="存在同名知识库。副标题显示创建时间（精确到分钟）以便区分——选错库会让答题检索到另一套资料。"
+                  >
+                    同名
+                  </span>
+                )}
+              </span>
               <span className="mt-0.5 block truncate text-xs text-app-muted">
-                {kb.entries.length} 条 · {new Date(kb.updatedAt).toLocaleDateString('zh-CN')}
+                {kb.entries.length} 条 ·{' '}
+                {duplicateNames.has(kb.name.trim())
+                  ? new Date(kb.createdAt).toLocaleString('zh-CN', {
+                      month: '2-digit',
+                      day: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit'
+                    })
+                  : new Date(kb.updatedAt).toLocaleDateString('zh-CN')}
               </span>
             </button>
           ))}
@@ -380,6 +428,19 @@ export default function KnowledgePage(): JSX.Element {
                 className={selectedEntry.isEnabled ? 'pill-success' : 'pill-muted'}
               >
                 {selectedEntry.isEnabled ? '已启用' : '已停用'}
+              </button>
+              {/*
+                逐字作答：命中这条时原样输出正文，不经过模型。
+                自我介绍这类逐字打磨过的稿子必须开；八股类条目开着会念出
+                书面语和 markdown，所以默认关、逐条决定。
+              */}
+              <button
+                type="button"
+                onClick={() => void updateEntry({ verbatim: !selectedEntry.verbatim })}
+                className={selectedEntry.verbatim ? 'pill-success' : 'pill-muted'}
+                title="开启后命中该条目时原样输出正文，一个字都不改；关闭则由模型按要点重讲"
+              >
+                {selectedEntry.verbatim ? '逐字作答' : '模型改写'}
               </button>
               <span className="text-xs text-app-muted">
                 {new Date(selectedEntry.updatedAt).toLocaleString('zh-CN')}

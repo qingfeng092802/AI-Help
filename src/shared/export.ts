@@ -9,6 +9,8 @@
 
 import type { ConversationTurn, InterviewSession } from './types'
 import { averageAnsweredScore, DIMENSION_MAX, MOCK_DIMENSIONS, scoreBand } from './mock'
+import { formatAnswerOutline } from './answerOutline'
+import { sanitizeInterviewContext } from './contextSanitizer'
 
 export type ExportFormat = 'md' | 'txt' | 'json'
 
@@ -189,14 +191,17 @@ function buildMockScoreSection(
   return lines
 }
 
-/** 取回答的第一句（复盘清单里的一句话要点） */
-function firstSentence(text: string): string {
-  const value = String(text ?? '').trim()
-  const punct = /[。！？!?]/.exec(value)
-  const newline = value.indexOf(String.fromCharCode(10))
-  const cuts = [punct ? punct.index + 1 : -1, newline].filter((index) => index >= 0)
-  const end = cuts.length ? Math.min(...cuts) : value.length
-  return value.slice(0, end).trim()
+/**
+ * 复盘清单的提示要点。
+ *
+ * 原来是「取回答的第一句」：导出后每一题都是「我是陈延，26届本科……」
+ * 这种开场白，既不是提纲也没有提示作用。现在改成三段式提纲
+ * （结论 / 动作 / 结果），由 `buildAnswerOutline` 从答案里挑句子再压缩。
+ *
+ * 知识库条目如果自带 `cuePoints`，直接用它——人工写的提纲永远比机器抽的准。
+ */
+function cueLine(turn: ConversationTurn): string {
+  return formatAnswerOutline(turn.answer, turn.cuePoints ?? null)
 }
 
 function buildMarkdown(session: InterviewSession, options: BuildExportOptions): string {
@@ -225,10 +230,18 @@ function buildMarkdown(session: InterviewSession, options: BuildExportOptions): 
     lines.push(...buildMockScoreSection(session, turns))
   }
 
-  if (session.context.trim()) {
+  /**
+   * 背景里的 Prompt 残留要在这里再洗一次。
+   *
+   * 新会话在 `buildInterviewContext` 就已经洗过，但老会话（以及用户手工
+   * 粘进草稿的）绕过那道；导出文件是要发出去/存档的，带着
+   * 「根据这个jd出二十到面试题」比缺一段 JD 更糟。
+   */
+  const context = sanitizeInterviewContext(session.context).trim()
+  if (context) {
     lines.push('## 面试背景')
     lines.push('')
-    lines.push(session.context.trim())
+    lines.push(context)
     lines.push('')
   }
 
@@ -241,7 +254,7 @@ function buildMarkdown(session: InterviewSession, options: BuildExportOptions): 
     turns.forEach((turn, index) => {
       const status = turn.kbMatched ? '已命中知识库' : '未命中知识库'
       lines.push(`- 第 ${index + 1} 题（${status}）：${turn.question.trim() || '（无问题文本）'}`)
-      lines.push(`  - 提示要点：${firstSentence(turn.answer)}`)
+      lines.push(`  - 提示要点：${cueLine(turn)}`)
     })
     lines.push('')
   }
@@ -349,10 +362,11 @@ function buildText(session: InterviewSession, options: BuildExportOptions): stri
   lines.push(`题目数：${turns.length}`)
   lines.push(`导出时间：${formatDateTime(exportedAt)}`)
 
-  if (session.context.trim()) {
+  const context = sanitizeInterviewContext(session.context).trim()
+  if (context) {
     lines.push('')
     lines.push('【面试背景】')
-    lines.push(session.context.trim())
+    lines.push(context)
   }
 
   if (turns.length > 0) {
@@ -362,7 +376,7 @@ function buildText(session: InterviewSession, options: BuildExportOptions): stri
       lines.push(
         `${index + 1}. [${turn.kbMatched ? '已命中' : '未命中'}] ${turn.question.trim() || '（无问题文本）'}`
       )
-      lines.push(`   要点：${firstSentence(turn.answer)}`)
+      lines.push(`   要点：${cueLine(turn)}`)
     })
   }
 
@@ -422,7 +436,7 @@ function buildJson(session: InterviewSession, options: BuildExportOptions): stri
       title: session.title,
       role: session.role,
       kind: session.kind,
-      context: session.context,
+      context: sanitizeInterviewContext(session.context),
       startedAt: session.startedAt,
       endedAt,
       durationMs: endedAt ? endedAt - session.startedAt : null,
@@ -445,6 +459,8 @@ function buildJson(session: InterviewSession, options: BuildExportOptions): stri
          * 正式面试这两个字段是空串，保持字段存在以便下游统一处理。
          */
         feedback: turn.feedback,
+        /** 复盘提纲（三段式）；老数据没有这个字段，导出时由回答正文现算 */
+        cuePoints: turn.cuePoints ?? null,
         suggestedAnswer: turn.suggestedAnswer,
         /** 被热键重答覆盖掉的旧答案（最多 1 条） */
         supersededAnswers: turn.supersededAnswers ?? [],

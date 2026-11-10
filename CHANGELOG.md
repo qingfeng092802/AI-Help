@@ -1,6 +1,6 @@
 # 更新日志
 
-**当前版本 2.0.14**（2026-11-10）
+**当前版本 2.0.15**（2026-11-10）
 
 这份文档记录**每一个版本改了什么、为什么改、改完的实测数字**。写法统一成四段：
 
@@ -17,6 +17,7 @@
 
 | 版本 | 日期 | 主题 | 单测 |
 | --- | --- | --- | --- |
+| [2.0.15](#2015--工程债清理) | 11-10 | 重试预算 / BM25 单一事实源 / 跨 provider token 用量 | 972 + 134 |
 | [2.0.14](#2014--真实-hr-面复盘闭环--提示词冲突消解--交付闭环) | 11-10 | HR 面复盘 5 大模块 / 提示词冲突消解 / 交付闭环 | 972 + 103 |
 | [2.0.13](#2013--输入归一化--意图路由--会话证据账本) | 11-09 | 输入归一化 / 意图路由 / 证据账本 | 969 + 54 |
 | [2.0.12](#2012--deepseek-截图问答修复) | 11-08 | DeepSeek 截图问答修复 | 928 |
@@ -61,6 +62,46 @@
 | [1.0.0](#100--首个可分发版本) | 10-19 | 提示词分层 + 转写过滤 + 导出 | 303 |
 
 ---
+
+## 2.0.15 · 工程债清理
+
+**2026-11-10**
+
+### 起因
+
+2.0.14 交付后，用户问「为什么未动剩余工程债」。逐条核查那 6 项时发现，**上一轮的归类里有三条不准**——不是没时间做，是判断本身有偏差：
+
+- 「BM25 生产/测试开关分叉」原先按「功能开关设计问题」归到 P2，实际是**测试配置污染**：`tests/kb-routing.test.ts` 的 helper 硬传 `enableBM25: true`，而 `settings.ts` 默认 `false`。不过把它改成 `false` 后 103 条依然全绿，说明既有断言本来就走精确通道——**不是假绿，只是缺生产配置的守卫**；legacy 那套（`_qa/unit/tests.ts:3200`）反而早就写对了，它明确测了「开关关闭时行为不变（仍漏召）」。
+- 「同名知识库 UI 分不清」这条不成立：列表副标题本来就有「条目数 · 更新日期」。真正分不开的只剩「同名 + 同条目数 + 同日更新」这一种。
+- 「`verbatim` 绕过全部后处理」不是缺陷：逐字稿的契约就是一字不改，加术语注音或首句锚点都会违约。
+
+真正站得住的是**重试无全局预算**与**token 统计只认 DeepSeek**，两项本版处理；另外两条按最小改动补齐。
+
+### 根因
+
+- **重试**：`ipc.ts` 三处重试（`clarification` / `continuation` / `completion`）各自只限自己 1 次、顺序执行且无共享计数器。最坏叠加成 4 次模型请求，按单次 8 秒算，面试官要干等半分钟以上——比「答案略短」严重得多。
+- **BM25**：默认值以字面量写死在 `settings.ts`，测试另写一份，两处没有共同来源。
+- **token 统计**：`formatCacheUsage` 只认 `prompt_tokens` / `prompt_cache_hit_tokens` / `prompt_tokens_details.cached_tokens`（OpenAI/DeepSeek 形态），Claude 与 Gemini 分支从不调用它，于是「看不到 token」不像 bug，像这家 provider 不提供用量。更隐蔽的是 Anthropic 的 `input_tokens` **不含**缓存部分：6000 token 前缀全命中时它可能只剩几十，直接拿来算规模会严重低估。
+
+### 改动
+
+- 新增 `src/shared/retryBudget.ts`：`MAX_TOTAL_RETRIES = 2`、`RETRY_PRIORITY`（答非所问 > 重复 > 补全）、`createRetryBudget()`。`ipc.ts` 三处条件改为 `&& spendRetry('xxx')`，预算耗尽时打 `[retry_budget] skip=` 诊断日志。上限取 2 而非 1：设 1 会砍掉排在最后的 `completion`，design 短答问题原样回来。
+- `DEFAULT_ENABLE_BM25` 落到 `shared/kbLimits.ts`（项目既有的「主进程与测试共用常量」文件），`settings.ts` 与测试同时引用。`tests/kb-routing.test.ts` 补 3 条生产配置断言，其中一条把「默认关闭后同义改写召不回」这个**主动取舍**写成测试，另一条锁住默认值本身。
+- 新增 `src/shared/tokenUsage.ts`：`TokenUsage` + 三家 parser + `formatTokenUsageLine`。`StreamOptions` / `StreamCallbacks` 加 `onUsage` 回调——用回调而不是改 `streamResponse` 返回值，避免波及 5 处调用点。Claude 分支合并 `message_start` 与 `message_delta` 两处用量；Gemini 取最后一个 `usageMetadata`。旧的 `[KV-Cache]` 行原样保留，新行用 `[Token]` 前缀，两者是缓存命中率与用量的不同视角。
+- `KnowledgePage.tsx` 重名时加「同名」标记，副标题改用创建时间（精确到分钟）——不能用 `updatedAt`，两个库同时被编辑过时它会一起变。
+- 新增 `tests/retry-budget.test.ts`（10 条）、`tests/token-usage.test.ts`（18 条）；`tests/kb-routing.test.ts` 14 → 17 条。
+
+### 实测
+
+| 项 | 改前 | 改后 |
+| --- | --- | --- |
+| Vitest | 103 | **134** |
+| legacy | 972 | 972 |
+| typecheck | 0 错 | 0 错 |
+| 单次提问最坏模型请求数 | 4 | **3** |
+| Claude / Gemini 的 token 输出 | 无 | `[Token] in=… cached=… out=…` |
+
+口径：本版未跑 30 题真实 API A/B，**不声称答题质量提升**。三项改动都不碰提示词与静态前缀，KV 缓存前缀逐字未变；78.8 仍是唯一基线。
 
 ## 2.0.14 · 真实 HR 面复盘闭环 / 提示词冲突消解 / 交付闭环
 

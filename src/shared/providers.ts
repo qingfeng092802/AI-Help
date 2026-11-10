@@ -56,10 +56,14 @@ export const PROVIDERS: Record<AIProvider, ProviderMeta> = {
     defaultURL: 'https://api.deepseek.com',
     defaultModel: 'deepseek-flash',
     models: ['deepseek-flash', 'deepseek-v4-pro'],
-    help: 'DeepSeek 使用 OpenAI 兼容调用。API 地址填写 https://api.deepseek.com，并填入 DeepSeek API Key。',
+    help: 'DeepSeek 使用 OpenAI 兼容调用。API 地址填写 https://api.deepseek.com，并填入 DeepSeek API Key。deepseek-flash 支持识图；deepseek-v4-pro 为纯文本模型。',
     requiresKey: true,
-    // DeepSeek 当前无公开多模态模型，截图问答会自动回退为提示用户
-    supportsVision: false
+    /**
+     * 该服务商**存在**支持图片输入的模型（deepseek-flash，DeepSeek-V4.1-Flash-1017）。
+     * 2026-08-21 官方上线视觉能力后并入 flash；v4-pro 仍不支持。
+     * 截图问答必须调用 modelSupportsVision() 按具体模型判定，不要直接读这个字段。
+     */
+    supportsVision: true
   },
   gemini: {
     id: 'gemini',
@@ -78,6 +82,25 @@ export const PROVIDERS: Record<AIProvider, ProviderMeta> = {
  * 把用户填写的地址规范成可拼接 `/chat/completions` 的 base。
  * 对应 Swift `AIService.normalizeAPIBase`。
  */
+/**
+ * 当前「服务商 + 模型」是否真的能接收图片。
+ *
+ * 为什么不能只读 PROVIDERS[provider].supportsVision：同一家服务商里可能有能力相反的
+ * 两个模型 —— DeepSeek 的 deepseek-flash 支持图像理解，deepseek-v4-pro 不支持（见官方
+ * 《模型 & 价格》页）。若按服务商一刀切，选 v4-pro 时截图会被真的发出去、再被 API
+ * 以 400 拒绝，从「明确提示」退化成「莫名失败」。
+ *
+ * 设置页的模型名是自由输入的 input + datalist，因此 DeepSeek 用白名单而不是黑名单：
+ * 只放行官方确认可用的 flash 系（含已下线但仍由 flash 承接的旧名），未知模型一律
+ * 按不支持处理，避免用户填了个新名字就静默发图。
+ */
+export function modelSupportsVision(provider: AIProvider, model: string): boolean {
+  if (provider === 'deepseek') {
+    return /^deepseek-(flash|v4-flash)/i.test(String(model ?? '').trim())
+  }
+  return PROVIDERS[provider].supportsVision
+}
+
 export function normalizeAPIBase(url: string): string {
   let value = (url ?? '').trim()
   while (value.endsWith('/')) value = value.slice(0, -1)

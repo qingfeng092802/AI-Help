@@ -532,8 +532,43 @@ export default function SetupPage(): JSX.Element {
           </p>
         </div>
 
-        <div className="mb-2 text-xs font-medium uppercase tracking-wide text-app-muted">
-          我的知识库
+        {/*
+          勾选状态要显式可见。
+          2026-11-09 真机：用户新建了「自我介绍三分钟」，但面试时只勾了另一个库，
+          连续三场都命中旧稿。三个库同名「新资料」，界面上又只有一个勾选框，
+          用户根本看不出「我新写的稿子没被勾上」。
+        */}
+        <div className="mb-2 flex items-center justify-between">
+          <div className="text-xs font-medium uppercase tracking-wide text-app-muted">我的知识库</div>
+          {knowledgeBases.length > 0 && (
+            <div className="flex items-center gap-2 text-xs">
+              <span
+                className={
+                  knowledgeBases.some((kb) => !draft.activeKBIds.includes(kb.id))
+                    ? 'text-amber-400'
+                    : 'text-app-muted'
+                }
+              >
+                已勾选 {knowledgeBases.filter((kb) => draft.activeKBIds.includes(kb.id)).length} /{' '}
+                {knowledgeBases.length}
+              </span>
+              {knowledgeBases.some((kb) => !draft.activeKBIds.includes(kb.id)) && (
+                <button
+                  type="button"
+                  className="text-accent hover:underline"
+                  onClick={() =>
+                    patchDraft({
+                      activeKBIds: [
+                        ...new Set([...draft.activeKBIds, ...knowledgeBases.map((kb) => kb.id)])
+                      ]
+                    })
+                  }
+                >
+                  全选
+                </button>
+              )}
+            </div>
+          )}
         </div>
         {knowledgeBases.length === 0 ? (
           <button

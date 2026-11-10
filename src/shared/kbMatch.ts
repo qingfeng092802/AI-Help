@@ -17,6 +17,16 @@
 import MiniSearch from 'minisearch'
 import type { KnowledgeBase, KnowledgeEntry } from './types'
 import { KB_ALIAS_MAX } from './kbLimits'
+import {
+  entryCategory,
+  isCategoryCompatible,
+  queryCategory,
+  roleWeight,
+  routeIntent,
+  FRONTEND_OFF_TOPIC,
+  type IntentBucket
+} from './intentRouter'
+import type { RoleLens } from './promptTypes'
 
 /**
  * 「其他叫法」的分隔符：中英文逗号 / 顿号 / 中英文分号 / 换行。
@@ -62,8 +72,11 @@ export interface KbMatch {
    * 分开记是因为排查时含义完全不同：
    *   日志里全是 `via=alias` → 标题起得不对，用户全靠别名救
    *   一条 `via=alias` 都没有 → 别名要么没配，要么配的和标题一样
+   *
+   * `intent` 是 L1 意图路由的直接命中（见 `intentRouter`）：不参与打分，
+   * 命中即确定，所以分数恒为 1。
    */
-  via: 'title' | 'alias' | 'content' | 'bm25'
+  via: 'title' | 'alias' | 'content' | 'bm25' | 'intent'
   /** 命中来源：精确匹配或 BM25 兜底（实验性开关） */
   matchSource: 'exact' | 'bm25'
   /** BM25 分数（仅诊断用） */
@@ -73,6 +86,8 @@ export interface KbMatch {
 /** 内部用：多命中排序时带上覆盖率分数，不对外暴露 */
 interface Scored extends KbMatch {
   score: number
+  /** 仅意图槽位用：排序时让「逐字作答」的条目优先 */
+  verbatim?: boolean
 }
 
 /**
@@ -481,21 +496,73 @@ export function resetKbCache(): void {
   cacheStats.misses = 0
 }
 
+export interface KbMatchOptions {
+  enableBM25?: boolean
+  /**
+   * 当前面试的岗位视角（由 `detectRoleLens` 从 JD 判出）。
+   *
+   * 传 `frontend` 后，项目类问题会对「储能 / 算法 / 求解器」这类
+   * 与岗位脱节的条目降权甚至屏蔽——2026-11-09 实测：前端岗问
+   * 「你做过什么项目」命中了 TideShift（通篇 MILP + 热模型），
+   * 字面确实最像，但对这个岗位是负分。
+   */
+  role?: RoleLens | null
+  /**
+   * 已经过 `normalizeInterviewQuery` 处理的规范串。
+   *
+   * 传了就跳过本模块内部的停用词清洗（外层已经剥得更干净），
+   * 但仍然会做标点归一化。不传时行为与旧版完全一致，
+   * 便于基准脚本做 A/B 对照。
+   */
+  normalizedQuery?: string
+}
+
 /**
  * 在选中的知识库里找一条能直接回答 `question` 的条目。
  *
  * 优先标题命中（标题就是题目本身），其次正文原样包含问题。
  * 多个命中时先比覆盖率（谁更像这道题），覆盖率相同再取字数最少的
  * ——越短越像「专门为这道题写的答案」。
+ *
+ * 2026-11-09 起多了三层前置判定，顺序固定：
+ *   1. L1 意图槽位（`routeIntent`）：高频题直接锁定标准条目，不参与打分；
+ *   2. 字面匹配 + 岗位方向加权（前端岗压掉储能/算法向条目）；
+ *   3. BM25 兜底（默认关闭，且必须先过类别兼容闸门）。
  */
 export function findKbMatch(
   question: string,
   knowledgeBases: KnowledgeBase[],
   activeIds: string[],
-  options: { enableBM25?: boolean } = {}
+  options: KbMatchOptions = {}
 ): KbMatch | null {
-  const rawQuery = normalize(question)
+  const source = options.normalizedQuery ? String(options.normalizedQuery) : question
+  const rawQuery = normalize(source)
   if (rawQuery.length < KB_MATCH_MIN_QUERY) return null
+
+  const role = options.role ?? null
+  const selected = knowledgeBases.filter((kb) => activeIds.includes(kb.id))
+  /**
+   * 问题自己点名了「储能 / 算法 / 求解器」时，岗位降权必须让位。
+   *
+   * 否则会出现荒谬结果：前端岗被问「讲讲你做的储能优化项目」，
+   * 因为储能条目被 ×0.35，最终答的是另一个通用项目——面试官明确
+   * 指名要听那个项目，答别的等于没听懂问题。
+   */
+  const queryNamesOffTopic = FRONTEND_OFF_TOPIC.test(rawQuery)
+
+  /**
+   * L1：意图路由。
+   *
+   * 命中的是「这道题属于哪一类」而不是「哪条资料字面最像」。
+   * 只有在该意图**声明了标准题槽**、且库里确实存在对应条目时才直接返回；
+   * 槽位缺失（用户没建这条资料）就退回字面匹配，不要凭空造一个。
+   */
+  const intent = routeIntent(rawQuery, { role })
+  if (intent?.entries?.length) {
+    const slot = findIntentSlot(selected, intent, role, rawQuery)
+    if (slot) return slot
+  }
+
   /**
    * 两个变体都试，取分高的那个。
    *
@@ -504,13 +571,32 @@ export function findKbMatch(
    * 对标题「自我介绍」的覆盖率从 0.75 掉到 0.25。
    * 两个都试就同时吃到两边的好处：啰嗦问法靠剥，正式问法靠原文。
    */
-  const stripped = stripStopWords(rawQuery)
-  const queryVariants = stripped === rawQuery ? [rawQuery] : [rawQuery, stripped]
+  /**
+   * 变体池：归一化串 + 原文串 + 各自剥过停用词的样子。
+   *
+   * 为什么必须同时保留原文：归一化会把「讲讲」坍缩成「介绍」，
+   * 而知识库标题本身就叫「讲讲你做的储能优化项目」——只拿坍缩后的串去比，
+   * 覆盖率从 11/11 掉到 9/11（「介绍」两个字对不上），反而输给一条
+   * 只有 4 个字、却刚好整句出现在问题里的通用条目。
+   *
+   * 归一化的价值在「不同说法能对上同一条」，不是「把说法改掉」；
+   * 两个变体都试，才能既吃到归一化的召回，又不丢字面精度。
+   */
+  const altQuery = options.normalizedQuery ? normalize(question) : ''
+  const baseVariants =
+    altQuery && altQuery !== rawQuery ? [rawQuery, altQuery] : [rawQuery]
+  const queryVariants: string[] = []
+  for (const variant of baseVariants) {
+    const strippedVariant = stripStopWords(variant)
+    if (!queryVariants.includes(variant)) queryVariants.push(variant)
+    if (strippedVariant !== variant && !queryVariants.includes(strippedVariant)) {
+      queryVariants.push(strippedVariant)
+    }
+  }
   const queryLatin = new Set(
     queryVariants.flatMap((q) => latinTokens(splitTokens(q)))
   )
 
-  const selected = knowledgeBases.filter((kb) => activeIds.includes(kb.id))
   const titleHits: Scored[] = []
   const contentHits: Scored[] = []
 
@@ -572,7 +658,19 @@ export function findKbMatch(
           if (fwd > forwardCoverage) forwardCoverage = fwd
           if (title.length >= KB_MATCH_MIN_TITLE) {
             const rev = reverseScore(title, variant)
-            if (rev >= 1) reverseExact = true
+            /**
+             * 「整句命中」不能免检。
+             *
+             * 短标题（7 字以内）会被长问题**顺带覆盖**：标题「你对前端的理解」
+             * 里的 7 个字，任何一段讲前端的长问题都凑得齐，于是反向分 1.0、
+             * 绕过 TOPIC_SHIFT 闸门直接命中。真机后果是「移动端键盘挡住输入框」
+             * 那道题被答成「前端分三层」。
+             *
+             * 所以：长问题（>30 字）遇上短标题（<8 字）时，整句命中不算数，
+             * 必须走 0.75 那条带话题闸门的路。
+             */
+            const longQuery = Array.from(variant).length > 30
+            if (rev >= 1 && !(longQuery && title.length < 8)) reverseExact = true
             if (rev > reverseCoverage) {
               reverseCoverage = rev
               reverseAllowed = !TOPIC_SHIFT.test(variant)
@@ -601,7 +699,36 @@ export function findKbMatch(
           titleLatin.some((t) => queryLatin.has(t))
 
         if (!latinGate || !(titleForward || titleReverse)) continue
-        const score = Math.max(forwardCoverage, reverseCoverage)
+
+        /**
+         * 岗位方向闸门（L3）。
+         *
+         * 只在「前端岗 + 项目类问题 + 问题本身没点名该话题」时生效：
+         *   · 问「你做过什么项目」→ 储能优化条目（MILP / 热模型）直接屏蔽；
+         *   · 问「讲讲你做的储能优化项目」→ 问题自己点了名，照常命中。
+         *
+         * 屏蔽而不是降权：这类条目的覆盖率往往是最高的（字面最像项目题），
+         * 降权之后仍然会赢，等于没改。
+         */
+        if (
+          role === 'frontend' &&
+          intent?.category === 'project' &&
+          !queryNamesOffTopic &&
+          FRONTEND_OFF_TOPIC.test(base.entryTitle)
+        ) {
+          continue
+        }
+
+        const coverageScore = Math.max(forwardCoverage, reverseCoverage)
+        /**
+         * 岗位加权：前端岗的前端侧条目 ×1.2，脱节话题 ×0.35。
+         *
+         * 乘在覆盖率上而不是另加一档分，是为了让「字面更像」始终是主判据，
+         * 岗位方向只在接近平手时起作用。
+         */
+        const weight = roleWeight(base.entryTitle, role)
+        const factor = queryNamesOffTopic && weight.reason === 'off-topic' ? 1 : weight.factor
+        const score = coverageScore * factor
         // 同一条目既命中标题又命中别名时，留分高的那个（别名可能配得比标题准）
         if (!bestHit || score > bestHit.score) {
           bestHit = { ...base, via: candidate.via, score, matchSource: 'exact' }
@@ -618,7 +745,8 @@ export function findKbMatch(
        */
       if (
         rawQuery.length >= KB_MATCH_MIN_SUBSTRING &&
-        cached.normalized.includes(rawQuery)
+        (cached.normalized.includes(rawQuery) ||
+          (altQuery.length >= KB_MATCH_MIN_SUBSTRING && cached.normalized.includes(altQuery)))
       ) {
         contentHits.push({ ...base, via: 'content', score: 0, matchSource: 'exact' })
       }
@@ -632,7 +760,11 @@ export function findKbMatch(
      * 默认关闭时行为必须与 1.0.26 完全一致——这是灰度的前提。
      */
     if (options.enableBM25) {
-      const fallback = findBm25Match(question, knowledgeBases, activeIds)
+      const fallback = findBm25Match(question, knowledgeBases, activeIds, {
+        intent,
+        role,
+        query: rawQuery
+      })
       if (fallback) return fallback
     }
     return null
@@ -670,10 +802,114 @@ export function budgetWithKbMatch(baseBudget: number, entryChars: number): numbe
 /** 命中知识库后的字数硬顶 */
 export const KB_MAX_BUDGET = 800
 
+/**
+ * 这条命中是否要「逐字作答」。
+ *
+ * 判定放在 shared 里而不是 ipc 里，是为了能单测——ipc 那层要 electron，
+ * 测不了。正文为空的条目一律不走逐字（否则会把空字符串当成答案推给用户）。
+ */
+export function isVerbatimEntry(entry: KnowledgeEntry | null | undefined): boolean {
+  return Boolean(entry?.verbatim && String(entry.content ?? '').trim())
+}
+
 /* ------------------------------ BM25 兜底（实验性） ------------------------------ */
 
 /** BM25 命中最低分：低于它的结果宁可不召回，避免把无关条目塞进提示词 */
 export const BM25_MIN_SCORE = 8
+
+/* ------------------------------ L1 意图槽位 ------------------------------ */
+
+/**
+ * 意图槽位命中：高频题直接锁定标准条目。
+ *
+ * 与字面匹配的差别是「不参与打分」——只要意图声明的标题模式对上，
+ * 就是这条。这样做的好处是彻底摆脱「多一个字就掉出阈值」的问题，
+ * 代价是意图表必须写准，所以表里每条都配了明确的标题正则。
+ *
+ * 多条同时命中时按岗位权重优先（前端岗的前端侧条目先），
+ * 权重相同取字数少的（更可能是专门为这道题写的答案）。
+ */
+function findIntentSlot(
+  selected: KnowledgeBase[],
+  intent: IntentBucket,
+  role: RoleLens | null,
+  query: string
+): KbMatch | null {
+  const patterns = intent.entries ?? []
+  if (!patterns.length) return null
+  const candidates: Scored[] = []
+
+  for (const kb of selected) {
+    for (const entry of kb.entries) {
+      if (!entry.isEnabled) continue
+      const content = String(entry.content ?? '')
+      if (!content.trim()) continue
+      const title = effectiveEntryTitle(entry.title, content)
+      if (intent.exclude && intent.exclude.test(title)) continue
+      /**
+       * 类别必须对得上。
+       *
+       * 「你做过什么跟前端相关的项目」的前端槽位模式是 `/前端/`，
+       * 而库里有一条「为什么没有前端实习经历」——标题含「前端」就命中，
+       * 答出来却是一段行为面解释。意图槽位越精确，越要防这种擦边。
+       */
+      if (!isCategoryCompatible(intent.category, entryCategory(title))) continue
+
+      const labels = [title, ...normalizeAliases(entry.aliases)]
+      if (!labels.some((label) => patterns.some((pattern) => pattern.test(label)))) continue
+
+      const cached = getCacheEntry(kb.id, entry, content)
+      candidates.push({
+        kbId: kb.id,
+        kbName: kb.name,
+        entryId: entry.id,
+        entryTitle: title,
+        entryChars: cached.chars,
+        via: 'intent',
+        matchSource: 'exact',
+        score: roleWeight(title, role).factor,
+        verbatim: entry.verbatim === true
+      })
+    }
+  }
+
+  if (!candidates.length) return null
+
+  if (intent.prefer === 'longest') {
+    /**
+     * 长/短版分流：问句里有「简单 / 简短 / 一句话」就找短版，否则找长版。
+     *
+     * 两条都存了的用户，靠这一步才能命中他真正想听的那一版；
+     * 只有一版时自然回落到全部候选。
+     */
+    const shortMark = /(简短|简单|一句话|简要)/
+    const wantsShort = shortMark.test(query)
+    const markedShort = candidates.filter((item) => shortMark.test(item.entryTitle))
+    const markedFull = candidates.filter((item) => !shortMark.test(item.entryTitle))
+    const pool =
+      wantsShort && markedShort.length
+        ? markedShort
+        : !wantsShort && markedFull.length
+          ? markedFull
+          : candidates
+    /**
+     * 同一版本里优先「逐字作答」的条目——用户标了逐字，说明这条是定稿。
+     * 其次比岗位权重，最后比字数（长的更完整）。
+     */
+    pool.sort(
+      (a, b) =>
+        Number(b.verbatim === true) - Number(a.verbatim === true) ||
+        b.score - a.score ||
+        b.entryChars - a.entryChars
+    )
+    const { score: _score, ...hit } = pool[0]
+    return hit
+  }
+
+  candidates.sort((a, b) => b.score - a.score || a.entryChars - b.entryChars)
+  const { score: _score, ...hit } = candidates[0]
+  return hit
+}
 
 interface Bm25Doc {
   id: string
@@ -772,10 +1008,63 @@ function getBm25Index(knowledgeBases: KnowledgeBase[]): {
   return bm25Cache
 }
 
+/** BM25 兜底的标题覆盖率下限：低于它说明这条资料和问题不是同一个话题 */
+export const BM25_TITLE_COVERAGE_MIN = 0.5
+/** 正文覆盖率下限：正文长得多，阈值必须更低（见 `hasDistinctiveOverlap`） */
+export const BM25_CONTENT_COVERAGE_MIN = 0.25
+/**
+ * BM25 兜底只服务**短问题**，超过这个字数直接不兜。
+ *
+ * 2026-11-09 十题真机压测暴露的：长问题（四五十分句、带两三个子问题）
+ * 对短标题的反向覆盖率天然很高——标题「你对前端的理解」7 个字，
+ * 任何一段讲前端的长问题都能覆盖它 6~7 个字，于是 10 题里有 5 题被
+ * 错误条目劫持。后果不是「答案差一点」，而是：
+ *   · 答案被强行改成条目里的开场白（Q10 开口就是「我对前端的理解分三层」）；
+ *   · 字数上限按错误条目的字数算（Q2 只给了 258 字，写到一半被硬裁）；
+ *   · 最严重的一次直接答成了另一道题（Q8 问 Flutter 迁移，答成 React 认识）。
+ *
+ * 长问题本来就该由模型现场组织答案——它带多个子问题，任何一条 200 字的
+ * 资料都装不下。短问题才是「有没有现成答案」的适用场景。
+ */
+export const BM25_MAX_QUERY_CHARS = 30
+
+/**
+ * 有没有「共同话题」。
+ *
+ * 类别闸门挡不住同一大类里的错命中：前端岗实测
+ * 「你对 React 有什么认识」经 BM25 命中了「你有什么想问我们的」——
+ * 两条都是 knowledge 类，类别完全兼容，共享的全是「你/有/什/么」这类虚词。
+ *
+ * 所以再要一道闸，两个通道满足其一即可：
+ *   1. **标题**反向投影（标题的字有多少出现在问题里）≥ 0.5；
+ *   2. **正文**反向投影 ≥ 0.25。
+ *
+ * 为什么要留正文通道：真机里「大面积的 key 一起失效，怎么避免数据库被打穿」
+ * 应该命中标题叫「缓存雪崩」的条目——标题一个字都不沾，但正文里
+ * 失效 / 数据库 / 打穿 全都在。只卡标题会把这类**同义改写的正确召回**一起打死。
+ *
+ * 正文阈值定得比标题低（0.25 vs 0.5）：正文动辄几百字，分母大得多。
+ * 实测区分度很好——四个已知误召回的正文反向覆盖率是 0.02~0.09，
+ * 而同义改写那条是 0.32，中间有一大段安全区。
+ */
+function hasDistinctiveOverlap(query: string, title: string, content: string): boolean {
+  const q = normalize(query)
+  if (reverseScore(normalize(title), q) >= BM25_TITLE_COVERAGE_MIN) return true
+  return reverseScore(normalize(content), q) >= BM25_CONTENT_COVERAGE_MIN
+}
+
+interface Bm25Gate {
+  intent: IntentBucket | null
+  role: RoleLens | null
+  /** 已归一化的问句，用于类别推断与话题重合判断 */
+  query: string
+}
+
 function findBm25Match(
   query: string,
   knowledgeBases: KnowledgeBase[],
-  activeIds: string[]
+  activeIds: string[],
+  gate: Bm25Gate
 ): KbMatch | null {
   const selected = knowledgeBases.filter((kb) => activeIds.includes(kb.id))
   const index = getBm25Index(selected)
@@ -785,18 +1074,42 @@ function findBm25Match(
     boost: { title: 2, aliases: 1.5 },
     combineWith: 'OR'
   })
-  const top = hits[0]
-  if (!top || top.score < BM25_MIN_SCORE) return null
-  const doc = index.docs.get(String(top.id))
-  if (!doc) return null
-  return {
-    kbId: doc.kbId,
-    kbName: doc.kbName,
-    entryId: doc.entryId,
-    entryTitle: doc.entryTitle,
-    entryChars: doc.entryChars,
-    via: 'bm25',
-    matchSource: 'bm25',
-    score: top.score
+  if (!hits.length) return null
+
+  const category = queryCategory(gate.query, gate.intent)
+  const mentionsOffTopic = FRONTEND_OFF_TOPIC.test(gate.query)
+  if (Array.from(normalize(gate.query)).length > BM25_MAX_QUERY_CHARS) return null
+
+  /**
+   * 逐条过滤而不是只看 top1。
+   *
+   * BM25 的前几名经常被虚词相似的长条目占满，只要 top1 不合格就整体放弃，
+   * 会把本来合格的第三、第四名一起丢掉。这里顺着往下找第一个过闸的。
+   */
+  for (const hit of hits) {
+    if (hit.score < BM25_MIN_SCORE) break
+    const doc = index.docs.get(String(hit.id))
+    if (!doc) continue
+    if (!isCategoryCompatible(category, entryCategory(doc.entryTitle))) continue
+    if (!hasDistinctiveOverlap(gate.query, doc.entryTitle, doc.content)) continue
+    if (
+      gate.role === 'frontend' &&
+      category === 'project' &&
+      !mentionsOffTopic &&
+      FRONTEND_OFF_TOPIC.test(doc.entryTitle)
+    ) {
+      continue
+    }
+    return {
+      kbId: doc.kbId,
+      kbName: doc.kbName,
+      entryId: doc.entryId,
+      entryTitle: doc.entryTitle,
+      entryChars: doc.entryChars,
+      via: 'bm25',
+      matchSource: 'bm25',
+      score: hit.score
+    }
   }
+  return null
 }

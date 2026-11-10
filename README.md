@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.14-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.15-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
@@ -129,6 +129,14 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 
 提示板页有「屏幕共享时隐藏提示板」开关（默认关闭）。开启后，主窗口和提示板都会设置内容保护（Windows 上对应 `WDA_EXCLUDEFROMCAPTURE`），对 Zoom / Teams / 腾讯会议这类系统级画面捕获有效；手机拍屏、外接采集卡不在防护范围内。
 
+## 2.0.15 修复（工程债清理）
+
+- **重试预算**：一条提问下三处独立重试（反问重答 / 追问换角度 / 多分项补全）原先各限 1 次、互不知情，最坏叠加成 4 次模型请求。现在共享一个全局预算，上限 2 次，最坏压到 3 次；预算耗尽时按「答非所问 > 重复 > 补全」的优先级牺牲，并留 `[retry_budget]` 日志。
+- **BM25 开关单一事实源**：测试 helper 原先硬传 `enableBM25: true`，而线上默认是 `false`，两边配置分叉。默认值移到 `shared/kbLimits.ts` 的 `DEFAULT_ENABLE_BM25`，`settings.ts` 与测试共用；补 3 条断言锁住「默认关闭时的实际行为」，包括把「同义改写召不回」这条**主动取舍**记录成测试。
+- **跨 provider token 用量**：原来只解析 OpenAI/DeepSeek 字段，换到 Claude 或 Gemini 时静默无输出。新增 `shared/tokenUsage.ts` 统一归一化三家用量，输出 `[Token]` 行；修掉 Anthropic `input_tokens` 不含缓存导致的严重低估。
+- **同名知识库**：重名时列表加「同名」标记，副标题改用创建时间（精确到分钟）。选错库会让检索拿到另一套资料，属于静默错误。
+- 单测 972 / 972（legacy）+ 134 / 134（Vitest），e2e 26 / 26。
+
 ## 2.0.14 修复
 
 - **真实 HR 面复盘五连修**：短追问/催促语防抖（不再顶走正在读的答案）、知识库三处伪命中断路、复盘要点残句根治、HR 日常题 100 字 / 技术深水区 180 字分档、6 张内置速答卡绕开模型零延迟。
@@ -234,11 +242,11 @@ model stream  -->  sentence-boundary trim  -->  overlay panel
 
 ### 直接用
 
-打包后的安装包在 `dist/InterviewAssistant-2.0.14-win-x64.exe`，免安装版是 `dist/InterviewAssistant-2.0.14-portable.exe`。`dist/` 不入库，需要在本地构建。
+打包后的安装包在 `dist/InterviewAssistant-2.0.15-win-x64.exe`，免安装版是 `dist/InterviewAssistant-2.0.15-portable.exe`。`dist/` 不入库，需要在本地构建。
 
 程序未做代码签名（个人项目），首次运行 Windows SmartScreen 可能提示「已保护你的电脑」：点【更多信息】→【仍要运行】。
 
-静默安装：`InterviewAssistant-2.0.14-win-x64.exe /S`，请在 PowerShell 或 CMD 中执行；Git Bash 会把 `/S` 当成路径转换，导致进入安装向导。
+静默安装：`InterviewAssistant-2.0.15-win-x64.exe /S`，请在 PowerShell 或 CMD 中执行；Git Bash 会把 `/S` 当成路径转换，导致进入安装向导。
 
 ### 从源码
 
@@ -309,7 +317,7 @@ NESER STORES      -> vector store
 | 判据 | 范围 / 方法 | 读数 | 日期 |
 | --- | --- | --- | --- |
 | 单测（legacy） | `node _qa/unit/run.cjs`，纯逻辑与数据层 | 972 / 972 | 2026-11-10 |
-| 单测（Vitest） | `npm run test:unit`，shared 层纯函数 | 103 / 103 | 2026-11-10 |
+| 单测（Vitest） | `npm run test:unit`，shared 层纯函数 | 134 / 134 | 2026-11-10 |
 | UI e2e | Playwright 驱动真实 Electron，AI 走本地 Stub | 26 / 26 | 2026-11-10 |
 | 知识库缓存 | 1000 条×5000 字，热路径 | 140.3 → 23.21 ms | 1.0.24 |
 | BM25 兜底 | 20 条隐晦问题 + 10 条无关负例 | 漏召 45% → 5%，误召回 0 / 10 | 1.0.27 |
@@ -394,7 +402,7 @@ src/
 
 ```bash
 node _qa/unit/run.cjs          # legacy 断言集，972 条
-npm run test:unit              # Vitest，shared 层纯函数，103 条
+npm run test:unit              # Vitest，shared 层纯函数，134 条
 npm run build && npm run test:e2e
 ```
 

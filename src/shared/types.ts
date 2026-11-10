@@ -44,6 +44,16 @@ export interface KnowledgeEntry {
    * 老数据没有这个字段，读的时候一律 `entry.aliases ?? []`。
    */
   aliases?: string[]
+  /**
+   * 逐字作答：命中这条时**原样输出正文**，不经过模型。
+   *
+   * 为什么需要：自我介绍这类稿子是用户逐字打磨过的，改一个词都不愿意；
+   * 而命中知识库的默认路径是「按要点重讲」，模型一定会改写、压缩或扩写。
+   * 只有绕开模型才能保证 100% 一字不差。
+   *
+   * 默认 false：八股类条目逐字念出来往往不像人话（有 markdown、有书面语）。
+   */
+  verbatim?: boolean
   /** manual | file | url | pdf */
   source: string
   createdAt: number
@@ -71,6 +81,14 @@ export interface ConversationTurn {
   kbMatched?: boolean
   /** 复盘时是否已一键入库 */
   kbImported?: boolean
+  /**
+   * 复盘提纲（3 点式：结论 / 动作 / 结果）。
+   *
+   * 优先取知识库条目自带的 `cuePoints`；没有时导出侧会用
+   * `buildAnswerOutline` 从回答正文现抽。老数据没有这个字段，
+   * 一律按「现抽」处理。
+   */
+  cuePoints?: string[] | null
   /** 影子模式：ASR 疑似错词（只记录，原文未改） */
   shadowCorrection?: { original: string; corrected: string } | null
   /**
@@ -123,7 +141,10 @@ export interface ProviderMeta {
   help: string
   /** 是否必须填写 API Key */
   requiresKey: boolean
-  /** 是否支持图片输入（截图问答依赖此项） */
+  /**
+   * 该服务商是否**存在**支持图片输入的模型。
+   * 具体模型能否看图请用 modelSupportsVision(provider, model)，不要直接读这个字段。
+   */
   supportsVision: boolean
 }
 

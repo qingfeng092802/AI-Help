@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { findKbMatch } from '../src/shared/kbMatch'
+import { DEFAULT_ENABLE_BM25 } from '../src/shared/kbLimits'
 import { normalizeInterviewQuery } from '../src/shared/queryNormalizer'
 import { routeIntent } from '../src/shared/intentRouter'
 import type { KnowledgeBase, KnowledgeEntry } from '../src/shared/types'
@@ -42,12 +43,20 @@ const KB: KnowledgeBase = {
 }
 const IDS = ['kb-test']
 
+/**
+ * 这里的 `enableBM25` 直接引用 `src/shared/kbLimits.ts` 的 `DEFAULT_ENABLE_BM25`，
+ * 与 `src/main/store/settings.ts` 的 `defaultSettings()` 是同一个常量。
+ *
+ * 之前 helper 硬写 `true`，让这组路由断言跑在「BM25 开启」的配置下，
+ * 而线上默认是关闭的——两边分叉，测试绿不能证明线上行为。
+ * BM25 自身的闸门在下面 `BM25 兜底闸门` 组里单独显式开启，那里测的才是这个功能。
+ */
 function match(question: string, role: 'frontend' | null = null) {
   const normalized = normalizeInterviewQuery(question)
   return findKbMatch(normalized.normalized, [KB], IDS, {
     role,
     normalizedQuery: normalized.normalized,
-    enableBM25: true
+    enableBM25: DEFAULT_ENABLE_BM25
   })
 }
 
@@ -197,5 +206,101 @@ describe('BM25 兜底闸门', () => {
 
   it('无关问题不误召回', () => {
     expect(findKbMatch('你平时有什么爱好？', [bmKb], ['kb-bm'], { enableBM25: true })).toBeNull()
+  })
+})
+
+/**
+ * 生产默认配置的锁。
+ *
+ * 前三组测的是「功能按设计工作」，这一组测的是「线上实际跑的那个配置」。
+ * 差别不是理论洁癖：2026-11-10 排查发现 helper 硬传 `enableBM25: true`，
+ * 而 `defaultSettings()` 是 `false`——测试从来没跑过生产配置。
+ * 改回同一事实源后 103 条依旧全绿（说明既有断言本来就走精确通道），
+ * 但仍然必须补这一组，否则「默认值被悄悄翻转」这件事没有任何测试能发现。
+ */
+describe('生产默认配置（DEFAULT_ENABLE_BM25）', () => {
+  const prodKb: KnowledgeBase = {
+    id: 'kb-prod',
+    name: 'PROD',
+    desc: '',
+    createdAt: 1,
+    updatedAt: 1,
+    entries: [
+      entry('缓存雪崩', '大量 key 同时失效会导致数据库被打穿，处理方式是过期时间打散、限流降级。', 'e-av'),
+      entry('你的缺点是什么', '我有时过于追求细节。', 'e-weak'),
+      entry('你对 React 的认识', '声明式 UI 加单向数据流，性能优化的本质是减少重渲染。', 'e-react')
+    ]
+  }
+  const PROD_IDS = ['kb-prod']
+
+  it('开关默认值是 false，翻转必须改常量并重跑 30 题 A/B', () => {
+    /**
+     * 这是一道**防回归闸门**，不是形式断言。
+     *
+     * BM25 在 2026-11-09 十题真机压测里连出三次事故（答案开场白被条目原文替换、
+     * 字数上限按错误条目算导致半句被裁、问 Flutter 迁移答成 React 原理）。
+     * 谁要把它默认打开，必须先在 `kbLimits.ts` 改掉这个值——
+     * 改的那一刻这条测试就会红，逼他读一遍上面那段历史再决定。
+     */
+    expect(DEFAULT_ENABLE_BM25).toBe(false)
+  })
+
+  it('默认配置下，三起已知事故的原题都不会落到错误条目', () => {
+    /**
+     * 事故 1：问 React 认识，被 BM25 塞成「你的缺点是什么」。
+     *
+     * 注意断言方向——**不是**要求不命中任何条目，而是要求命中对的那条。
+     * 这条题有明确的意图槽（react-understanding），命中 `e-react` 是正确行为；
+     * 事故的实质是「命中了话题不沾边的 e-weak」，所以真正的守卫是
+     * `via === 'intent'` 且 `entryId !== 'e-weak'`。
+     */
+    const reactHit = findKbMatch('你对 React 有什么认识？', [prodKb], PROD_IDS, {
+      enableBM25: DEFAULT_ENABLE_BM25
+    })
+    expect(reactHit?.entryId).toBe('e-react')
+    expect(reactHit?.via).toBe('intent')
+
+    // 事故 2：问 Flutter 迁移计划，答成 React 原理（长问题对短标题反向覆盖率高）
+    // 这条没有意图槽，精确通道也不该命中——一旦命中就会复现「答成另一道题」
+    const flutter =
+      'JD 提到了 Flutter 开发。你之前主要用的是 React，如果现在让你花两周时间去接一个 Flutter 移动端的需求，你会怎么制定这个技术跨越的计划？'
+    const n = normalizeInterviewQuery(flutter)
+    expect(
+      findKbMatch(n.promptText, [prodKb], PROD_IDS, {
+        enableBM25: DEFAULT_ENABLE_BM25,
+        role: 'frontend',
+        normalizedQuery: n.normalized
+      })
+    ).toBeNull()
+
+    // 事故 3：寒暄题被知识库劫持
+    expect(
+      findKbMatch('你平时有什么爱好？', [prodKb], PROD_IDS, { enableBM25: DEFAULT_ENABLE_BM25 })
+    ).toBeNull()
+  })
+
+  it('默认配置下同义改写召不回 —— 这是关闭 BM25 的已知代价，不是缺陷', () => {
+    /**
+     * 「大面积的 key 一起失效」应当命中标题为「缓存雪崩」的条目，
+     * 但标题一个字都不沾，只能靠 BM25 的正文反向投影。
+     *
+     * 关掉 BM25 之后这条必然返回 null。把它写成断言而不是留白，是为了
+     * 以后有人问「为什么这条召不回」时，答案在测试里：
+     * 这是**用召回换准确率的主动取舍**，不是阈值配错。
+     * 想改回去，路径是打开 `DEFAULT_ENABLE_BM25` 并重跑 A/B，
+     * 而不是去动精确通道的覆盖率阈值——那样会把「差一个字就漏判」的事故带回来。
+     */
+    expect(
+      findKbMatch('大面积的 key 一起失效，怎么避免数据库被打穿？', [prodKb], PROD_IDS, {
+        enableBM25: DEFAULT_ENABLE_BM25
+      })
+    ).toBeNull()
+
+    // 对照：同样的知识库、显式开启 BM25，这条是能召回的（能力确实存在，只是默认不用）
+    expect(
+      findKbMatch('大面积的 key 一起失效，怎么避免数据库被打穿？', [prodKb], PROD_IDS, {
+        enableBM25: true
+      })?.entryId
+    ).toBe('e-av')
   })
 })

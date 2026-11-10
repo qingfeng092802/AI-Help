@@ -59,6 +59,7 @@ import { isHrSmallTalk } from '../shared/intentRouter'
 import { annotateTechTerms, buildRescueAnswer, matchRescueCard } from '../shared/rescueCards'
 import { createEvidenceLedger } from '../shared/evidenceLedger'
 import { computeFollowupDepth, decayedCharBudget, detectChallengeSignal } from '../shared/followupBudget'
+import { MAX_TOTAL_RETRIES, createRetryBudget, type RetryReason } from '../shared/retryBudget'
 import { PREP_KB_MARK, PREP_KB_NAME, parsePrepPlan } from '../shared/prepPlan'
 import { selectInterviewTip } from '../shared/presets'
 import { selectActiveSession } from '../shared/sessions'
@@ -1409,6 +1410,26 @@ function registerAiHandlers(): void {
 
         const config = currentAPIConfig()
         const signal = beginAskRequest()
+
+        /**
+         * 全局重试预算：这条提问下所有「再问模型一次」共享同一个计数器。
+         *
+         * 下游有三处独立重试（clarification / continuation / completion），
+         * 原先各自只限自己 1 次、互不知情，顺序执行时可以叠加成 4 次请求。
+         * 按单次 8 秒算，面试官要干等半分钟以上——这比「答案略短」严重得多。
+         * 详见 `shared/retryBudget.ts` 的取舍说明。
+         */
+        const retryBudget = createRetryBudget()
+        const spendRetry = (reason: RetryReason): boolean => {
+          if (!retryBudget.spend()) {
+            writeDiagLog(
+              `[retry_budget] skip=${reason} used=${retryBudget.used}/${MAX_TOTAL_RETRIES}`
+            )
+            return false
+          }
+          return true
+        }
+
         /** 提示词拼好的时刻，用来把「建提示词」和「等模型」分开 */
         const promptReadyAt = Date.now()
         /** 首字时刻：`onToken` 第一次被调用时记下，用来算「多久看到第一个字」 */
@@ -1427,12 +1448,15 @@ function registerAiHandlers(): void {
           /**
            * 输出侧兜底：提示词允许「带猜测的确认」，但模型仍可能整句反问。
            *
-           * 两段式，重试硬上限 1 次：
+           * 两段式，**本处**重试上限 1 次（另受全局 `retryBudget` 约束）：
            *   1. 首次命中 → 重生成一次（不流式推 token，避免和第一遍叠在一起）
            *   2. 重试仍命中 → 不再请求第三次，整体替换为兜底话术
            *   3. 重试为空 / 失败 → 保留第一遍，至少不是空的
+           *
+           * 双层约束不是冗余：本处上限防同一环节反复重试，全局预算防
+           * 三个环节叠加。只有本处上限时，最坏情况是 4 次请求。
            */
-          if (decideClarificationAction(answer, false) === 'retry') {
+          if (decideClarificationAction(answer, false) === 'retry' && spendRetry('clarification')) {
             try {
               const retry = await streamResponse(
                 config,
@@ -1468,7 +1492,7 @@ function registerAiHandlers(): void {
            * 追问重复兜底：提示词说了「别重复」，但模型仍可能把上一轮补过的内容
            * 换个说法再讲一遍（真实会话里连着两次「还有吗」，相似度 0.572）。
            *
-           * 只对**追问**生效，且重试硬上限 1 次：
+           * 只对**追问**生效，**本处**重试上限 1 次（另受全局 `retryBudget` 约束）：
            *  - 正常重复提问（面试官复述同一题）本来就要内容相近，不能拦；
            *  - 重试后取「更像上一题的那份」之外的那份，等于保证不劣化；
            *  - 被新提问中止时照旧往外抛，不把上一轮的答案写进历史。
@@ -1478,7 +1502,7 @@ function registerAiHandlers(): void {
             const similarity = previousAnswer
               ? questionSimilarity(answer, previousAnswer)
               : 0
-            if (similarity >= ANSWER_REPEAT_THRESHOLD) {
+            if (similarity >= ANSWER_REPEAT_THRESHOLD && spendRetry('continuation')) {
               try {
                 const retry = await streamResponse(
                   config,
@@ -1582,13 +1606,15 @@ function registerAiHandlers(): void {
 
           /**
            * 短答重试：Q9 出现过一次 79 字、只写 3/4 个编号项就早停。
-           * 只对 design 多分项触发，最多补一次，且只有候选更长/更完整才采用。
+           * 只对 design 多分项触发，**本处**最多补一次，且只有候选更长/更完整才采用。
+           * 它排在全局预算的最后一位：预算被 clarification/continuation 用光时，
+           * 这里会被跳过并留下 `[retry_budget] skip=completion` 日志。
            */
           const needsCompletionRetry =
             questionType === 'design' &&
             explicitPartCount >= 2 &&
             shouldRetryCompletion(answer, explicitPartCount)
-          if (needsCompletionRetry) {
+          if (needsCompletionRetry && spendRetry('completion')) {
             writeDiagLog(
               `[completion_retry] type=${questionType} parts=${explicitPartCount} ` +
                 `chars=${countAnswerChars(answer)} items=${countNumberedItems(answer)}`

@@ -22,7 +22,7 @@ import {
   parseHotwordsDetailed,
   trimHotwordsToBudget
 } from '../../src/shared/hotwords'
-import { normalizeAPIBase, PROVIDERS } from '../../src/shared/providers'
+import { modelSupportsVision, normalizeAPIBase, PROVIDERS } from '../../src/shared/providers'
 import {
   assertPublicHttpUrl,
   isAllowedExternalUrl,
@@ -54,6 +54,7 @@ import { correctText, detectShadowCorrection } from '../../src/shared/phonemeCor
 import {
   buildMockFeedbackSystemPrompt,
   buildQuestionPrompt,
+  buildRoleLensDirective,
   buildSelfIntroPrompt,
   buildSystemPrompt,
   detectPrimaryCodeLanguage,
@@ -82,6 +83,7 @@ import {
   countNumberedItems,
   decideClarificationAction,
   detectNamedTechs,
+  detectRoleLens,
   extractExplicitParts,
   hasParentheticalPartList,
   FILLER_OVERUSE_THRESHOLD,
@@ -94,6 +96,7 @@ import {
   promisedEnumeration,
   QUESTION_BUDGETS,
   resolveQuestionType,
+  roleAndJdSlice,
   shouldRetryCompletion,
   stripClosingClarifyingQuestion,
   tidyAnswerTail,
@@ -697,8 +700,15 @@ async function main(): Promise<void> {
   eq('损坏后重新种入默认知识库', db3!.listKnowledgeBases().length, 2)
 
   console.log('\n==================== H. 服务商元数据 ====================')
-  eq('DeepSeek 不支持图片（截图问答会提示）', PROVIDERS.deepseek.supportsVision, false)
-  eq('OpenAI 支持图片', PROVIDERS.openai.supportsVision, true)
+  // 2026-08-21 DeepSeek 上线视觉能力并并入 deepseek-flash；旧的「整家不支持」
+  // 结论已作废。现在按**具体模型**判定，避免 v4-pro（纯文本）被误放行。
+  eq('DeepSeek 存在支持图片的模型', PROVIDERS.deepseek.supportsVision, true)
+  eq('默认模型 deepseek-flash 支持识图', modelSupportsVision('deepseek', 'deepseek-flash'), true)
+  eq('deepseek-v4-pro 不支持识图', modelSupportsVision('deepseek', 'deepseek-v4-pro'), false)
+  eq('旧视觉模型名仍由 flash 承接', modelSupportsVision('deepseek', 'deepseek-v4-flash-vision-exp'), true)
+  eq('未知模型一律按不支持处理', modelSupportsVision('deepseek', 'some-custom-model'), false)
+  eq('模型名大小写不敏感', modelSupportsVision('deepseek', '  DeepSeek-Flash  '), true)
+  eq('OpenAI 支持图片', modelSupportsVision('openai', 'gpt-4.1-mini'), true)
   eq('Ollama 不需要 Key', PROVIDERS.ollama.requiresKey, false)
 
   await fsp.rm(tmp, { recursive: true, force: true })
@@ -1383,10 +1393,18 @@ async function main(): Promise<void> {
     `${countAnswerChars(introAnswer)} 字 / 预算 ${QUESTION_BUDGETS.intro.maxChars}`
   )
   ok(
-    '自我介绍分支含三个节拍与反空话规则',
-    ['what I am right now', 'ONE hardest piece of evidence', 'fits this role'].every((s) =>
+    '自我介绍分支含五段结构',
+    ['开场与基本信息', '项目一', '岗位匹配三点', '坦诚短板与收尾'].every((s) =>
       QUESTION_TYPE_BLOCKS.intro.includes(s)
     )
+  )
+  ok(
+    '自我介绍要求数字原样使用',
+    QUESTION_TYPE_BLOCKS.intro.includes('数字必须来自简历')
+  )
+  ok(
+    '自我介绍纠正 Vtest / 假缘 / 问教 三处错字',
+    QUESTION_TYPE_BLOCKS.intro.includes('Vitest 不是 Vtest')
   )
   ok(
     '自我介绍分支显式禁掉性格形容词',
@@ -1396,17 +1414,29 @@ async function main(): Promise<void> {
     '通用题分支要求落一个具体事实',
     QUESTION_TYPE_BLOCKS.general.includes('one concrete fact')
   )
-  // 项目介绍是唯一的长答题型：1000 字，且必须六拍齐全
+  // 项目介绍 1000 字，且必须六拍齐全
   ok(
     '项目介绍预算 1000 字',
     QUESTION_BUDGETS.project.maxChars === 1000,
     `${QUESTION_BUDGETS.project.maxChars}`
   )
+  /**
+   * 2026-11-09 起 intro 反超 project（1250 > 1000）。
+   *
+   * 用户给了三分钟版自我介绍的标准稿，实测 1212 字——intro 成了唯一
+   * 比项目介绍更长的题型。原来的「project 是全局最大」不再成立，
+   * 改成「除 intro 外 project 最大」，保住原本要守的东西：
+   * 除了这两个「整段交付型」的长答，其余题型不许无限膨胀。
+   */
   ok(
-    '项目介绍是最大的预算',
-    Object.values(QUESTION_BUDGETS).every(
-      (b) => b.maxChars === 0 || b.maxChars <= QUESTION_BUDGETS.project.maxChars
+    '除自我介绍外，项目介绍仍是最大的预算',
+    Object.entries(QUESTION_BUDGETS).every(
+      ([type, b]) => type === 'intro' || b.maxChars === 0 || b.maxChars <= QUESTION_BUDGETS.project.maxChars
     )
+  )
+  ok(
+    '自我介绍是三分钟长答（1250 字）',
+    QUESTION_BUDGETS.intro.maxChars === 1250 && QUESTION_BUDGETS.intro.maxChars > QUESTION_BUDGETS.project.maxChars
   )
   ok(
     '项目介绍分支含六个节拍',
@@ -3116,7 +3146,13 @@ async function main(): Promise<void> {
   } as InterviewSession
   const reviewMd = buildExportContent(reviewSession, 'md', { exportedAt: 1 })
   ok('Markdown 含复盘清单', reviewMd.includes('## 复盘清单') && reviewMd.includes('已命中知识库') && reviewMd.includes('未命中知识库'))
-  ok('复盘清单含提示要点', reviewMd.includes('提示要点：最难的是库存一致性'))
+  /**
+   * 2026-11-09 起提示要点是**三段式提纲**（结论 / 动作 / 结果），
+   * 不再机械截取回答第一句。断言跟着改成「带结论标签」，
+   * 同时钉住「不能等于第一句原文」这条底线。
+   */
+  ok('复盘清单含三段式提示要点', reviewMd.includes('提示要点：结论：最难的是库存一致性'))
+  ok('提示要点不等于回答第一句', !reviewMd.includes('提示要点：最难的是库存一致性，我们用预扣加对账。'))
   const reviewTxt = buildExportContent(reviewSession, 'txt', { exportedAt: 1 })
   ok('TXT 含复盘清单', reviewTxt.includes('【复盘清单】'))
   const reviewJson = JSON.parse(buildExportContent(reviewSession, 'json', { exportedAt: 1 }))
@@ -3802,8 +3838,32 @@ kind: interview-tips
     '多分项 design 预算随分项数放宽',
     charBudgetForParts('design', 2) === 400 &&
       charBudgetForParts('design', 3) === 420 &&
-      charBudgetForParts('design', 5) === 460 &&
-      charBudgetForParts('technical', 5) === 200
+      charBudgetForParts('design', 5) === 460
+  )
+  /**
+   * 2.0.13：扩容不再只给 design。30 题实测 Q24「有没有 offer + 为什么不去」
+   * 判 fact 60，两跑各 36/59 字，第二问恒常被砍；旧断言
+   * `charBudgetForParts('technical', 5) === 200` 钉的正是这条缺陷，按新规则
+   * 改成 600。三条一起钉死：其他题型扩容、小档位不被顶穿、大档位不缩水。
+   */
+  ok(
+    '非 design 题型也按分项数扩容',
+    charBudgetForParts('fact', 2) === 160 &&
+      charBudgetForParts('general', 3) === 400 &&
+      charBudgetForParts('technical', 5) === 600
+  )
+  ok(
+    '分项扩容不越过 640，也不把寒暄/确认/追问增量展开',
+    charBudgetForParts('concept', 5) === 640 &&
+      charBudgetForParts('greeting', 3) === 20 &&
+      charBudgetForParts('confirm', 2) === 20 &&
+      charBudgetForParts('duplicate', 3) === 80
+  )
+  ok(
+    '分项扩容永不把大档改小',
+    charBudgetForParts('algorithm', 2) === 800 &&
+      charBudgetForParts('project', 3) === 1000 &&
+      charBudgetForParts('fact', 1) === 60
   )
   const q18UserPrompt = buildQuestionPrompt(
     '把你自己做过的一个项目或学过的一个新技术，讲成 10 分钟能讲清楚的内容，你会怎么组织？怎么证明你是真的懂而不是背的？',
@@ -3916,6 +3976,54 @@ kind: interview-tips
     q3Prompt2.includes('3. Agent 形态影响') &&
       q5Prompt2.includes('3. 权限边界') &&
       q5Prompt2.includes('Sentence cap per point')
+  )
+  /**
+   * 2026-11-09 前端/HR 混合 30 题实测（run1 均分 75.2 / run2 弱题复现）的三条
+   * 修复，全部用**离线判据**钉死——单跑分数能飘 ±14，字数与题型不能飘。
+   */
+  eq('Q2 Vue2/Vue3 区别 → concept（不再掉 technical 200）', cls3('Vue2 和 Vue3 有什么区别？'), 'concept')
+  eq('React 19 有哪些新特性 → concept', cls3('React 19 有哪些新特性？'), 'concept')
+  eq(
+    'Webpack/Vite 对比仍走 design（concept 科目词刻意不收它们）',
+    cls3('Webpack 和 Vite 的区别是什么？（构建方式、diff、底层实现）'),
+    'design'
+  )
+  ok(
+    'Q2 预算随 concept 抬到 400',
+    charBudgetForParts('concept', 0) === 400 && charBudgetForParts('technical', 0) === 200
+  )
+  const metaParts = extractExplicitParts('React 19 有哪些新特性？请讲得细一点。')
+  ok(
+    '元指令句（请讲得细一点）不再当必答维度',
+    !metaParts.some((part) => /讲得细|细一点/.test(part))
+  )
+  const sentinelParts = extractExplicitParts('限流怎么做？怎么验证限流效果？（比如用 Sentinel）')
+  ok(
+    '纯举例括号不再当必答维度',
+    sentinelParts.length === 2 && sentinelParts.every((part) => !/比如|Sentinel/.test(part))
+  )
+  const cicdParts = extractExplicitParts(
+    '分享一篇你觉得有技术含量的文章。（比如 AI 工具调研接入、CI/CD 设计、共享文档实现）'
+  )
+  ok(
+    '括号项不再被斜杠劈开，举例前缀剥掉',
+    cicdParts.length === 3 &&
+      cicdParts.includes('CI/CD 设计') &&
+      !cicdParts.includes('CI') &&
+      cicdParts.includes('AI 工具调研接入')
+  )
+  const deployParts = extractExplicitParts(
+    '项目部署上线踩过哪些坑？（比如宝塔面板、MySQL/Redis 连接、线上登录不跳转）'
+  )
+  ok(
+    'MySQL/Redis 连接保持成一个维度',
+    deployParts.includes('MySQL/Redis 连接') && !deployParts.includes('MySQL')
+  )
+  /** 反向对照：括号项不拆斜杠之后，rule 2 的中文斜杠并列必须照旧能拆 */
+  const slashParts = extractExplicitParts('学员反馈“没听懂 / 跑不通”，你会怎么迭代？')
+  ok(
+    '中文斜杠并列仍拆成两项（证明上一条没把斜杠能力整个关掉）',
+    slashParts.includes('没听懂') && slashParts.includes('跑不通')
   )
   const q9Parts = extractExplicitParts(
     '自研 vs 用开源 Agent 框架，决策时看哪些因素（可控性、社区、维护、锁定风险）？'
@@ -4128,6 +4236,77 @@ kind: interview-tips
   )
   ok('fit 预算 200', QUESTION_BUDGETS.fit.maxChars === 200)
   ok('fit LENGTH 200', LENGTH_INSTRUCTIONS.fit.includes('≤200'))
+
+  console.log('\n==================== S. 岗位视角对齐 ROLE LENS（2026-11-09 前端岗）====================')
+
+  /** 真实场次还原：JD 是前端岗，简历却几乎全是后端/AI，且数字最大的正是 2774 条 pytest */
+  const frontendContext = [
+    '目标岗位：前端工程师（自研 AI 产品+全栈培养路线）',
+    '岗位描述（JD）：\n负责公司核心 AI 产品、业务系统的前端设计开发。熟练使用 React 或 Vue，关注交互细节和用户体验，参与 Flutter 移动端开发。',
+    '候选人简历：\n精通 Python 3.12、LangGraph、FastAPI 异步后端与 SSE，沉淀 2774 条 pytest 用例。了解 React 18 + TypeScript 前端开发、ECharts。',
+    '公司名称：比特鹰（深圳）科技有限公司'
+  ].join('\n\n')
+  const backendContext = [
+    '目标岗位：后端工程师（AI 平台）',
+    '岗位描述（JD）：\n负责 FastAPI 服务、PostgreSQL 数据层与多智能体调度，要求熟悉异步与分布式事务。',
+    '候选人简历：\n了解 React 18 + TypeScript 前端开发，ECharts 可视化。'
+  ].join('\n\n')
+
+  eq('前端岗判定为 frontend', detectRoleLens(frontendContext), 'frontend')
+  eq('后端岗不注入视角', detectRoleLens(backendContext), null)
+  eq('无结构化标记时不猜', detectRoleLens('候选人简历：React 18、Vite、Zustand'), null)
+  ok(
+    '判定只读岗位/JD 段，简历里的 React 不足以翻盘',
+    !roleAndJdSlice(backendContext).includes('候选人简历') &&
+      !roleAndJdSlice(backendContext).includes('React 18')
+  )
+  ok(
+    'JD 段截到下一个 section 为止',
+    roleAndJdSlice(frontendContext).includes('Flutter 移动端') &&
+      !roleAndJdSlice(frontendContext).includes('2774')
+  )
+  ok('buildRoleLensDirective 对后端岗返回空串', buildRoleLensDirective(backendContext) === '')
+  ok(
+    'buildRoleLensDirective 对前端岗含后端降级规则',
+    buildRoleLensDirective(frontendContext).includes('never the headline')
+  )
+
+  const lensPrompt = buildSystemPrompt({ context: frontendContext, knowledgeBases: [], activeIDs: [], questionType: 'intro' })
+  const noLensPrompt = buildSystemPrompt({ context: backendContext, knowledgeBases: [], activeIDs: [], questionType: 'intro' })
+  ok('前端岗系统提示词注入 ROLE LENS 段落', lensPrompt.includes('--- ROLE LENS / 岗位视角对齐'))
+  // 题型块里的「if a ROLE LENS block is present」是无害条件句，判定时只看段落标题
+  ok('后端岗不注入 ROLE LENS 段落', !noLensPrompt.includes('--- ROLE LENS / 岗位视角对齐'))
+  ok('后端岗不含前端降权规则', !noLensPrompt.includes('Backend assets are SUPPORTING infrastructure'))
+  ok('后端数字被明确降为配角', lensPrompt.includes('Backend assets are SUPPORTING infrastructure, never the headline'))
+  ok('要求每题带用户视角落点', lensPrompt.includes('user-facing angle'))
+  ok('点名前端技术锚点', lensPrompt.includes('Zustand') && lensPrompt.includes('TanStack Query'))
+  ok('intro 题块禁止把后端测试数当 beat 2', QUESTION_TYPE_BLOCKS.intro.includes('ROLE LENS OVERRIDES'))
+  ok('RESUME-BOUND 明确覆盖 fit/project/intro/behavioral', lensPrompt.includes('This applies to intro, project, fit and behavioral alike'))
+
+  const oneTurn = [
+    { id: 't1', question: 'Q1', answer: 'A1', category: '', feedback: '', suggestedAnswer: '', score: 0, speakerLabel: 'interviewer' as const, screenshotData: null, createdAt: 1 }
+  ]
+  const prefixOf2 = (text: string): string => text.slice(0, text.indexOf('--- Recent Interview Conversation ---'))
+  const lensPrefixIntro = prefixOf2(buildSystemPrompt({ context: frontendContext, knowledgeBases: [], activeIDs: [], recentTurns: oneTurn, questionType: 'intro' }))
+  const lensPrefixTechnical = prefixOf2(buildSystemPrompt({ context: frontendContext, knowledgeBases: [], activeIDs: [], recentTurns: oneTurn, questionType: 'technical' }))
+  ok('前端岗固定前缀跨题型仍完全一致', lensPrefixIntro === lensPrefixTechnical)
+  ok(
+    'ROLE LENS 位于背景之后、追问处理之前',
+    lensPrefixIntro.indexOf('My Background, Target Role') < lensPrefixIntro.indexOf('ROLE LENS') &&
+      lensPrefixIntro.indexOf('ROLE LENS') < lensPrefixIntro.indexOf('FOLLOW-UP HANDLING')
+  )
+  for (const type of ['intro', 'fit', 'project', 'behavioral', 'general', 'technical'] as QuestionType[]) {
+    const p = buildSystemPrompt({ context: frontendContext, knowledgeBases: [], activeIDs: [], questionType: type })
+    ok(`前端岗 ${type} 系统提示词无问号残留`, !/[?？]/.test(p))
+  }
+
+  const baseNoLens = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [] })
+  ok('跨题论据去重规则已注入', baseNoLens.includes('CROSS-ANSWER REUSE (anti-carousel)'))
+  ok('分点多问追加口播语气约束', baseNoLens.includes('keep it SPOKEN'))
+  ok('严禁半途而废覆盖第一步/第二步', baseNoLens.includes('「第一步」') && baseNoLens.includes('「第二步」'))
+
+  eq('Q7 Markdown 代码块渲染改判 technical', cls3('你有没有做过 Markdown 代码块渲染？'), 'technical')
+  eq('闸门不误伤普通是非题', cls3('能实习多久'), 'fact')
 
   console.log('\n==================== 汇总 ====================')
   console.log(`共 ${pass + fail} 项，通过 ${pass}，失败 ${fail}`)
