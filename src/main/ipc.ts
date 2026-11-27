@@ -375,6 +375,22 @@ export function initServices(): void {
 }
 
 /**
+ * 记录最近一轮问答，供说话人门控判断「这句是不是候选人在念我们给的答案」。
+ *
+ * 只留最近一轮：更早的答案与当前这句无关，留着反而会把「恰好撞词」放大。
+ * 截到 2000 字是因为滑窗比对随长度线性增长，而回声判断用不到更长的上下文。
+ */
+const SPEAKER_ANSWER_CONTEXT_CHARS = 2000
+
+function rememberAnswerForSpeaker(question: string | undefined, answer: string): void {
+  if (!answer.trim()) return
+  asr?.setAnswerContext({
+    lastQuestion: (question ?? '').slice(0, SPEAKER_ANSWER_CONTEXT_CHARS),
+    lastAnswer: answer.slice(0, SPEAKER_ANSWER_CONTEXT_CHARS)
+  })
+}
+
+/**
  * 提示板尺寸落库防抖。
  *
  * 拖动右下角缩放手柄时，每个 `pointermove` 都会发一次 `overlay:resizeTo`
@@ -1235,6 +1251,7 @@ function registerAiHandlers(): void {
               }
             }
             broadcastToAll('ai:done', { requestId, text, turnId: cardTurnId })
+            rememberAnswerForSpeaker(question, text)
             return { ok: true, text, turnId: cardTurnId }
           } finally {
             endAskRequest(signal)
@@ -1457,6 +1474,7 @@ function registerAiHandlers(): void {
               }
             }
             broadcastToAll('ai:done', { requestId, text, turnId: verbatimTurnId })
+            rememberAnswerForSpeaker(question, text)
             return { ok: true, text, turnId: verbatimTurnId }
           } finally {
             endAskRequest(signal)
@@ -2038,6 +2056,7 @@ function registerAiHandlers(): void {
             }
           }
           broadcastToAll('ai:done', { requestId, text: answer, turnId })
+          rememberAnswerForSpeaker(question, answer)
           return { ok: true, text: answer, turnId }
         } catch (error) {
           const message = error instanceof Error ? error.message : 'AI 调用失败'
@@ -2127,6 +2146,7 @@ function registerAiHandlers(): void {
             }
           }
           broadcastToAll('ai:done', { requestId, text: answer, turnId })
+          rememberAnswerForSpeaker(question, answer)
           return { ok: true, text: answer, turnId }
         } catch (error) {
           const message = error instanceof Error ? error.message : '截图问答失败'

@@ -332,14 +332,31 @@ function buildBoundedKnowledgeBaseSection(
 
   if (finalText.length > remaining) {
     shrunkByBudget = true
-    const ratio = remaining > 0 ? remaining / finalText.length : 0
-    const tighterLimit = Math.max(200, Math.floor(limits.contentLimit * ratio))
-    const retry = knowledgeBaseTextWithStats(knowledgeBases, activeIDs, {
-      maxEntries: limits.maxEntries,
-      contentLimit: tighterLimit
-    })
-    stats = { ...retry, totalEntries: stats.totalEntries }
-    finalText = retry.text
+    /**
+     * 逐级收缩，而不是「一次算个比例，不成整段丢掉」。
+     *
+     * 旧版只重试一次：比例按「整段 KB / 剩余预算」算，算出来的上限常仍超出，
+     * 于是走到「宁可不注入」分支 —— 用户看到的现象是**库越大、知识库越可能
+     * 一条都不进提示词**（30 条 × 1500 字必现，usedEntries=0）。
+     * 现在先压单条字数，压到底（200 字）还不够再减条数，最后才放弃。
+     */
+    let contentLimit = limits.contentLimit
+    let maxEntries = limits.maxEntries
+    for (let attempt = 0; attempt < 8 && finalText.length > remaining; attempt += 1) {
+      if (contentLimit > 200) {
+        contentLimit = Math.max(200, Math.floor(contentLimit * 0.6))
+      } else if (maxEntries > 1) {
+        maxEntries = Math.max(1, Math.floor(maxEntries * 0.7))
+      } else {
+        break
+      }
+      const retry = knowledgeBaseTextWithStats(knowledgeBases, activeIDs, {
+        maxEntries,
+        contentLimit
+      })
+      stats = { ...retry, totalEntries: stats.totalEntries }
+      finalText = retry.text
+    }
 
     // 其它部分已经吃满预算：宁可不注入知识库，也不能让请求被服务端拒绝
     if (finalText.length > remaining) {

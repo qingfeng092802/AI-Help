@@ -1,6 +1,7 @@
 import { buildWhisperPrompt } from '../../shared/hotwords'
 import { classifyUtterance } from '../../shared/utterances'
-import { classifyByEnergy, DEFAULT_SPEAKER_GATING, type EnergySpeaker } from '../../shared/speakerGate'
+import { DEFAULT_SPEAKER_GATING, type EnergySpeaker } from '../../shared/speakerGate'
+import { DEFAULT_SENSITIVITY, decideSpeaker } from '../../shared/speakerVerifier'
 import type {
   ASRProvider,
   AsrStatusEvent,
@@ -115,7 +116,15 @@ export class AsrManager {
   private speaking = false
   /** 说话人门控 v0：麦克风明显高于系统回环时静默；关闭后完全退回内容门槛 */
   private speakerGating = DEFAULT_SPEAKER_GATING
+  private speakerSensitivity = DEFAULT_SENSITIVITY
   private energy: { micDb: number; systemDb: number; at: number } | null = null
+  /**
+   * 最近一轮的问答文本，只用于回答「这句是不是候选人在复述」。
+   *
+   * 不放在这里也能判（纯电平），但外放/蓝牙下两路都高、差值小，
+   * 纯电平必然掉进 unknown；有了文本重叠才能把「念我们刚给的答案」认出来。
+   */
+  private answerContext: { lastAnswer?: string; lastQuestion?: string } = {}
 
   constructor(events: AsrManagerEvents) {
     this.events = events
@@ -127,6 +136,19 @@ export class AsrManager {
 
   setSpeakerGating(enabled: boolean): void {
     this.speakerGating = enabled
+  }
+
+  /** 灵敏度 0..1：越大越"敢判"，两个阈值同步下调（默认 0.5 不平移） */
+  setSpeakerSensitivity(sensitivity: number): void {
+    this.speakerSensitivity = sensitivity
+  }
+
+  /**
+   * 更新「最近一轮问答」。只影响说话人判定里的文本证据，不改动 ASR 流程。
+   * 传空串等价于清空，用于新一轮面试开始时把上一场的答案忘掉。
+   */
+  setAnswerContext(context: { lastAnswer?: string; lastQuestion?: string }): void {
+    this.answerContext = context
   }
 
   /** 渲染端每 250ms 推一次双路电平；超过 3 秒的旧数据不参与判定 */
@@ -172,18 +194,31 @@ export class AsrManager {
     }
 
     /**
-     * 说话人门控（v0）：只做「是不是候选人自己在说」的二元判断。
-     * 外放/蓝牙下两路都高，差值小 → unknown → 照常走内容门槛。
+     * 说话人门控：先能量、再文本证据。
+     *
+     * v0 只看双路电平，外放/蓝牙下两路都高、差值小 → unknown → 照常往下走，
+     * 于是「候选人自己复述我们的答案」会被当成新问题再答一遍。
+     * 现在把最近一轮的问答文本一起交给判定：与上一轮答案高度重合就是回声，
+     * 属于硬证据，优先于分数。没有文本线索时行为与 v0 完全一致。
      */
     if (this.speakerGating && this.energy && Date.now() - this.energy.at < 3000) {
-      const speaker: EnergySpeaker = classifyByEnergy(this.energy.micDb, this.energy.systemDb)
-      this.events.onSpeaker?.(speaker, text, {
+      const decision = decideSpeaker(
+        {
+          micDb: this.energy.micDb,
+          systemDb: this.energy.systemDb,
+          utterance: text,
+          lastAnswer: this.answerContext.lastAnswer,
+          lastQuestion: this.answerContext.lastQuestion
+        },
+        this.speakerSensitivity
+      )
+      this.events.onSpeaker?.(decision.verdict, text, {
         micDb: this.energy.micDb,
         systemDb: this.energy.systemDb
       })
-      if (speaker === 'candidate') {
+      if (decision.verdict === 'candidate') {
         this.events.onCandidate?.(text)
-        this.events.onDropped?.(text, '候选人说话')
+        this.events.onDropped?.(text, decision.echoVeto ? '候选人复述' : '候选人说话')
         return
       }
     }
