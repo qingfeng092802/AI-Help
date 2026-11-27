@@ -29,6 +29,12 @@ Desktop.ini
 _qa/_shot-*.png
 _qa/_cdp-probe.js
 
+# 基准脚本的 esbuild 打包产物（按需生成，跑法写在各自文件头注释里）
+_qa/kb-match-10rounds.cjs
+_qa/kb-match-bench.cjs
+_qa/token-estimate.bundle.cjs
+_qa/tmp-*
+
 # 临时取证目录
 .tmp-ui-audit/
 
