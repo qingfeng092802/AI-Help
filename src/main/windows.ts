@@ -3,6 +3,11 @@ import { app, BrowserWindow, Menu, nativeImage, screen, shell, Tray } from 'elec
 import { join } from 'path'
 import { isAllowedExternalUrl } from '../shared/url'
 import { SCREENSHOT_MODE_ENV, shouldProtectContent } from '../shared/stealth'
+import {
+  applyContentProtectionTo,
+  describeProtectionOutcome,
+  type ContentProtectionOutcome
+} from '../shared/contentProtection'
 
 /**
  * 窗口管理。
@@ -148,8 +153,13 @@ export function createMainWindow(): BrowserWindow {
   // 外链交给系统浏览器（白名单），窗口层统一收口：拒绝新窗口 + 拦截外部导航
   hardenWindow(mainWindow, { openExternal: true })
 
-  // 主窗口同样要进隐身范围：共享屏幕时整个应用都不该出现在画面里
-  mainWindow.setContentProtection(contentProtection)
+  // 主窗口同样要进隐身范围：共享屏幕时整个应用都不该出现在画面里。
+  // 走 applyContentProtectionTo：单窗口失败只记日志，不能让主窗口创建流程整体抛出去。
+  {
+    const outcome = applyContentProtectionTo([{ name: 'mainWindow', window: mainWindow }], contentProtection)
+    const issue = describeProtectionOutcome(outcome)
+    if (issue) logger.warn(`[内容保护] ${issue}`)
+  }
 
   /**
    * 关窗 = 隐藏到托盘（不再退出）。
@@ -406,8 +416,13 @@ export function createOverlayWindow(): BrowserWindow {
   if (overlayPinned) overlayWindow.setAlwaysOnTop(true, 'screen-saver')
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
 
-  // 内容保护只作用于「当前窗口」，必须在创建时就应用，否则重启/重建后丢失
-  overlayWindow.setContentProtection(contentProtection)
+  // 内容保护只作用于「当前窗口」，必须在创建时就应用，否则重启/重建后丢失。
+  // 同样走安全包装：提示板常是透明窗口，恰恰是最容易调用失败的那一个。
+  {
+    const outcome = applyContentProtectionTo([{ name: 'overlayWindow', window: overlayWindow }], contentProtection)
+    const issue = describeProtectionOutcome(outcome)
+    if (issue) logger.warn(`[内容保护] ${issue}`)
+  }
 
   // 窗口层收口：提示板渲染的是模型回答，中键点链接不能弹出远程窗口
   hardenWindow(overlayWindow, { openExternal: false })
@@ -598,10 +613,32 @@ let contentProtection = false
  * 否则重启或重建窗口后保护会悄悄失效。
  * `IA_SCREENSHOT_MODE=1` 时强制关闭，给自动化取证/本地录屏留豁免。
  */
-export function applyContentProtection(enabled: boolean): void {
+let lastProtectionOutcome: ContentProtectionOutcome | null = null
+
+export function applyContentProtection(enabled: boolean): ContentProtectionOutcome {
   contentProtection = shouldProtectContent(enabled, process.env[SCREENSHOT_MODE_ENV])
-  getMainWindow()?.setContentProtection(contentProtection)
-  getOverlayWindow()?.setContentProtection(contentProtection)
+  const outcome = applyContentProtectionTo(
+    [
+      { name: 'mainWindow', window: getMainWindow() },
+      { name: 'overlayWindow', window: getOverlayWindow() }
+    ],
+    contentProtection
+  )
+  lastProtectionOutcome = outcome
+  const issue = describeProtectionOutcome(outcome)
+  if (issue) {
+    // 失败不是「功能关了」，而是「以为开着其实没开」——必须留下可查的痕迹
+    logger.warn(`[内容保护] ${issue}`)
+  }
+  return outcome
+}
+
+/** 最近一次应用结果（诊断用：日志/管理界面能看到哪个窗口没生效） */
+export function contentProtectionStatus(): {
+  enabled: boolean
+  last: ContentProtectionOutcome | null
+} {
+  return { enabled: contentProtection, last: lastProtectionOutcome }
 }
 
 /** 当前是否启用了屏幕共享隐藏（Electron 没有 isContentProtected()，这里用状态镜像） */
