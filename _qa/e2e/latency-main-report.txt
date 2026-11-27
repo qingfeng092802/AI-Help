@@ -1,0 +1,11 @@
+隔离目录：C:\Users\15539\AppData\Local\Temp\ia-latency-1795766465469
+知识库：1 个已勾选
+
+问题                      prep   prompt   first   total   题型
+你好，请做一下自我介绍。  9      20488    653     5523    intro
+你都做了什么项目？        4      23497    220     2812    project
+Redis 缓存雪崩怎么解决    3      21916    592     3779    technical
+你平时有什么爱好？        2      22459    445     2140    general
+
+平均：prep 5ms ｜ 首字 478ms ｜ 整段 3564ms
+提示词平均 22090 字

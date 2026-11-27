@@ -88,15 +88,15 @@ export class SettingsStore {
        * 那个目录里；用户的第一判断一定是「这软件把我数据吃了」。
        * 所以先把坏文件留档，让人能手工找回 dataDir。
        */
-      console.error('[settings] 读取设置失败，使用默认值:', error)
+      logger.error('[settings] 读取设置失败，使用默认值:', error)
       try {
         if (fs.existsSync(this.filePath)) {
           const backup = `${this.filePath}.corrupt-${Date.now()}`
           fs.renameSync(this.filePath, backup)
-          console.warn(`[settings] 已把损坏的设置文件备份为 ${backup}`)
+          logger.warn(`[settings] 已把损坏的设置文件备份为 ${backup}`)
         }
       } catch (backupError) {
-        console.error('[settings] 备份损坏的设置文件失败:', backupError)
+        logger.error('[settings] 备份损坏的设置文件失败:', backupError)
       }
     }
     return defaults
@@ -117,7 +117,7 @@ export class SettingsStore {
       fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf-8')
       fs.renameSync(tmp, this.filePath)
     } catch (error) {
-      console.error('[settings] 写入设置失败:', error)
+      logger.error('[settings] 写入设置失败:', error)
     }
   }
 

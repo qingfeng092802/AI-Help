@@ -1,3 +1,4 @@
+import { logger } from '../logger'
 import { app, safeStorage } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -65,13 +66,13 @@ export class SecretStore {
       }
       if (this.failedKeys.size > 0) {
         // 只记 key 名，绝不记值
-        console.warn(
+        logger.warn(
           `[secrets] ${this.failedKeys.size} 个凭证无法解密（密文已原样保留，可在设置里重填）: ` +
             [...this.failedKeys].join(', ')
         )
       }
     } catch (error) {
-      console.error('[secrets] 读取凭证失败，已留档备份:', error)
+      logger.error('[secrets] 读取凭证失败，已留档备份:', error)
       this.backupCorruptFile()
     }
   }
@@ -82,9 +83,9 @@ export class SecretStore {
       if (!fs.existsSync(this.filePath)) return
       const backup = `${this.filePath}.corrupt-${Date.now()}`
       fs.renameSync(this.filePath, backup)
-      console.warn(`[secrets] 已把损坏的凭证文件备份为 ${backup}`)
+      logger.warn(`[secrets] 已把损坏的凭证文件备份为 ${backup}`)
     } catch (error) {
-      console.error('[secrets] 备份损坏的凭证文件失败:', error)
+      logger.error('[secrets] 备份损坏的凭证文件失败:', error)
     }
   }
 
@@ -112,7 +113,7 @@ export class SecretStore {
 
         const encrypted = this.encrypt(value)
         if (encrypted === null) {
-          console.error(`[secrets] 加密不可用，${key} 的新值未写入（磁盘上的原密文保留）`)
+          logger.error(`[secrets] 加密不可用，${key} 的新值未写入（磁盘上的原密文保留）`)
           this.lastWriteBlocked = true
           if (stored) out[key] = stored
           continue
@@ -129,7 +130,7 @@ export class SecretStore {
       this.rawCache = out
       this.dirtyKeys.clear()
     } catch (error) {
-      console.error('[secrets] 写入凭证失败:', error)
+      logger.error('[secrets] 写入凭证失败:', error)
     }
   }
 
@@ -141,7 +142,7 @@ export class SecretStore {
         return `enc:${safeStorage.encryptString(value).toString('base64')}`
       }
     } catch (error) {
-      console.error('[secrets] 加密失败:', error)
+      logger.error('[secrets] 加密失败:', error)
     }
     return null
   }
@@ -159,7 +160,7 @@ export class SecretStore {
       // 兼容旧格式（直接存明文）
       return stored
     } catch (error) {
-      console.error('[secrets] 解密失败，该项将被视为空（密文保留）:', error)
+      logger.error('[secrets] 解密失败，该项将被视为空（密文保留）:', error)
       return null
     }
   }

@@ -252,7 +252,7 @@ export function isTrayReady(): boolean {
 export async function enableTrayOnly(): Promise<void> {
   const ok = await createTray()
   if (!ok) {
-    console.warn('[tray] 托盘创建失败，保留任务栏按钮作为入口')
+    logger.warn('[tray] 托盘创建失败，保留任务栏按钮作为入口')
     return
   }
   getMainWindow()?.setSkipTaskbar(true)

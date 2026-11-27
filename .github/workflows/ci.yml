@@ -1,0 +1,56 @@
+name: CI
+
+# R2：把「本地能跑绿」变成「合并前必须绿」。
+# 这里只做门禁（typecheck + 两套单测 + 打包），不做发布；
+# 发布仍由 scripts/pack-win.js 在本地/手动触发（publish:github）。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: typecheck + tests + build
+    # 产品只发 Windows，且 store/DPAPI、路径分隔符相关断言在 Windows 上才是真实口径
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            _qa/tools/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # test:unit 直接跑 _qa/tools/node_modules/vitest，不装就找不到
+      - name: Install QA tool dependencies
+        run: npm ci --prefix _qa/tools
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests (vitest, 18 files)
+        run: npm run test:unit
+
+      # 1058 条手写回归，覆盖 prompt 铁律/存储/ASR/KB 路由
+      - name: Regression suite (legacy)
+        run: npm run test:legacy
+
+      # 只构建不打包安装器：验证 main/preload/renderer 三个 bundle 真的能产出
+      - name: Build bundles
+        run: npm run build

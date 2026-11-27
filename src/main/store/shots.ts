@@ -1,3 +1,4 @@
+import { logger } from '../logger'
 import fs from 'fs'
 import path from 'path'
 
@@ -49,7 +50,7 @@ export class ScreenshotStore {
       fs.renameSync(tmp, target)
       return rel
     } catch (error) {
-      console.error('[shots] 截图落盘失败:', error)
+      logger.error('[shots] 截图落盘失败:', error)
       return null
     }
   }
@@ -83,7 +84,7 @@ export class ScreenshotStore {
     try {
       if (fs.existsSync(target)) fs.unlinkSync(target)
     } catch (error) {
-      console.error('[shots] 截图删除失败:', error)
+      logger.error('[shots] 截图删除失败:', error)
     }
   }
 

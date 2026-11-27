@@ -1,3 +1,4 @@
+import { logger } from './logger'
 import fs from 'fs'
 import path from 'path'
 import {
@@ -88,7 +89,7 @@ export function writeSessionExport(
         copied += 1
       } catch (error) {
         // 单张图失败不该让整次导出失败 —— 文字才是主体
-        console.error('[export] 截图复制失败:', turn.id, error)
+        logger.error('[export] 截图复制失败:', turn.id, error)
       }
     })
 

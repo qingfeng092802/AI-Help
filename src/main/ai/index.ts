@@ -1,3 +1,4 @@
+import { logger } from '../logger'
 import { modelSupportsVision, normalizeAPIBase, PROVIDERS } from '../../shared/providers'
 import {
   formatTokenUsageLine,
@@ -202,7 +203,7 @@ function emitUsage(
   onUsage?: (usage: TokenUsage) => void
 ): void {
   if (!usage) return
-  console.info(formatTokenUsageLine(usage, label))
+  logger.info(formatTokenUsageLine(usage, label))
   onUsage?.(usage)
 }
 
@@ -284,7 +285,7 @@ async function streamOpenAICompatible(options: StreamOptions): Promise<string> {
 
   const usageLabel = options.cacheLabel ?? config.provider
   const cacheLine = formatCacheUsage(usage, usageLabel)
-  if (cacheLine) console.info(cacheLine)
+  if (cacheLine) logger.info(cacheLine)
   emitUsage(parseOpenAIUsage(usage), usageLabel, options.onUsage)
 
   const text = full.trim()

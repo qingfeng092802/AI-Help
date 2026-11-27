@@ -275,6 +275,8 @@ interface Row {
   alias: string | null
   ctx: string | null
   bm25: string | null
+  /** 级联组合：当前 → 剥停用词 → 别名 → 上下文 → BM25，取第一个非空 */
+  combo: string | null
 }
 
 function hitId(m: { entryId: string } | null): string | null {
@@ -294,7 +296,7 @@ for (const c of CASES) {
   const mergedQ = shouldMerge(c.prev, c.q) ? `${c.prev} ${c.q}` : c.q
   const ctx = hitId(findKbMatch(mergedQ, baseline, ACTIVE))
 
-  rows.push({ q: c.q, note: c.note, expect: c.expect, base, stop, alias, ctx, bm25: null })
+  rows.push({ q: c.q, note: c.note, expect: c.expect, base, stop, alias, ctx, bm25: null, combo: null })
 }
 
 // BM25 单独跑一遍并计时
@@ -306,6 +308,12 @@ for (let i = 0; i < rows.length; i += 1) {
   rows[i].bm25 = top && top.score >= 6 ? top.id : null
 }
 const bm25Ms = Number(process.hrtime.bigint() - bm25Start) / 1e6
+
+// 级联组合：按「当前 → 剥停用词 → 别名 → 上下文 → BM25」取第一个非空。
+// 这正是上线时的兜底顺序——前一档命中即止，所以前一档的误命中会挡住后面的正确结果。
+for (const r of rows) {
+  r.combo = r.base ?? r.stop ?? r.alias ?? r.ctx ?? r.bm25
+}
 
 /* ------------------------------------------------------------------ */
 /* 报告                                                                */

@@ -1,3 +1,4 @@
+import { logger } from '../logger'
 import { randomUUID } from 'crypto'
 import fs from 'fs'
 import path from 'path'
@@ -52,7 +53,7 @@ export class Database {
     try {
       if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
     } catch (error) {
-      console.error('[db] 清空截图目录失败:', error)
+      logger.error('[db] 清空截图目录失败:', error)
     }
   }
 
@@ -80,7 +81,7 @@ export class Database {
        * 现在：先把坏文件改名留档，再以空库启动，并且**禁止**本次启动的
        * 任何自动落盘（见 markDirty 的 internal 参数），直到用户真的改了数据。
        */
-      console.error('[db] 读取数据文件失败，将以空数据启动:', error)
+      logger.error('[db] 读取数据文件失败，将以空数据启动:', error)
       this.backupCorruptFile()
       this.data = { knowledgeBases: [], sessions: [] }
       this.loadedFromCorrupt = true
@@ -94,9 +95,9 @@ export class Database {
       if (!fs.existsSync(this.dataPath)) return
       const backup = `${this.dataPath}.corrupt-${Date.now()}`
       fs.renameSync(this.dataPath, backup)
-      console.warn(`[db] 已把损坏的数据文件备份为 ${backup}`)
+      logger.warn(`[db] 已把损坏的数据文件备份为 ${backup}`)
     } catch (error) {
-      console.error('[db] 备份损坏文件失败:', error)
+      logger.error('[db] 备份损坏文件失败:', error)
     }
   }
 
@@ -139,7 +140,7 @@ export class Database {
       fs.renameSync(tmp, this.dataPath)
       this.dirty = false
     } catch (error) {
-      console.error('[db] 写入数据文件失败:', error)
+      logger.error('[db] 写入数据文件失败:', error)
     }
   }
 

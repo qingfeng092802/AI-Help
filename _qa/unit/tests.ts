@@ -835,6 +835,24 @@ async function main(): Promise<void> {
     // 同一目录迁移应为空操作、不抛错
     let threw = false
     try {
+    // 目标已有数据文件：覆盖前必须留 .bak，否则误选已有数据目录会不可逆冲掉
+    const targetOld = '{"sessions":[{"id":"target-old"}],"knowledgeBases":[]}'
+    fs.writeFileSync(path.join(newDir, 'interview-assistant.json'), targetOld, 'utf-8')
+    migrateDataDir(oldDir, newDir)
+    const sourceJson = '{"sessions":[],"knowledgeBases":[]}'
+    ok(
+      '覆盖目标数据文件前留了 .bak',
+      fs.existsSync(path.join(newDir, 'interview-assistant.json.bak'))
+    )
+    ok(
+      '.bak 里是目标目录原来的内容',
+      fs.readFileSync(path.join(newDir, 'interview-assistant.json.bak'), 'utf-8') === targetOld
+    )
+    ok(
+      '数据文件本身被源目录覆盖',
+      fs.readFileSync(path.join(newDir, 'interview-assistant.json'), 'utf-8') === sourceJson
+    )
+
       migrateDataDir(oldDir, oldDir)
     } catch {
       threw = true

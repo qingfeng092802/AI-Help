@@ -1,3 +1,4 @@
+import { logger } from '../logger'
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -34,11 +35,11 @@ export function warmPresets(): void {
   const result = loadPresetsFromDir(dir)
   cached = result.presets
   loaded = true
-  for (const diagnostic of result.diagnostics) console.warn(`[presets] ${diagnostic}`)
+  for (const diagnostic of result.diagnostics) logger.warn(`[presets] ${diagnostic}`)
   const detail = cached
     .map((preset) => `${preset.kind}:${preset.entries.length}${preset.ready ? '' : '(待填)'}`)
     .join(', ')
-  console.log(`[presets] dir=${dir} count=${cached.length}${detail ? ` ${detail}` : ''}`)
+  logger.log(`[presets] dir=${dir} count=${cached.length}${detail ? ` ${detail}` : ''}`)
 }
 
 export function listPresets(): PresetKnowledgeBase[] {

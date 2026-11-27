@@ -212,7 +212,7 @@ function sanitizeSettingsPatch(patch: Partial<AppSettings>): Partial<AppSettings
   const next: Partial<AppSettings> = { ...patch }
 
   if ('dataDir' in next) {
-    console.warn('[settings] 已忽略通过 settings:patch 修改 dataDir 的请求（请走 chooseDataDir）')
+    logger.warn('[settings] 已忽略通过 settings:patch 修改 dataDir 的请求（请走 chooseDataDir）')
     delete next.dataDir
   }
 
@@ -289,12 +289,12 @@ export function initServices(): void {
 
   const asrKeyConflicts = applyAsrShortcuts(settings.get('asrShortcuts'))
   if (asrKeyConflicts.length) {
-    console.warn('[hotkey] 以下语音热键未注册：' + asrKeyConflicts.join('、'))
+    logger.warn('[hotkey] 以下语音热键未注册：' + asrKeyConflicts.join('、'))
   }
 
   const staleSessions = database.endStaleSessions()
   if (staleSessions > 0) {
-    console.warn(`[db] 已自动结束 ${staleSessions} 个上次未正常收尾的会话`)
+    logger.warn(`[db] 已自动结束 ${staleSessions} 个上次未正常收尾的会话`)
   }
 
   asr = new AsrManager({
@@ -444,7 +444,7 @@ function currentHotwords(): string[] {
   const words = parseHotwords(settings.get('hotwords'))
   const budget = applyHotwordBudget(words)
   if (budget.truncated) {
-    console.warn(
+    logger.warn(
       `[asr] 热词超预算：估算 ${budget.tokens} tokens，上限 ${budget.limit}，` +
         `已保留前 ${budget.kept.length} 个，丢弃 ${budget.dropped} 个`
     )
@@ -464,7 +464,7 @@ function currentAsrContext(): { hotwords: string[]; corrections: Array<{ from: s
   const corrections = parseCorrections(settings.get('asrCorrections') ?? '')
   const budget = applyAsrContextBudget(words, corrections)
   if (budget.truncated) {
-    console.warn(
+    logger.warn(
       `[asr] ASR 上下文超预算（上限 ${budget.limit}）：纠正词保留 ${budget.corrections.length} 条` +
         `（约 ${budget.correctionTokens} tokens），热词保留 ${budget.hotwords.length} 个` +
         `（约 ${budget.hotwordTokens} tokens），超出部分已按优先级丢弃`
@@ -533,7 +533,7 @@ function notifyKbTruncated(info: KbTruncationInfo): void {
   if (info.shrunkByBudget) {
     reasons.push(`总预算不足（注入 ${info.injectedChars}/${info.budget} 字符）`)
   }
-  console.warn(`[ai] 知识库上下文已裁剪：${reasons.join('；') || '原因未知'}`)
+  logger.warn(`[ai] 知识库上下文已裁剪：${reasons.join('；') || '原因未知'}`)
   broadcastToAll('ai:kbTruncated', info)
 }
 
@@ -629,10 +629,10 @@ function registerOverlayToggleShortcut(): void {
       toggleOverlayCollapsedFromAnywhere()
     })
     if (!ok) {
-      console.warn(`[hotkey] ${OVERLAY_TOGGLE_SHORTCUT} 被其他程序占用，展开/收起热键不可用`)
+      logger.warn(`[hotkey] ${OVERLAY_TOGGLE_SHORTCUT} 被其他程序占用，展开/收起热键不可用`)
     }
   } catch (error) {
-    console.warn('[hotkey] 注册展开/收起热键失败:', error)
+    logger.warn('[hotkey] 注册展开/收起热键失败:', error)
   }
 }
 
@@ -657,12 +657,12 @@ function registerAskCommandShortcuts(): void {
         window.webContents.send('overlay:command', { action })
       })
       if (!ok) {
-        console.warn(
+        logger.warn(
           `[hotkey] ${accelerator} 被其他程序占用，${ASK_COMMAND_LABELS[action]}热键不可用`
         )
       }
     } catch (error) {
-      console.warn(`[hotkey] 注册 ${accelerator} 失败:`, error)
+      logger.warn(`[hotkey] 注册 ${accelerator} 失败:`, error)
     }
   }
 }
@@ -719,10 +719,10 @@ function registerOverlayPanicShortcuts(): void {
         window.webContents.send('overlay:panic', { slot })
       })
       if (!ok) {
-        console.warn(`[hotkey] ${accelerator} 被其他程序占用，急救卡 ${slot} 不可用`)
+        logger.warn(`[hotkey] ${accelerator} 被其他程序占用，急救卡 ${slot} 不可用`)
       }
     } catch (error) {
-      console.warn(`[hotkey] 注册 ${accelerator} 失败:`, error)
+      logger.warn(`[hotkey] 注册 ${accelerator} 失败:`, error)
     }
   }
 
@@ -735,12 +735,12 @@ function registerOverlayPanicShortcuts(): void {
       window.webContents.send('overlay:next-question')
     })
     if (!ok) {
-      console.warn(
+      logger.warn(
         `[hotkey] ${OVERLAY_NEXT_SHORTCUT} 被其他程序占用，切换新追问热键不可用（胶囊仍可点击）`
       )
     }
   } catch (error) {
-    console.warn('[hotkey] 注册切下一题热键失败:', error)
+    logger.warn('[hotkey] 注册切下一题热键失败:', error)
   }
 
   for (const accelerator of OVERLAY_OVERRIDE_SHORTCUTS) {
@@ -753,10 +753,10 @@ function registerOverlayPanicShortcuts(): void {
         window.webContents.send('overlay:override-open')
       })
       if (!ok) {
-        console.warn(`[hotkey] ${accelerator} 被其他程序占用，这个纠偏热键不可用`)
+        logger.warn(`[hotkey] ${accelerator} 被其他程序占用，这个纠偏热键不可用`)
       }
     } catch (error) {
-      console.warn(`[hotkey] 注册纠偏热键 ${accelerator} 失败:`, error)
+      logger.warn(`[hotkey] 注册纠偏热键 ${accelerator} 失败:`, error)
     }
   }
 }
@@ -894,7 +894,7 @@ function installSenderGuard(): void {
   ipcMain.handle = ((channel: string, listener: (...args: never[]) => unknown) =>
     originalHandle(channel, (event, ...args) => {
       if (!isTrustedSender(event.sender.id)) {
-        console.warn(`[ipc] 拒绝来自非应用窗口的调用: ${channel}`)
+        logger.warn(`[ipc] 拒绝来自非应用窗口的调用: ${channel}`)
         throw new Error('拒绝调用：来源窗口不可信')
       }
       return (listener as (e: unknown, ...a: unknown[]) => unknown)(event, ...args)
@@ -904,7 +904,7 @@ function installSenderGuard(): void {
   ipcMain.on = ((channel: string, listener: (...args: never[]) => void) =>
     originalOn(channel, (event, ...args) => {
       if (!isTrustedSender(event.sender.id)) {
-        console.warn(`[ipc] 丢弃来自非应用窗口的消息: ${channel}`)
+        logger.warn(`[ipc] 丢弃来自非应用窗口的消息: ${channel}`)
         return
       }
       ;(listener as (e: unknown, ...a: unknown[]) => void)(event, ...args)
@@ -3231,7 +3231,7 @@ function registerAppHandlers(): void {
    */
   ipcMain.handle('app:openExternal', async (_event, url: string) => {
     if (!isAllowedExternalUrl(url)) {
-      console.warn(`[app] 已拒绝打开非 http(s) 链接: ${String(url).slice(0, 200)}`)
+      logger.warn(`[app] 已拒绝打开非 http(s) 链接: ${String(url).slice(0, 200)}`)
       return false
     }
     await shell.openExternal(url)

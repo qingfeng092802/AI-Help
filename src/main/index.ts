@@ -1,3 +1,4 @@
+import { logger } from './logger'
 import {
   app,
   BrowserWindow,
@@ -155,7 +156,7 @@ function configureSession(): void {
     }
     const requestingUrl = details?.requestingUrl ?? webContents?.getURL() ?? ''
     if (!isTrusted(webContents, requestingUrl)) {
-      console.warn(`[permission] 已拒绝非应用页面的 ${permission} 请求: ${requestingUrl.slice(0, 200)}`)
+      logger.warn(`[permission] 已拒绝非应用页面的 ${permission} 请求: ${requestingUrl.slice(0, 200)}`)
       callback(false)
       return
     }
@@ -181,7 +182,7 @@ function configureSession(): void {
       const frameUrl = frame?.url ?? ''
       const owner = frame ? (webContentsModule.fromFrame(frame) ?? null) : null
       if (!isTrusted(owner, frameUrl)) {
-        console.warn(`[permission] 已拒绝非应用页面的屏幕捕获请求: ${frameUrl.slice(0, 200)}`)
+        logger.warn(`[permission] 已拒绝非应用页面的屏幕捕获请求: ${frameUrl.slice(0, 200)}`)
         callback({})
         return
       }
@@ -219,7 +220,7 @@ function registerScreenshotShortcut(accelerator: string): boolean {
     if (ok) currentScreenshotShortcut = accelerator
     return ok
   } catch (error) {
-    console.error('[hotkey] 注册全局热键失败:', error)
+    logger.error('[hotkey] 注册全局热键失败:', error)
     return false
   }
 }
