@@ -1,3 +1,4 @@
+import { logger } from '../logger'
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'

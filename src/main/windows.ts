@@ -1,3 +1,4 @@
+import { logger } from './logger'
 import { app, BrowserWindow, Menu, nativeImage, screen, shell, Tray } from 'electron'
 import { join } from 'path'
 import { isAllowedExternalUrl } from '../shared/url'

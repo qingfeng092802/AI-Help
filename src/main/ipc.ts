@@ -1,3 +1,4 @@
+import { logger } from './logger'
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, shell } from 'electron'
 import fs from 'fs'
 import path from 'path'
