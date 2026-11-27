@@ -58,6 +58,7 @@ import {
   isVerbatimEntry,
   warmKbCache
 } from '../shared/kbMatch'
+import { planKbInjection } from '../shared/kbRetrieval'
 import { normalizeInterviewQuery } from '../shared/queryNormalizer'
 import { isHrSmallTalk } from '../shared/intentRouter'
 import { annotateTechTerms, buildRescueAnswer, matchRescueCard } from '../shared/rescueCards'
@@ -1687,10 +1688,28 @@ function registerAiHandlers(): void {
           )
         }
 
-        const systemPrompt = buildSystemPrompt({
-          context: sessionContext,
+        /**
+         * 知识库注入规划（R6 最小版）：小库整库进前缀（缓存全命中、最省），
+         * 大库只送相关的 5 条并挪到动态段末尾（否则每题都从库那一段开始失配）。
+         * 判定口径与「是否命中」解耦：命中结论仍由上面的 `findKbMatch` 给。
+         */
+        const kbPlan = planKbInjection({
           knowledgeBases: database.listKnowledgeBases(),
           activeIDs: activeKBIds,
+          question: matchQuery,
+          mustInclude: kbMatch ? { kbId: kbMatch.kbId, entryId: kbMatch.entryId } : null
+        })
+        if (kbPlan.reason === 'retrieved') {
+          writeDiagLog(
+            `[kb_retrieval] top=${kbPlan.selected.length}/${kbPlan.totalEntries} chars=${kbPlan.totalChars}`
+          )
+        }
+
+        const systemPrompt = buildSystemPrompt({
+          context: sessionContext,
+          knowledgeBases: kbPlan.knowledgeBases,
+          activeIDs: kbPlan.activeIDs,
+          kbPlacement: kbPlan.placement,
           recentTurns,
           // 显式限制知识库注入量：缺省值也在 buildSystemPrompt 内兜底，
           // 这里写明是为了让「上限是多少」在调用点一眼可见。
