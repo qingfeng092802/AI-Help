@@ -118,6 +118,43 @@ export function scoreEntry(title: string, content: string, questionTokens: strin
   return score / usable.length
 }
 
+/**
+ * 条目分词缓存。
+ *
+ * 语料 1.6MB 时，每次问答都重算 1600 条的分词要 440ms（R9 压测实测），
+ * 而分词结果只跟条目内容有关、跟问题无关——它是白烧的。用 WeakMap 挂在
+ * 条目对象上：`database.listKnowledgeBases()` 返回的是同一批对象引用，
+ * 条目一改对象就换，缓存自然失效（若调用方每次新建对象，只是退回原速度，不会算错）。
+ */
+interface EntryTokens {
+  title: Set<string>
+  content: Set<string>
+}
+const tokenCache = new WeakMap<object, EntryTokens>()
+
+function tokensFor(entry: KnowledgeEntry): EntryTokens {
+  const cached = tokenCache.get(entry)
+  if (cached) return cached
+  const title = String(entry.title ?? '')
+  const content = String(entry.content ?? '')
+  const built: EntryTokens = {
+    title: new Set(segmentForSearch(effectiveEntryTitle(title, content))),
+    content: new Set(segmentForSearch(content))
+  }
+  tokenCache.set(entry, built)
+  return built
+}
+
+function scoreEntryCached(entry: KnowledgeEntry, usable: string[]): number {
+  if (usable.length === 0) return 0
+  const { title, content } = tokensFor(entry)
+  let score = 0
+  for (const token of usable) {
+    if (title.has(token)) score += 3
+    else if (content.has(token)) score += 1
+  }
+  return score / usable.length
+}
 /** 同名条目（同一主题的多份稿子）只留一条，别让 5 个名额被三份同题稿占满 */
 function topicKey(title: string): string {
   // 只剥「合成/副本/草稿」这类复制标记，**不能**剥所有数字——
@@ -169,6 +206,9 @@ export function planKbInjection(params: {
   }
 
   const questionTokens = segmentForSearch(question)
+  const usableTokens = questionTokens.filter(
+    (token) => !/^[\u4e00-\u9fa5]$/.test(token) && !SCORE_STOPWORDS.has(token)
+  )
   const ranked: RetrievalSelection[] = []
   for (const kb of activeKbs) {
     for (const entry of enabledEntries(kb)) {
@@ -179,7 +219,7 @@ export function planKbInjection(params: {
         entryId: entry.id,
         title: effectiveEntryTitle(String(entry.title ?? ''), content),
         chars: content.length,
-        score: scoreEntry(String(entry.title ?? ''), content, questionTokens)
+        score: scoreEntryCached(entry, usableTokens)
       })
     }
   }
