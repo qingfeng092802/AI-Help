@@ -1001,6 +1001,15 @@ export function buildSystemPrompt(params: {
    * 不进入固定前缀，DeepSeek 的前缀缓存不受影响。
    */
   register?: InterviewRegister
+  /**
+   * 知识库段落的位置。**仅供 R6 的前缀缓存 PoC 使用，默认 prefix 与旧行为逐字一致。**
+   *
+   * 把知识库放进 staticParts 意味着「整场只取一次库」；一旦改成按题检索，
+   * 这段就会每题都变，排在它后面的 FOLLOW-UP 也跟着失去缓存。
+   * 挪到 dynamicParts 末尾（tail）则相反：稳定核心照常命中，只有检索片段是新 token。
+   * 两种排法哪个更省，必须用真实请求量出来，拍脑袋不算。
+   */
+  kbPlacement?: 'prefix' | 'tail'
 }): string {
   const {
     context,
@@ -1015,7 +1024,8 @@ export function buildSystemPrompt(params: {
     presetTip,
     alreadyMentioned = [],
     shortVersion = false,
-    register = 'standard'
+    register = 'standard',
+    kbPlacement = 'prefix'
   } = params
 
   const typeBlock = QUESTION_TYPE_BLOCKS[questionType] ?? QUESTION_TYPE_BLOCKS.general
@@ -1146,7 +1156,7 @@ export function buildSystemPrompt(params: {
     (kbText) =>
       `\n--- Selected Knowledge Bases ---\n${kbText}\n---\nThese are MY prepared answers. When one of them directly answers the current question, it is the source of truth: cover its points, in its order, in my voice. You may make it more spoken and drop redundancy, but you must NOT drop a point, swap in a different structure, or replace it with an answer you improvise. Only when no entry matches the question should you compose a fresh answer from the rest of the context. When an entry conflicts with the JD or with what I already said in this interview, the JD and my own experience win. If a knowledge base includes multiple projects, choose the project that best matches the current question instead of defaulting to the first one.`
   )
-  if (kbSection) staticParts.push(kbSection)
+  if (kbSection && kbPlacement === 'prefix') staticParts.push(kbSection)
 
   staticParts.push(FOLLOW_UP_HANDLING)
 
@@ -1239,6 +1249,9 @@ export function buildSystemPrompt(params: {
       )
     }
   }
+
+  /** 尾部排法：知识库紧挨着本轮问题，稳定核心整段留在前面 —— 仅供 PoC 对照 */
+  if (kbSection && kbPlacement === 'tail') dynamicParts.push(kbSection)
 
   return [...staticParts, ...dynamicParts].join('\n')
 }
