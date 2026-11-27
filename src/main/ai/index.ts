@@ -8,6 +8,7 @@ import {
   type TokenUsage
 } from '../../shared/tokenUsage'
 import type { APIConfig, AIProvider } from '../../shared/types'
+import { shouldRetryWithoutImage } from '../../shared/visionFallback'
 
 /**
  * AI 服务层 —— 逐条对应原 Swift `Shared/AIService.swift`。
@@ -288,7 +289,7 @@ async function streamOpenAICompatible(options: StreamOptions): Promise<string> {
     options.timeoutMs
   )
 
-  if (!response.ok) throw new AIError(await readError(response, 'AI API 请求失败'))
+  if (!response.ok) throw new AIError(await readError(response, 'AI API 请求失败'), response.status)
 
   let full = ''
   let usage: unknown = null
@@ -353,7 +354,7 @@ async function streamClaude(options: StreamOptions): Promise<string> {
     options.timeoutMs
   )
 
-  if (!response.ok) throw new AIError(await readError(response, 'Claude API 请求失败'))
+  if (!response.ok) throw new AIError(await readError(response, 'Claude API 请求失败'), response.status)
 
   let full = ''
   /**
@@ -422,7 +423,7 @@ async function streamGemini(options: StreamOptions): Promise<string> {
     options.timeoutMs
   )
 
-  if (!response.ok) throw new AIError(await readError(response, 'Gemini API 请求失败'))
+  if (!response.ok) throw new AIError(await readError(response, 'Gemini API 请求失败'), response.status)
 
   let full = ''
   /** Gemini 的用量在 `usageMetadata` 里，每个 chunk 都可能带，取最后一个即为累计值 */
@@ -494,37 +495,62 @@ export async function streamResponse(
   image?: ImageInput
 ): Promise<string> {
   validateCredentials(config)
+  /** 本次请求是否已经吐出过 token —— 决定「带图失败能不能整体重来」 */
+  let emitted = false
   const options: StreamOptions = {
     config,
     systemPrompt,
     question,
     maxTokens,
     image,
-    onToken: callbacks.onToken,
+    onToken: (token: string) => {
+      emitted = true
+      callbacks.onToken(token)
+    },
     signal: callbacks.signal,
     cacheLabel: callbacks.cacheLabel,
     temperature: callbacks.temperature,
     onUsage: callbacks.onUsage,
     timeoutMs: callbacks.timeoutMs
   }
-  let text: string
-  switch (config.provider) {
-    case 'claude':
-      text = await streamClaude(options)
-      break
-    case 'gemini':
-      text = await streamGemini(options)
-      break
-    case 'ollama':
-    case 'volcano':
-    case 'openai':
-    case 'deepseek':
-      text = await streamOpenAICompatible(options)
-      break
-    default: {
-      const exhaustive: never = config.provider
-      throw new AIError(`未知的服务商: ${String(exhaustive)}`)
+
+  const run = async (imageInput?: ImageInput): Promise<string> => {
+    const runOptions: StreamOptions = { ...options, image: imageInput }
+    switch (config.provider) {
+      case 'claude':
+        return streamClaude(runOptions)
+      case 'gemini':
+        return streamGemini(runOptions)
+      case 'ollama':
+      case 'volcano':
+      case 'openai':
+      case 'deepseek':
+        return streamOpenAICompatible(runOptions)
+      default: {
+        const exhaustive: never = config.provider
+        throw new AIError(`未知的服务商: ${String(exhaustive)}`)
+      }
     }
+  }
+
+  let text: string
+  try {
+    text = await run(image)
+  } catch (error) {
+    const failure = error instanceof Error ? error : new Error(String(error))
+    const retry = shouldRetryWithoutImage({
+      hasImage: image !== undefined,
+      tokensEmitted: emitted,
+      aborted: callbacks.signal?.aborted ?? false,
+      failure: { message: failure.message, status: (error as AIError).status }
+    })
+    if (!retry) throw error
+    /**
+     * 降级重试：模型不认图片时，纯文本至少还能答。
+     * 只落日志、不改 UI —— 用户该看到的是回答，不是一条技术告警。
+     */
+    logger.warn(`[视觉降级] 带图请求失败（${failure.message}），改用纯文本重试`)
+    text = await run(undefined)
   }
 
   /**

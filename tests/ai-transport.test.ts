@@ -281,3 +281,76 @@ describe('SSE 解析', () => {
     expect(got.join('')).toBe(text)
   })
 })
+describe('视觉失败降级（R10）', () => {
+  const image = { base64: 'QUJD', mimeType: 'image/png' }
+
+  it('带图被拒（不改 token）→ 去掉图片重试一次，回答照常返回', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    let calls = 0
+    setTransport(async (_url, init) => {
+      calls += 1
+      bodies.push(JSON.parse(String(init.body)))
+      if (calls === 1) {
+        return new Response(JSON.stringify({ error: { message: 'model does not support image input' } }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' }
+        })
+      }
+      return new Response(OPENAI_SSE, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    })
+
+    const got: string[] = []
+    const text = await streamResponse(config(), 'SYS', '看图说话', 200, { onToken: (t) => got.push(t) }, image)
+
+    expect(text).toBe('你好，世界')
+    expect(calls).toBe(2)
+    const first = bodies[0].messages as Array<{ content: unknown }>
+    expect(Array.isArray(first[1].content)).toBe(true)
+    expect(bodies[1].messages).toEqual([
+      { role: 'system', content: 'SYS' },
+      { role: 'user', content: 'Interview question: 看图说话' }
+    ])
+    // 两次请求只回调一遍 token，不会出现「半截 + 重答」
+    expect(got).toEqual(['你好', '，世界'])
+  })
+
+  it('纯文本请求成功时不发生第二次调用', async () => {
+    let calls = 0
+    setTransport(async () => {
+      calls += 1
+      return new Response(OPENAI_SSE, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    })
+    await streamResponse(config(), 'S', 'Q', 100, { onToken: () => {} })
+    expect(calls).toBe(1)
+  })
+
+  it('401 不重试：只打一次接口就报错', async () => {
+    let calls = 0
+    setTransport(async () => {
+      calls += 1
+      return new Response('{"error":{"message":"invalid api key"}}', {
+        status: 401,
+        headers: { 'content-type': 'application/json' }
+      })
+    })
+    await expect(
+      streamResponse(config(), 'S', 'Q', 100, { onToken: () => {} }, image)
+    ).rejects.toThrow('AI API 请求失败 (HTTP 401): invalid api key')
+    expect(calls).toBe(1)
+  })
+
+  it('降级后的第二次仍失败 → 把真实错误抛给上层', async () => {
+    let calls = 0
+    setTransport(async () => {
+      calls += 1
+      return new Response('{"error":{"message":"boom"}}', {
+        status: 500,
+        headers: { 'content-type': 'application/json' }
+      })
+    })
+    await expect(
+      streamResponse(config(), 'S', 'Q', 100, { onToken: () => {} }, image)
+    ).rejects.toThrow('AI API 请求失败 (HTTP 500): boom')
+    expect(calls).toBe(2)
+  })
+})

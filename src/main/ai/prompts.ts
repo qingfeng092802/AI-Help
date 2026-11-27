@@ -1,4 +1,5 @@
 import type { ConversationTurn, KnowledgeBase } from '../../shared/types'
+import { buildChoiceDirective, detectChoiceQuestion } from '../../shared/choiceQuestion'
 import type { MockDifficulty } from '../../shared/mock'
 import type { InterviewRegister, QuestionType } from '../../shared/promptTypes'
 import type { PresetTip } from '../../shared/presets'
@@ -1451,6 +1452,7 @@ function buildQuestionPromptCore(
   const multiPart = buildMultiPartDirective(rawText, questionType)
   const experienceFirst = buildExperienceFirstSentenceDirective(questionType)
   const designClosing = buildDesignClosingDirective(questionType)
+  const choice = buildChoiceDirective(detectChoiceQuestion(rawText), answerLanguage)
   const languageInstruction = answerLanguage === 'zh-CN' ? '必须用中文回答。' : 'Answer in English.'
   const algorithm = isAlgorithmQuestion(rawText)
   const isBaguwen = [
@@ -1498,7 +1500,7 @@ ${languageInstruction}
 Do not use Markdown headings, bold, or bullet points; the numbered 1. 2. 3. structure required below is the only allowed list format.
 Answer every required item in order, and give each item a concrete action or reason.
 If the question asks for code, include complete runnable ${codeLanguage} code in a fenced block.
-Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}
+Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}${choice}
 
 Question:
 ${rawText}`
@@ -1513,7 +1515,7 @@ Start with a one-sentence definition or core concept.
 Then explain the key mechanism or principle in 2-3 sentences.
 If relevant, briefly mention a real use case or example.
 Length is governed by the character cap in the system prompt — do not pad to reach it, and do not stop before the mechanism is actually explained.
-Sound confident and conversational.${techParse}${multiPart}${experienceFirst}${designClosing}
+Sound confident and conversational.${techParse}${multiPart}${experienceFirst}${designClosing}${choice}
 
 Question:
 ${rawText}`
@@ -1527,7 +1529,7 @@ complete runnable ${codeLanguage} code in a fenced markdown block beginning with
 For a non-coding interview question, give a spoken answer without inventing code.
 Back at least one claim with a concrete fact — a project, a tool, or a number.
 Length is governed by the character cap in the system prompt.
-Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}
+Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}${choice}
 
 Captured text:
 ${rawText}`
