@@ -1,0 +1,283 @@
+/**
+ * AI 传输层（R16）——把「请求到底长什么样」变成可断言的事实。
+ *
+ * 之前这一层零覆盖：`fetch` 是全局的，单测没法在不发真请求的情况下看到
+ * URL、鉴权头、请求体。于是最要命的一类回归是静默的——`thinking`、 
+ * `stream_options`、`system` 字段、Gemini 的 `?key=` 任何一个改错，
+ * 单测全绿，只是答案悄悄变差 / 缓存全部失效。
+ *
+ * 这里用 `setTransport` 注入假传输，只断言**构造结果**，不碰网络。
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { AIError, setTransport, streamResponse, type Transport } from '../src/main/ai'
+import type { APIConfig } from '../src/shared/types'
+
+interface Captured {
+  url: string
+  init: RequestInit
+}
+
+let captured: Captured | null = null
+
+/** 记录一次请求，并回一段 SSE */
+function replyWith(sse: string, status = 200): Transport {
+  return async (url, init) => {
+    captured = { url, init }
+    return new Response(sse, {
+      status,
+      headers: { 'content-type': 'text/event-stream' }
+    })
+  }
+}
+
+function body(): Record<string, unknown> {
+  if (!captured) throw new Error('没有捕获到请求')
+  return JSON.parse(String(captured.init.body))
+}
+
+function headers(): Record<string, string> {
+  if (!captured) throw new Error('没有捕获到请求')
+  return captured.init.headers as Record<string, string>
+}
+
+const OPENAI_SSE =
+  'data: {"choices":[{"delta":{"content":"你好"}}]}\n\n' +
+  'data: {"choices":[{"delta":{"content":"，世界"}}],"usage":{"prompt_tokens":100,"completion_tokens":5}}\n\n' +
+  'data: [DONE]\n\n'
+
+const CLAUDE_SSE =
+  'event: message_start\n' +
+  'data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}\n\n' +
+  'event: content_block_delta\n' +
+  'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"答"}}\n\n' +
+  'event: message_delta\n' +
+  'data: {"type":"message_delta","usage":{"output_tokens":7}}\n\n'
+
+const GEMINI_SSE =
+  'data: {"candidates":[{"content":{"parts":[{"text":"答"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":3}}\n\n'
+
+const config = (over: Partial<APIConfig> = {}): APIConfig => ({
+  provider: 'openai',
+  apiURL: 'https://api.example.com/v1/',
+  apiKey: 'test-key',
+  model: 'test-model',
+  ...over
+})
+
+afterEach(() => {
+  setTransport(null)
+  captured = null
+})
+
+describe('OpenAI 兼容族', () => {
+  it('URL / 鉴权头 / 请求体：system 放第一位，user 带固定前缀', async () => {
+    setTransport(replyWith(OPENAI_SSE))
+    const text = await streamResponse(config(), 'SYS-PROMPT', '什么是闭包', 900, {
+      onToken: () => {}
+    })
+
+    expect(text).toBe('你好，世界')
+    expect(captured?.url).toBe('https://api.example.com/v1/chat/completions')
+    expect(captured?.init.method).toBe('POST')
+    expect(headers()['Authorization']).toBe('Bearer test-key')
+    expect(headers()['Content-Type']).toBe('application/json')
+
+    const json = body()
+    expect(json.model).toBe('test-model')
+    expect(json.stream).toBe(true)
+    expect(json.max_tokens).toBe(900)
+    const messages = json.messages as Array<{ role: string; content: unknown }>
+    expect(messages[0]).toEqual({ role: 'system', content: 'SYS-PROMPT' })
+    expect(messages[1]).toEqual({ role: 'user', content: 'Interview question: 什么是闭包' })
+  })
+
+  it('DeepSeek 额外关思考 + 索要 usage（前缀缓存诊断的前提）', async () => {
+    setTransport(replyWith(OPENAI_SSE))
+    await streamResponse(config({ provider: 'deepseek' }), 'S', 'Q', 800, { onToken: () => {} })
+
+    const json = body()
+    expect(json.thinking).toEqual({ type: 'disabled' })
+    expect(json.stream_options).toEqual({ include_usage: true })
+  })
+
+  it('非 DeepSeek 不带 thinking / stream_options（避免第三方接口 400）', async () => {
+    setTransport(replyWith(OPENAI_SSE))
+    await streamResponse(config({ provider: 'openai' }), 'S', 'Q', 800, { onToken: () => {} })
+
+    const json = body()
+    expect(json).not.toHaveProperty('thinking')
+    expect(json).not.toHaveProperty('stream_options')
+  })
+
+  it('ollama 没有 Key 时用 Bearer ollama 占位', async () => {
+    setTransport(replyWith(OPENAI_SSE))
+    await streamResponse(
+      config({ provider: 'ollama', apiKey: '', model: 'qwen2.5' }),
+      'S',
+      'Q',
+      800,
+      { onToken: () => {} }
+    )
+    expect(headers()['Authorization']).toBe('Bearer ollama')
+  })
+
+  it('带图时 user content 变成多模态块（data URL）', async () => {
+    setTransport(replyWith(OPENAI_SSE))
+    await streamResponse(config(), 'S', '这行代码什么意思', 800, { onToken: () => {} }, {
+      base64: 'QUJD',
+      mimeType: 'image/png'
+    })
+
+    const messages = body().messages as Array<{ content: unknown }>
+    expect(messages[1].content).toEqual([
+      { type: 'text', text: '这行代码什么意思' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }
+    ])
+  })
+
+  it('temperature 只在显式传入时出现（评分场景传 0 也要保留）', async () => {
+    setTransport(replyWith(OPENAI_SSE))
+    await streamResponse(config(), 'S', 'Q', 800, { onToken: () => {}, temperature: 0 })
+    expect(body().temperature).toBe(0)
+  })
+})
+
+describe('Claude', () => {
+  it('用 x-api-key + anthropic-version，system 走顶层字段', async () => {
+    setTransport(replyWith(CLAUDE_SSE))
+    const text = await streamResponse(
+      config({ provider: 'claude', apiURL: 'https://api.anthropic.com/v1/messages' }),
+      'SYS',
+      'Q',
+      700,
+      { onToken: () => {} }
+    )
+
+    expect(text).toBe('答')
+    expect(captured?.url).toBe('https://api.anthropic.com/v1/messages')
+    const h = headers()
+    expect(h['x-api-key']).toBe('test-key')
+    expect(h['anthropic-version']).toBe('2023-06-01')
+    expect(h['Authorization']).toBeUndefined()
+
+    const json = body()
+    expect(json.system).toBe('SYS')
+    expect(json.stream).toBe(true)
+    expect(json.max_tokens).toBe(700)
+    const messages = json.messages as Array<{ content: unknown }>
+    expect(messages[0].content).toEqual([{ type: 'text', text: 'Q' }])
+  })
+})
+
+describe('Gemini', () => {
+  it('模型与 key 进 query，system 走 systemInstruction', async () => {
+    setTransport(replyWith(GEMINI_SSE))
+    await streamResponse(
+      config({
+        provider: 'gemini',
+        apiURL: 'https://generativelanguage.googleapis.com/v1beta/',
+        apiKey: 'a+b/c'
+      }),
+      'SYS',
+      'Q',
+      600,
+      { onToken: () => {} }
+    )
+
+    expect(captured?.url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/test-model:streamGenerateContent?alt=sse&key=a%2Bb%2Fc'
+    )
+    const json = body()
+    expect(json.systemInstruction).toEqual({ parts: [{ text: 'SYS' }] })
+    expect(json.generationConfig).toMatchObject({ maxOutputTokens: 600 })
+    expect(json.contents).toEqual([{ role: 'user', parts: [{ text: 'Q' }] }])
+  })
+})
+
+describe('错误与中止', () => {
+  it('HTTP 错误优先取服务端可读信息', async () => {
+    setTransport(replyWith('{"error":{"message":"invalid api key"}}', 401))
+    const err = await streamResponse(config(), 'S', 'Q', 100, { onToken: () => {} }).catch(
+      (e) => e as AIError
+    )
+    expect(err).toBeInstanceOf(AIError)
+    expect(err.message).toBe('AI API 请求失败 (HTTP 401): invalid api key')
+  })
+
+  it('空正文按「返回为空」处理，而不是写入一条空回答', async () => {
+    setTransport(replyWith('data: [DONE]\n\n'))
+    await expect(streamResponse(config(), 'S', 'Q', 100, { onToken: () => {} })).rejects.toThrow(
+      'AI 返回为空'
+    )
+  })
+
+  it('外部 signal 已中止 → 翻译成「已取消上一次生成」', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    setTransport(async (_url, init) => {
+      if (init.signal?.aborted) {
+        const e = new Error('This operation was aborted')
+        e.name = 'AbortError'
+        throw e
+      }
+      throw new Error('不应该走到这里')
+    })
+
+    await expect(
+      streamResponse(config(), 'S', 'Q', 100, { onToken: () => {}, signal: controller.signal })
+    ).rejects.toThrow('已取消上一次生成')
+  })
+
+  it('超时 → 报出实际秒数（可被 timeoutMs 覆盖，测试不用等 120 秒）', async () => {
+    setTransport(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            const e = new Error('This operation was aborted')
+            e.name = 'AbortError'
+            reject(e)
+          })
+        })
+    )
+
+    await expect(
+      streamResponse(config(), 'S', 'Q', 100, { onToken: () => {}, timeoutMs: 20 })
+    ).rejects.toThrow('请求超时（0.02 秒内未完成）')
+  })
+
+  it('没有 Key 时在发请求前就拦下', async () => {
+    let called = false
+    setTransport(async () => {
+      called = true
+      return new Response('')
+    })
+    await expect(
+      streamResponse(config({ apiKey: '  ' }), 'S', 'Q', 100, { onToken: () => {} })
+    ).rejects.toThrow('未读取到 OpenAI API Key')
+    expect(called).toBe(false)
+  })
+})
+
+describe('SSE 解析', () => {
+  it('末尾没有换行的事件也能收进来', async () => {
+    setTransport(replyWith('data: {"choices":[{"delta":{"content":"尾"}}]}'))
+    const text = await streamResponse(config(), 'S', 'Q', 100, { onToken: () => {} })
+    expect(text).toBe('尾')
+  })
+
+  it('心跳 / 非 JSON 行被忽略，不影响正文', async () => {
+    setTransport(replyWith(': ping\n\ndata: not-json\n\ndata: {"choices":[{"delta":{"content":"稳"}}]}\n\n'))
+    const text = await streamResponse(config(), 'S', 'Q', 100, { onToken: () => {} })
+    expect(text).toBe('稳')
+  })
+
+  it('onToken 逐段回调的顺序与拼接结果一致', async () => {
+    const got: string[] = []
+    setTransport(replyWith(OPENAI_SSE))
+    const text = await streamResponse(config(), 'S', 'Q', 100, {
+      onToken: (t) => got.push(t)
+    })
+    expect(got).toEqual(['你好', '，世界'])
+    expect(got.join('')).toBe(text)
+  })
+})

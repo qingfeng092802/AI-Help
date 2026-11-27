@@ -15,6 +15,7 @@ import {
   type ExportSessionResult
 } from '../shared/export'
 import { modelSupportsVision, PROVIDERS } from '../shared/providers'
+import { redactSensitive } from '../shared/redact'
 import { isAllowedExternalUrl, isLoopbackHost } from '../shared/url'
 import { ASK_COMMAND_LABELS, type AskCommand } from '../shared/askCommands'
 import {
@@ -570,7 +571,13 @@ function endAskRequest(signal: AbortSignal): void {
 function writeDiagLog(message: string): void {
   try {
     const file = path.join(app.getPath('userData'), 'diag.log')
-    const line = `[${new Date().toISOString()}] ${String(message).slice(0, 500)}\n`
+    /**
+     * 落盘前脱敏（R7）：`diag:log` 是渲染层直连的通道，内容可能包含
+     * provider 回显的 key、鉴权头或带用户名的路径。日志越容易导出，
+     * 这个出口就越必须挡住凭据。
+     */
+    const safe = redactSensitive(String(message))
+    const line = `[${new Date().toISOString()}] ${safe.slice(0, 500)}\n`
     fs.appendFileSync(file, line, 'utf-8')
     const st = fs.statSync(file)
     if (st.size > 300 * 1024) {

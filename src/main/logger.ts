@@ -14,6 +14,8 @@
  *
  * 所以 electron-log 是**懒加载**的，且只在 Electron 运行时才加载。
  */
+import { redactLogArgs } from '../shared/redact'
+
 type Level = 'log' | 'info' | 'warn' | 'error' | 'debug'
 
 type FileSink = {
@@ -49,29 +51,36 @@ function fileSink(): FileSink | null {
 }
 
 function emit(level: Level, args: unknown[]): void {
+  /**
+   * 出口统一脱敏（R7）。
+   *
+   * 放在这里而不是各个调用点：47 处打点里只要漏一处，凭据就会进日志。
+   * 只处理字符串与 Error，其他类型原样透传。
+   */
+  const safe = redactLogArgs(args)
   switch (level) {
     case 'log':
-      console.log(...args)
+      console.log(...safe)
       break
     case 'info':
-      console.info(...args)
+      console.info(...safe)
       break
     case 'warn':
-      console.warn(...args)
+      console.warn(...safe)
       break
     case 'error':
-      console.error(...args)
+      console.error(...safe)
       break
     case 'debug':
-      console.debug(...args)
+      console.debug(...safe)
       break
   }
 
   const file = fileSink()
   if (!file) return
   // console.log 在文件里按 info 记：它承载的是状态播报，不是调试噪声
-  if (level === 'log') file.info(...args)
-  else file[level](...args)
+  if (level === 'log') file.info(...safe)
+  else file[level](...safe)
 }
 
 export const logger = {

@@ -20,6 +20,26 @@ import type { APIConfig, AIProvider } from '../../shared/types'
 
 const REQUEST_TIMEOUT_MS = 120_000
 
+/**
+ * 传输层接缝（R16）。
+ *
+ * 在此之前，AI 层直接用全局 `fetch`：请求体（`messages` 顺序、`thinking`,
+ * `stream_options`、鉴权头、Gemini 的 `?key=`）**没有任何单测能断言**——
+ * 只能靠人肉看抓包。改坏一个字段，测试全绿，答案悄悄变差。
+ *
+ * 这里只留一个可替换的传输函数：生产代码永不调用 `setTransport`，
+ * 单测把假传输塞进来，就能拿到真实构造出来的 URL / headers / body。
+ */
+export type Transport = (url: string, init: RequestInit) => Promise<Response>
+
+const realFetch: Transport = (url, init) => fetch(url, init)
+let activeTransport: Transport = realFetch
+
+/** 仅供单测注入假传输；传 `null` 恢复真实网络。 */
+export function setTransport(next: Transport | null): void {
+  activeTransport = next ?? realFetch
+}
+
 export class AIError extends Error {
   constructor(message: string, readonly status?: number) {
     super(message)
@@ -48,10 +68,10 @@ function isAbortError(error: unknown): boolean {
  * 之前两者都会以 `AbortError: This operation was aborted` 这种英文裸信息冒到界面上，
  * 用户既看不懂也不知道该不该重试。
  */
-function describeAbortError(externalSignal?: AbortSignal): AIError {
+function describeAbortError(externalSignal?: AbortSignal, timeoutMs = REQUEST_TIMEOUT_MS): AIError {
   return externalSignal?.aborted
     ? new AIError('已取消上一次生成（你发起了新的提问）')
-    : new AIError(`请求超时（${REQUEST_TIMEOUT_MS / 1000} 秒内未完成），请检查网络或稍后重试。`)
+    : new AIError(`请求超时（${timeoutMs / 1000} 秒内未完成），请检查网络或稍后重试。`)
 }
 
 /**
@@ -64,10 +84,11 @@ function describeAbortError(externalSignal?: AbortSignal): AIError {
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
-  externalSignal?: AbortSignal
+  externalSignal?: AbortSignal,
+  timeoutMs: number = REQUEST_TIMEOUT_MS
 ): Promise<Response> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   const abortFromOutside = (): void => controller.abort()
 
   if (externalSignal) {
@@ -76,9 +97,9 @@ async function fetchWithTimeout(
   }
 
   try {
-    return await fetch(url, { ...init, signal: controller.signal })
+    return await activeTransport(url, { ...init, signal: controller.signal })
   } catch (error) {
-    if (isAbortError(error)) throw describeAbortError(externalSignal)
+    if (isAbortError(error)) throw describeAbortError(externalSignal, timeoutMs)
     throw error
   } finally {
     clearTimeout(timer)
@@ -187,6 +208,8 @@ interface StreamOptions {
   temperature?: number
   /** 拿到本轮 token 用量时回调；provider 不返回用量时不会被调用 */
   onUsage?: (usage: TokenUsage) => void
+  /** 覆盖 120s 默认超时；**仅供单测**把超时路径跑快，生产不要传 */
+  timeoutMs?: number
 }
 
 /**
@@ -261,7 +284,8 @@ async function streamOpenAICompatible(options: StreamOptions): Promise<string> {
       },
       body: JSON.stringify(body)
     },
-    signal
+    signal,
+    options.timeoutMs
   )
 
   if (!response.ok) throw new AIError(await readError(response, 'AI API 请求失败'))
@@ -325,7 +349,8 @@ async function streamClaude(options: StreamOptions): Promise<string> {
         messages: [{ role: 'user', content: userContent }]
       })
     },
-    signal
+    signal,
+    options.timeoutMs
   )
 
   if (!response.ok) throw new AIError(await readError(response, 'Claude API 请求失败'))
@@ -393,7 +418,8 @@ async function streamGemini(options: StreamOptions): Promise<string> {
         generationConfig: { maxOutputTokens: maxTokens, temperature: options.temperature }
       })
     },
-    signal
+    signal,
+    options.timeoutMs
   )
 
   if (!response.ok) throw new AIError(await readError(response, 'Gemini API 请求失败'))
@@ -451,6 +477,8 @@ export interface StreamCallbacks {
   temperature?: number
   /** 拿到本轮 token 用量时回调；provider 不返回用量时不会被调用 */
   onUsage?: (usage: TokenUsage) => void
+  /** 覆盖 120s 默认超时；**仅供单测**，生产不要传 */
+  timeoutMs?: number
 }
 
 /**
@@ -476,7 +504,8 @@ export async function streamResponse(
     signal: callbacks.signal,
     cacheLabel: callbacks.cacheLabel,
     temperature: callbacks.temperature,
-    onUsage: callbacks.onUsage
+    onUsage: callbacks.onUsage,
+    timeoutMs: callbacks.timeoutMs
   }
   let text: string
   switch (config.provider) {
