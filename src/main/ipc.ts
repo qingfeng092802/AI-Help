@@ -60,6 +60,12 @@ import {
   warmKbCache
 } from '../shared/kbMatch'
 import { planKbInjection } from '../shared/kbRetrieval'
+import {
+  buildPreparedBlock,
+  entryToPrepared,
+  recommendedMaxTokens,
+  selectPreparedAnswers
+} from '../shared/preparedAnswers'
 import { normalizeInterviewQuery } from '../shared/queryNormalizer'
 import { isHrSmallTalk } from '../shared/intentRouter'
 import { annotateTechTerms, buildRescueAnswer, matchRescueCard } from '../shared/rescueCards'
@@ -1743,6 +1749,47 @@ function registerAiHandlers(): void {
           )
         }
 
+        /**
+         * 预置答案（移植原版 `PreparedAnswers.cs`）。
+         *
+         * 和知识库注入是**两条独立的通路**，各自解决不同的问题：
+         *  - 知识库段说的是「这些是相关资料，按要点讲」；
+         *  - 预置答案段说的是「这几条是你提前写好的稿子，照这个说，别改写」。
+         *
+         * 为什么不是把稿子塞进知识库段：知识库段整段定性为「参考资料」（可以重讲），
+         * 而用户逐字打磨过的自我介绍恰恰不能重讲。两种诉求没法用一句话同时表达，
+         * 所以原版单独开了一段，这里沿用。
+         *
+         * 只在库里有「问 + 答」结构时才出现（`entryToPrepared` 抽不出来就是空），
+         * 所以对纯资料型知识库零影响。
+         */
+        const preparedCandidates = kbPlan.knowledgeBases
+          .filter((base) => kbPlan.activeIDs.includes(base.id))
+          .flatMap((base) => base.entries.filter((entry) => entry.isEnabled).flatMap(entryToPrepared))
+        const preparedPreviousQuestion =
+          recentTurns.length >= 2 ? recentTurns[recentTurns.length - 2]?.question : undefined
+        const prepared = selectPreparedAnswers(preparedCandidates, {
+          question: matchQuery,
+          previousQuestion: preparedPreviousQuestion,
+          retrievedQuestions: kbPlan.selected.map((entry) => entry.title)
+        })
+        const preparedBlock = buildPreparedBlock(prepared)
+        if (prepared.length > 0) {
+          writeDiagLog(
+            `[prepared] candidates=${preparedCandidates.length} picked=${prepared.length} chars=${preparedBlock.length}`
+          )
+        }
+
+        /**
+         * 长稿要留出输出空间。
+         *
+         * 稿子四五百字、模型照抄时按 token 走（中文 1 字 ≈ 0.6 token 起），
+         * 沿用题型预算（技术题 baseTokens 偏小）会在句子中间被截断 ——
+         * 截断的稿子比「按要点重讲」更糟，用户会以为模型坏了。
+         * 口径沿用原版：最长答案 × 1.4 + 150，上限 1600，不低于基础值。
+         */
+        const answerMaxTokens = recommendedMaxTokens(prepared, maxTokens)
+
         const systemPrompt = buildSystemPrompt({
           context: sessionContext,
           knowledgeBases: kbPlan.knowledgeBases,
@@ -1761,7 +1808,8 @@ function registerAiHandlers(): void {
           presetTip: presetTip ?? undefined,
           alreadyMentioned,
           shortVersion,
-          register
+          register,
+          preparedBlock
         })
 
         const config = currentAPIConfig()
@@ -1791,7 +1839,7 @@ function registerAiHandlers(): void {
         /** 首字时刻：`onToken` 第一次被调用时记下，用来算「多久看到第一个字」 */
         let firstTokenAt = 0
         try {
-          let answer = await streamResponse(config, systemPrompt, userPrompt, maxTokens, {
+          let answer = await streamResponse(config, systemPrompt, userPrompt, answerMaxTokens, {
             onToken: (token) => {
               /**
                * 首字单独广播一次，渲染端据此进入**阅读锁定态**。

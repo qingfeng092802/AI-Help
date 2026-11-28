@@ -1077,6 +1077,17 @@ export function buildSystemPrompt(params: {
    * 两种排法哪个更省，必须用真实请求量出来，拍脑袋不算。
    */
   kbPlacement?: 'prefix' | 'tail'
+  /**
+   * 预置答案候选（`buildPreparedBlock` 生成的段落）。
+   *
+   * 移植原版 `PreparedAnswers.cs`：知识库里存的是「问 + 答」稿子时，
+   * 明确告诉模型「这题你准备过，照这个说」——否则模型只会按要点重讲，
+   * 把用户逐字打磨过的自我介绍改写压缩。
+   *
+   * 只能进 dynamicParts：它按题变化，放进固定前缀会打断 DeepSeek 的前缀缓存
+   * （与 `presetTip` 同一理由）。空串等同不传。
+   */
+  preparedBlock?: string
 }): string {
   const {
     context,
@@ -1092,7 +1103,8 @@ export function buildSystemPrompt(params: {
     alreadyMentioned = [],
     shortVersion = false,
     register = 'standard',
-    kbPlacement = 'prefix'
+    kbPlacement = 'prefix',
+    preparedBlock = ''
   } = params
 
   const typeBlock = QUESTION_TYPE_BLOCKS[questionType] ?? QUESTION_TYPE_BLOCKS.general
@@ -1253,6 +1265,21 @@ export function buildSystemPrompt(params: {
   const evidenceDirective = formatEvidenceDirective(alreadyMentioned)
   if (evidenceDirective) dynamicParts.push(evidenceDirective)
 
+  /**
+   * 预置答案段落（移植原版 `PreparedAnswers.cs`）。
+   *
+   * **位置：动态段最前，紧跟在历史之后。**
+   *
+   * 为什么不放在题型块之后：题型块里带着 `HARD LENGTH CAP`（技术题 180 字），
+   * 而预置稿动辄四五百字。原版实测过这个坑——把「照稿说」放在长度行之后，
+   * 模型会优先服从更近、更具体的那句，把稿子压成摘要。段落自己的
+   * HOW TO USE 里写了「this overrides the length and style guidance above」，
+   * 所以它必须真的在**上面**。
+   *
+   * 为什么不进固定前缀：它按题变化，进前缀会打断 DeepSeek 的前缀缓存。
+   */
+  if (preparedBlock) dynamicParts.push(preparedBlock)
+
   dynamicParts.push(
     `${typeBlock}${questionBinding}${firstSentenceRule}\n\n${lengthLine}` +
       (registerLine ? `\n\n${QUICK_ANCHOR_LINE}` : '')
@@ -1317,6 +1344,9 @@ export function buildSystemPrompt(params: {
     }
   }
 
+  /**
+   * 预置答案段落已在题型块**之前** push（见上文，顺序有硬要求），这里不再重复。
+   */
   /** 尾部排法：知识库紧挨着本轮问题，稳定核心整段留在前面 —— 仅供 PoC 对照 */
   if (kbSection && kbPlacement === 'tail') dynamicParts.push(kbSection)
 
