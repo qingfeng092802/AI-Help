@@ -54,3 +54,7 @@ jobs:
       # 只构建不打包安装器：验证 main/preload/renderer 三个 bundle 真的能产出
       - name: Build bundles
         run: npm run build
+
+      # 当前版本的发布说明必须存在且双语齐全、产物名对得上（R11）
+      - name: Release notes
+        run: npm run check:release-notes
