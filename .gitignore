@@ -66,3 +66,6 @@ tmp/
 
 # legacy 单测的 esbuild 产物（由 _qa/unit/run.cjs 生成）
 _qa/unit/tests.cjs
+
+# Playwright 失败产物（1.0.20 曾误提交，内容为报错上下文，非源码）
+_qa/e2e/playwright/.artifacts/

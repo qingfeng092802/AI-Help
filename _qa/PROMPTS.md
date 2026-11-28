@@ -18,16 +18,55 @@
 `buildSystemPrompt()` 按以下顺序拼接：
 
 ```
-ROLE_AND_FORMAT          角色、格式、口头禅、事实一致性、澄清安全出口、内容优先级
-LENGTH_INSTRUCTIONS[type] 该题型的字数上限（与 QUESTION_BUDGETS 联动）
-QUESTION_TYPE_BLOCKS[type] 该题型的作答策略 + 正/反示例
-FOLLOW_UP_HANDLING       追问处理（保留标题，单测与对照实验按名字查找）
---- My Background ... --- 岗位 / JD / 公司调研
---- Recent Interview ... - 最近 8 轮问答
+[KV 固定前缀 / staticParts]
+ROLE_AND_FORMAT            角色、格式、口头禅、事实一致性、跨题去重、内容优先级
+--- My Background ... ---   岗位 / JD / 公司调研 / 简历
+--- ROLE LENS ... ---       岗位视角对齐（条件注入，仅前端岗；见 2.1）
 --- Selected Knowledge ... 知识库（预算裁剪逻辑未改动）
+FOLLOW_UP_HANDLING         追问处理（保留标题，单测与对照实验按名字查找）
+[每轮动态段]
+--- Recent Interview ... - 最近 8 轮问答
+QUESTION_TYPE_BLOCKS[type] 该题型的作答策略 + 正/反示例
+LENGTH_INSTRUCTIONS[type]  该题型的字数上限（与 QUESTION_BUDGETS 联动）
+Answer Source For This...  本题答案来源绑定（RESUME-BOUND / KB-BOUND 等）
 ```
 
 `questionType` 是可选参数，缺省 `general`，既有调用点行为不变。
+前缀里的任何一段都**不能依赖 questionType**，否则「固定前缀跨题型完全一致」的单测会红。
+
+### 2.1 岗位视角对齐（ROLE LENS，2026-11-09）
+
+**起因**：前端岗真实场次第 1 题，应聘「前端工程师」，自我介绍交代完学历后直接抛出
+「后端 30 条 FastAPI 路径、2774 条 pytest 用例」，把 React 工作台压到最后半句。
+模型按「简历里数字最大 = 最强证据」选材，没看 JD 要的是打磨产品体验与 React/Vue。
+同类观感还有：整场只有「确定性门禁 / 契约 / 防幻觉」，没有一个用户视角的词。
+
+**实现**：
+- `shared/promptTypes.ts` 的 `detectRoleLens(context)` / `roleAndJdSlice(context)` 是纯函数，
+  **只读「目标岗位」与「岗位描述（JD）」两段**，刻意排除 `候选人简历` 段。理由：投后端岗的人
+  简历里也可能写 React，整段匹配会把后端岗误判成前端岗，反过来把该讲的后端成果压掉。
+  英文信号词一律加 `\b` 边界，否则 `/UI/i` 会命中 build / guide / require。
+  没有结构化标记时不猜，返回 `null`。
+- `main/ai/prompts.ts` 的 `buildRoleLensDirective(context)` 生成 `--- ROLE LENS ... ---`，
+  **条件注入 staticParts**：非前端岗返回空串，整段前缀与旧版逐字一致。放固定前缀而不是某个
+  题型块，是因为这个观感出现在 intro / general / project / fit 每一类题里，只改 fit 救不了
+  开场第一题；而 JD 一场面试内固定，放前缀不打断 KV cache。
+- `QUESTION_TYPE_BLOCKS.intro` 与 `buildQuestionBinding()` 的 RESUME-BOUND 分支各加一条
+  条件引用，让「最硬的一条证据」在经历题里也必须来自该视角。引用本身是条件句，
+  后端岗的提示词里出现也无害，单测按段落标题判定是否注入。
+
+**改这段时的两条硬约束（已有单测钉死）**：
+1. 新增文本不能含 `?` / `？`：所有题型的系统提示词都断言无问号残留。
+2. 段内不能引用 `questionType`，只能依赖 `context`，否则固定前缀一致性断言会红。
+
+### 2.2 同批修掉的 4 个「AI 痕迹」
+
+| 现象 | 根因 | 处置 |
+| --- | --- | --- |
+| Q4 突然切成 `1. 2.` 书面编号 | 多问题命中 MULTI-PART COVERAGE 的强制编号 | 保留逐项必答，追加「即使分点也要口播语气、两点题用口语连接词」；**未删除**强制编号，那是有意的漏答防线 |
+| Q2 / Q4 车轱辘话 | 上下文里只剩一组万能语料 | 公共块新增 `CROSS-ANSWER REUSE`，禁止相邻两题复用同一「项目 + 指标」论据束 |
+| Q3 只写「第一步」就断 | 【严禁半途而废】只覆盖「分三层」类数量承诺 | 补上「第一步 / 第二步」承诺 |
+| Q7 48 字敷衍 | 「有没有做过 Markdown 代码块渲染」落 FACT，60 字上限 | `classifyQuestionType` 在 FACT 命中后加 `TECHNICAL_OBJECT` 窄闸门改判 technical；不动 TECHNICAL 大表，避免牵动整条判定链 |
 
 ## 3. 题型判定
 

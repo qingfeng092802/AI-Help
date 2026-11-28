@@ -837,11 +837,22 @@ export const QUESTION_BUDGETS: Record<QuestionType, QuestionBudget> = {
   confirm: { maxChars: 20, minTokens: 120 },
   duplicate: { maxChars: 80, minTokens: 200 },
   fact: { maxChars: 60, minTokens: 200 },
-  technical: { maxChars: 200, minTokens: 500 },
+  /**
+   * 技术原理：200 → 280（v2.0.23）→ 330（v2.0.24 弹性缓冲）。
+   *
+   * 280 字遇到「机制 + 取舍 + 失败模式」的复杂场景仍会在权衡讲到一半时被砍断。
+   * 330 字约 65 秒，给一句自然收尾留了余量；上限只是参考，clip 端本来就按句边界裁。
+   */
+  technical: { maxChars: 330, minTokens: 800 },
   /** 客观技术概念：400 字，给「定义 → 机制 → 解决什么 → 对比」留出空间 */
   concept: { maxChars: 400, minTokens: 1000 },
-  /** 系统设计：400 字，够讲清组件/取舍/失败模式，但不至于变成论文 */
-  design: { maxChars: 400, minTokens: 1000 },
+  /**
+   * 系统设计：400 → 450（v2.0.23）→ 550（v2.0.24 弹性缓冲）。
+   *
+   * 450 字在「目标 → 组件 → 取舍 → 失败模式 → 兜底」五段走完前就会硬切，
+   * 念出来是一句没说完的话。550 字约 2 分钟，仍是可一口气讲完的量。
+   */
+  design: { maxChars: 550, minTokens: 1300 },
   /** 算法：800 字 + 1800 tokens，给完整代码块留出空间 */
   algorithm: { maxChars: 800, minTokens: 1800 },
   intro: { maxChars: 1250, minTokens: 2800 },
@@ -850,7 +861,13 @@ export const QUESTION_BUDGETS: Record<QuestionType, QuestionBudget> = {
   /** 求职动机：和 behavioral 同档，强绑定简历 */
   fit: { maxChars: 200, minTokens: 500 },
   behavioral: { maxChars: 200, minTokens: 500 },
-  general: { maxChars: 200, minTokens: 500 },
+  /**
+   * 通用问题：200 → 250（v2.0.23）。
+   *
+   * 「说说你对 X 的理解」这类题 200 字只够给结论加一个例子，
+   * 听感上是「干瘪的回答」；250 字刚好能容下「一句背景 + 一句权衡 + 结论」。
+   */
+  general: { maxChars: 250, minTokens: 650 },
   screenshot: { maxChars: 0, minTokens: 800 }
 }
 
@@ -882,6 +899,10 @@ export function maxTokensFor(type: QuestionType): number {
  * 打架。现在除寒暄/确认/追问增量这三类**本来就不该展开**的题型外，所有题型
  * 都按 `项数 - 1` 每项加 100 字，上限 640，且**永不缩水到 base 以下**
  * （algorithm 800、project 1000 这类大档保持原样）。
+ *
+ * v2.0.24：technical / design 的 base 已含 1.2 倍弹性缓冲（330 / 550），
+ * 派生预算自动跟着抬。640 的天花板**刻意不动**——它是「念得完」的保护线，
+ * 不是字数死限；clip 端按句边界裁剪，顶到天花板也不会切断一句话。
  */
 const NON_ENUMERABLE_TYPES = new Set<QuestionType>(['greeting', 'confirm', 'duplicate'])
 
@@ -1356,11 +1377,11 @@ export const LENGTH_INSTRUCTIONS: Record<QuestionType, string> = {
   fact:
     '- HARD LENGTH CAP: ≤60 Chinese characters (one sentence, two at most). Lead with the answer itself — 「是」/「不是」/「能实习六个月」— then one clause of qualification only if it changes the answer. A yes/no question is not an invitation to tell a story.',
   technical:
-    '- HARD LENGTH CAP: ≤200 Chinese characters (about five to six spoken sentences, roughly 40 seconds). Aim for 180-190, never past 200. Mechanism, then one trade-off, then a checkable detail — a tool, a parameter, or a number. Stop when the mechanism is clear; do not pad the extra room with restatement.',
+    '- LENGTH CAP: ≤330 Chinese characters (about seven to eight spoken sentences, roughly 65 seconds). The cap is a soft reference, not a hard cut: if the logic is not finished, close the sentence naturally at the next sentence boundary instead of cutting a sentence in half. There is no floor — never pad to reach a length. Expand only as far as the question deserves: one sentence of background/positioning, one sentence of the trade-off, then the conclusion with a checkable detail (a tool, a parameter, a failure mode). If the mechanism is a two-sentence answer, two sentences is correct. Do not compress it into a bulleted outline either — an outline read aloud sounds memorized, not understood.',
   concept:
-    '- HARD LENGTH CAP: ≤400 Chinese characters (about 90 seconds) for an objective technical concept. Cover: definition / positioning → core mechanism → problem it solves → one comparison or industry use. Answer directly from technical knowledge, not from my resume. A complete fenced code block may exceed the cap and must not be trimmed. If the concept is genuinely unknown, use the three-step community-aware fallback (community awareness → class-level inference → evaluation path); never open with a familiarity disclaimer, and never invent exact features or numbers.',
+    '- HARD LENGTH CAP: ≤400 Chinese characters (about 90 seconds) for an objective technical concept. Cover: definition / positioning → core mechanism → problem it solves → one comparison or industry use. On a pure concept question answer directly from technical knowledge, not from my resume; on a cross-over question give the principle first, then one relevant hands-on example. A complete fenced code block may exceed the cap and must not be trimmed. If the concept is genuinely unknown, use the three-step community-aware fallback (community awareness → class-level inference → evaluation path); never open with a familiarity disclaimer, and never invent exact features or numbers.',
   design:
-    '- HARD LENGTH CAP: ≤400 Chinese characters (about 90 seconds) when the answer is prose. Structure: goal and constraints → components / data flow → key trade-offs → one failure mode and mitigation. FLOOR: when the question lists two or more required dimensions, under 250 Chinese characters almost always means at least one dimension was skipped — go back and answer it rather than stopping early. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption («假设采用…» / «通常我会设置为…»); never present it as an existing fact.',
+    '- LENGTH CAP: ≤550 Chinese characters (about two minutes) when the answer is prose. The cap is a soft reference, not a hard cut: if the logic is not finished, close the sentence naturally at the next sentence boundary instead of cutting a sentence in half. Structure: one sentence on the goal and constraints → components / data flow → key trade-offs → one failure mode and mitigation. There is no floor, but if you land under roughly 200 characters on a design question it is almost always because a trade-off or the failure mode got skipped — go back and answer it rather than stopping early. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption («假设采用…» / «通常我会设置为…»); never present it as an existing fact.',
   algorithm:
     '- HARD LENGTH CAP: ≤800 Chinese characters (roughly 2–3 minutes of speech). Structure: 思路 → 关键步骤 → 复杂度. If the question asks for an implementation or you include code, put complete runnable code in a fenced block; a complete fenced code block is exempt from the character cap and must not be trimmed. State time and space complexity.',
   intro:
@@ -1374,7 +1395,7 @@ export const LENGTH_INSTRUCTIONS: Record<QuestionType, string> = {
   fit:
     '- HARD LENGTH CAP: ≤200 Chinese characters (about five spoken sentences, roughly 45 seconds). Three beats: what I actually know about this company/role → why it matches my actual experience → what I can contribute. This is a resume-bound answer: never invent teaching, course delivery, case development, team size or deliverables that are not in my resume. If I lack a piece, say so plainly and give a short "如果是我，我会怎么做" plan. Do not turn a plan into a past achievement.',
   general:
-    '- HARD LENGTH CAP: ≤200 Chinese characters (about five to six spoken sentences, roughly 45 seconds). Aim for 170-190, never past 200. Answer the question, then back it with one concrete fact — a project, a tool, or a number — and if the question has two parts, both parts get answered. A bare capability adjective (「我学习能力强」) is not an answer. FLOOR: under 150 characters almost always means the answer stopped at a preference — no reason, no example. Fill that gap with the reason and one specific instance, never with adjectives or restatement. The extra room is for substance, not padding: if a sentence could be deleted without losing a fact, delete it. If it reads longer than six sentences, delete the last one entirely.',
+    '- LENGTH CAP: ≤250 Chinese characters (about six to seven spoken sentences, roughly 50 seconds). There is no floor. Answer the question, then back it with ONE concrete fact — a project, a tool, a number or a real example — and if the question has two parts, both parts get answered. A bare capability adjective (「我学习能力强」) is not an answer: replace it with the reason plus one specific instance. Use the room the cap allows: one sentence of context, one sentence of trade-off, then the conclusion. If a sentence could be deleted without losing a fact, delete it; if it reads longer than seven sentences, delete the last one entirely.',
   screenshot:
     '- No length cap for screenshot answers: a correct structured answer is more important than brevity.'
 }

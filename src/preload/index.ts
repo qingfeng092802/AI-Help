@@ -37,6 +37,11 @@ const api = {
 
   /* ------------------------------ AI ------------------------------ */
   ai: {
+    /**
+     * Alt+X 静默中止：掐断当前在途生成并留收尾垫话。正式包里主进程全局热键也会直接 abort，
+     * 这条通道给可聚焦窗口的 keydown 兜底用，两条路径都广播 overlay:clear。
+     */
+    abort: () => invoke('ai:abort'),
     testConnection: (provider?: string) => invoke('ai:testConnection', provider),
     // 注意：没有 `stream`。裸流式通道允许渲染进程自带 systemPrompt 直调模型，
     // 绕过主进程的单飞与取消机制（结束面试也停不下来，会跑满 120 秒继续烧 token），
@@ -188,6 +193,8 @@ const api = {
     // 注意：没有 `resize`（会把窗口重新吸附到顶部居中，实际用的是 resizeTo）
     // 和 `move`（坐标无边界校验，零调用方）—— 均已删除。
     resizeTo: (width: number, height: number) => invoke('overlay:resizeTo', width, height),
+    /** 主进程视角的真实窗口尺寸（DIP）：渲染端的 innerWidth 在高 DPI 透明窗口下可能不准 */
+    getSize: () => invoke('overlay:getSize'),
     setContentProtection: (enabled: boolean) => invoke('overlay:setContentProtection', enabled),
     setSpeakerGating: (enabled: boolean) => invoke('overlay:setSpeakerGating', enabled),
     applyRenderMode: () => invoke('overlay:applyRenderMode'),

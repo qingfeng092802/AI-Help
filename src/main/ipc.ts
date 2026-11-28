@@ -124,6 +124,7 @@ import {
   createMainWindow,
   createRegionWindow,
   getMainWindow,
+  getOverlayBoundsSize,
   getOverlayWindow,
   hideOverlay,
   isOverlayVisible,
@@ -580,6 +581,20 @@ function endAskRequest(signal: AbortSignal): void {
 }
 
 /**
+ * Alt+X 静默中止：掐断当前在途的 LLM 流式输出，UI 侧留一句收尾垫话。
+ *
+ * 只调 abort、不主动把 `activeAskController` 置空 —— `ai:ask` 的 finally 里
+ * 会带自己的 signal 调 `endAskRequest()`，由它判断「还是不是当前那次」再清。
+ * 提前置空会让紧接着发起的下一题被上一题的收尾误清掉。
+ */
+function abortActiveAsk(): boolean {
+  const active = activeAskController
+  if (!active) return false
+  active.abort()
+  return true
+}
+
+/**
  * 写一条诊断日志。
  *
  * 落盘规则与 `diag:log` 通道完全一致（`userData/diag.log`，超过 300KB 截断），
@@ -693,7 +708,7 @@ function registerAskCommandShortcuts(): void {
 }
 
 /* ==========================================================================
- * 实战热键：嘴瓢急救（Alt+1..4）与「切到排队中的新追问」
+ * 实战热键：嘴瓢急救（Alt+1..5）与静默中止（Alt+X）
  * ========================================================================== */
 
 /**
@@ -707,19 +722,9 @@ const PANIC_ACCELERATORS: Array<[string, number]> = [
   ['Alt+1', 1],
   ['Alt+2', 2],
   ['Alt+3', 3],
-  ['Alt+4', 4]
+  ['Alt+4', 4],
+  ['Alt+5', 5]
 ]
-
-/**
- * 阅读锁定态下「切到排队中的新追问」。
- *
- * 用户要的是「按 Tab」。裸 Tab 注册成全局热键会把整个系统的 Tab 键劫持掉
- * （切焦点、缩进全失效），绝对不行；试过「只在有排队时注册裸 Tab」，
- * 但排队可能持续几分钟，那几分钟里用户的 Tab 全是废的，比不注册更糟。
- * 折中成 `Alt+Shift+T`：字母 T 承接 Tab 的语义，组合键不与任何常用软件冲突。
- * 提示板上的胶囊同时**可点**，鼠标党不用记热键。
- */
-const OVERLAY_NEXT_SHORTCUT = 'Alt+Shift+T'
 
 /**
  * Alt+E：极速纠偏。
@@ -732,6 +737,19 @@ const OVERLAY_NEXT_SHORTCUT = 'Alt+Shift+T'
  * 两个都注册，任意一个能按就行 —— 纠偏这种事不能有「按了没反应」的余地。
  */
 const OVERLAY_OVERRIDE_SHORTCUTS = ['Alt+E', 'Alt+Shift+E']
+
+/**
+ * Alt+X：静默中止 + 掐断生成（防「被打断社死」）。
+ *
+ * 真实面试里面试官会突然插话或换题，此时提示板上还挂着念到一半的长稿，
+ * 模型也还在后台往下吐 token。一次按键必须同时做两件事：
+ *   1. 主进程 abort 掉在途的流式请求，不再往提示板推 token；
+ *   2. 广播 `overlay:clear`，让渲染端清掉题面和答案，但**留一句收尾垫话**——
+ *      清成全白等于当面承认卡壳，候选人反而没词可接（v2.0.24）。
+ *
+ * 用 X 而不是 Esc：Esc 在会议软件里常是「退出全屏/关闭弹窗」，全局吞掉会误伤。
+ */
+const OVERLAY_CLEAR_SHORTCUT = 'Alt+X'
 
 function registerOverlayPanicShortcuts(): void {
   for (const [accelerator, slot] of PANIC_ACCELERATORS) {
@@ -751,23 +769,6 @@ function registerOverlayPanicShortcuts(): void {
     }
   }
 
-  try {
-    const ok = globalShortcut.register(OVERLAY_NEXT_SHORTCUT, () => {
-      writeDiagLog(`[hotkey] next-question accelerator=${OVERLAY_NEXT_SHORTCUT}`)
-      const window = getOverlayWindow()
-      if (!window) return
-      if (!window.isVisible()) showOverlay()
-      window.webContents.send('overlay:next-question')
-    })
-    if (!ok) {
-      logger.warn(
-        `[hotkey] ${OVERLAY_NEXT_SHORTCUT} 被其他程序占用，切换新追问热键不可用（胶囊仍可点击）`
-      )
-    }
-  } catch (error) {
-    logger.warn('[hotkey] 注册切下一题热键失败:', error)
-  }
-
   for (const accelerator of OVERLAY_OVERRIDE_SHORTCUTS) {
     try {
       const ok = globalShortcut.register(accelerator, () => {
@@ -783,6 +784,22 @@ function registerOverlayPanicShortcuts(): void {
     } catch (error) {
       logger.warn(`[hotkey] 注册纠偏热键 ${accelerator} 失败:`, error)
     }
+  }
+
+  try {
+    const ok = globalShortcut.register(OVERLAY_CLEAR_SHORTCUT, () => {
+      const aborted = abortActiveAsk()
+      writeDiagLog(
+        `[hotkey] silent-abort accelerator=${OVERLAY_CLEAR_SHORTCUT} aborted=${aborted}`
+      )
+      // 不 showOverlay()：被打断时窗口本来就在眼前，清掉长稿并留垫话即可
+      broadcastToAll('overlay:clear')
+    })
+    if (!ok) {
+      logger.warn(`[hotkey] ${OVERLAY_CLEAR_SHORTCUT} 被其他程序占用，静默中止不可用`)
+    }
+  } catch (error) {
+    logger.warn(`[hotkey] 注册 ${OVERLAY_CLEAR_SHORTCUT} 失败:`, error)
   }
 }
 
@@ -1081,6 +1098,20 @@ function registerSettingsHandlers(): void {
 /* ------------------------------ AI ------------------------------ */
 
 function registerAiHandlers(): void {
+  /**
+   * 渲染端 Alt+X 的兜底通道（开发机 / 可聚焦窗口收得到 keydown）。
+   *
+   * 正式包里生效的是主进程的全局热键，但两条路径共用同一个 abort 动作，
+   * 保证「按键 → 掐断流式输出」不依赖全局热键是否被别的软件抢注。
+   * 广播 overlay:clear 让屏幕一起清掉长稿并留下收尾垫话；渲染端本地也执行一次，零 IPC 延迟。
+   */
+  ipcMain.handle('ai:abort', () => {
+    const aborted = abortActiveAsk()
+    writeDiagLog(`[ipc] ai:abort aborted=${aborted}`)
+    broadcastToAll('overlay:clear')
+    return { ok: true, aborted }
+  })
+
   ipcMain.handle('ai:testConnection', async (_event, providerOverride?: string) => {
     /**
      * 指定了服务商就必须连它的地址、模型、密钥一起换。
@@ -3229,10 +3260,21 @@ function registerWindowHandlers(): void {
   // 用户拖动手柄缩放：保持位置，并把尺寸写回设置以便下次启动恢复。
   // 尺寸落库走防抖 —— 拖动过程中每秒会来上百次，直接写盘会卡（见 scheduleOverlaySizePersist）
   ipcMain.handle('overlay:resizeTo', (_event, width: number, height: number) => {
-    resizeOverlayTo(width, height)
-    scheduleOverlaySizePersist(width, height)
+    // 必须存主进程 clamp / 复位之后的**实际尺寸**。以前这里直接把渲染端传来的
+    // width/height 写盘，窗口其实已经被 resizeOverlayTo 夹过一轮，两边对不上；
+    // 拖大一次，重启后又是一块空白板（见 windows.ts clampOverlaySize 注释）。
+    const applied = resizeOverlayTo(width, height)
+    scheduleOverlaySizePersist(applied.width, applied.height)
+    /**
+     * 把真实落地尺寸推给渲染端。CSS 的 vw / % 在透明窗口 resize 后可能滞后，
+     * 渲染端用这个像素值定根容器宽高，内容才不会只占左边一条（v2.0.24 修订）。
+     */
+    getOverlayWindow()?.webContents.send('overlay:size', applied)
     return true
   })
+
+  // 渲染端挂载时主动拉一次真实尺寸：透明窗口的 innerWidth 可能停在旧值
+  ipcMain.handle('overlay:getSize', () => getOverlayBoundsSize())
 
   ipcMain.handle('overlay:setContentProtection', (_event, enabled: boolean) => {
     applyContentProtection(enabled)

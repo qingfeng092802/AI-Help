@@ -126,7 +126,8 @@ describe('提示词门禁', () => {
 
   it('注入口语自然度约束（字数区间 + 指标密度）', () => {
     expect(prompt).toContain('ORAL NATURALNESS')
-    expect(prompt).toContain('180–250')
+    // v2.0.23：默认口播区间随新字数上限抬到 200–260
+    expect(prompt).toContain('200–260')
     expect(prompt).toContain('At most two precise metrics')
   })
 

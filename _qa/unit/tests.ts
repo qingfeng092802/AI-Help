@@ -159,7 +159,7 @@ import {
   TELEGRAM_CARD_MAX_CHARS
 } from '../../src/shared/telegramText'
 import { hasFiller, pickFillerLine } from '../../src/shared/fillerPhrases'
-import { buildRescueAnswer, findPanicCard, PANIC_SLOTS } from '../../src/shared/rescueCards'
+import { ABORT_FILLER_LINE, buildRescueAnswer, findPanicCard, PANIC_SLOTS } from '../../src/shared/rescueCards'
 import { buildRestateQuestion } from '../../src/shared/askCommands'
 import { extractDocument } from '../../src/main/knowledge/importer'
 import { extractTitle, htmlToText } from '../../src/main/knowledge/web'
@@ -517,17 +517,20 @@ async function main(): Promise<void> {
     activeIDs: [],
     questionType: 'behavioral'
   })
+  // v2.0.23：首句不再强制量化指标，量化细节自然融入第二/第三句。
   ok(
-    '其他经历类首句仍强制量化细节',
+    '其他经历类首句不再强制量化指标',
     behavioralFirstPrompt.includes('FIRST SENTENCE RULE') &&
-      behavioralFirstPrompt.includes('quantified detail')
+      behavioralFirstPrompt.includes('Quantified details') &&
+      behavioralFirstPrompt.includes('belong where they support the argument') &&
+      !behavioralFirstPrompt.includes('quantified detail')
   )
   ok(
     '自我介绍首句必须带一个数字',
     QUESTION_TYPE_BLOCKS.intro.includes('first sentence must carry one concrete number')
   )
   ok('寒暄题不加首句规则', !metricGreetingPrompt.includes('FIRST SENTENCE RULE'))
-  ok('LENGTH 行在动态内容之后', lengthAtEnd.lastIndexOf('- HARD LENGTH CAP:') > lengthAtEnd.lastIndexOf('Selected Knowledge Bases'), String(lengthAtEnd.lastIndexOf('- HARD LENGTH CAP:')))
+  ok('LENGTH 行在动态内容之后', lengthAtEnd.lastIndexOf('- LENGTH CAP:') > lengthAtEnd.lastIndexOf('Selected Knowledge Bases'), String(lengthAtEnd.lastIndexOf('- LENGTH CAP:')))
   ok('历史格式未被附录破坏', withHistory.includes('Interviewer: Q4') && withHistory.includes('My previous answer: A4'))
 
   console.log('\n==================== D. 火山 corpus 序列化不变量 ====================')
@@ -832,9 +835,6 @@ async function main(): Promise<void> {
     const kept = fs.readFileSync(path.join(newDir, 'shots', 'a.png'))
     ok('重复迁移不覆盖目标已有截图', kept[0] === 9)
 
-    // 同一目录迁移应为空操作、不抛错
-    let threw = false
-    try {
     // 目标已有数据文件：覆盖前必须留 .bak，否则误选已有数据目录会不可逆冲掉
     const targetOld = '{"sessions":[{"id":"target-old"}],"knowledgeBases":[]}'
     fs.writeFileSync(path.join(newDir, 'interview-assistant.json'), targetOld, 'utf-8')
@@ -853,6 +853,9 @@ async function main(): Promise<void> {
       fs.readFileSync(path.join(newDir, 'interview-assistant.json'), 'utf-8') === sourceJson
     )
 
+    // 同一目录迁移应为空操作、不抛错
+    let threw = false
+    try {
       migrateDataDir(oldDir, oldDir)
     } catch {
       threw = true
@@ -1397,16 +1400,18 @@ async function main(): Promise<void> {
     QUESTION_BUDGETS.general.maxChars >= 120,
     `${QUESTION_BUDGETS.general.maxChars} 字`
   )
-  // 2026-10-25：用户要求「基础问题字数提到 200 字以上」，technical / general 一起提。
-  // 两档必须同值——否则同一类「基础问题」因为分类不同而字数不同，用户会当成 bug。
+  // v2.0.24：general 250 / technical 330 / design 550。
+  // 两档不再同值：技术原理题要多一句权衡与可核对细节，200 字档会把它压成提纲；
+  // 330 / 550 是 v2.0.24 给复杂场景留的弹性缓冲，上限只是参考、不是硬切。
   ok(
-    '基础问题（general）提到 200 字',
-    QUESTION_BUDGETS.general.maxChars === 200,
+    '基础问题（general）放开到 250 字',
+    QUESTION_BUDGETS.general.maxChars === 250,
     `${QUESTION_BUDGETS.general.maxChars}`
   )
   ok(
-    '基础问题（technical）与 general 同档',
-    QUESTION_BUDGETS.technical.maxChars === QUESTION_BUDGETS.general.maxChars,
+    '技术原理题比通用题多 80 字预算',
+    QUESTION_BUDGETS.technical.maxChars === 330 &&
+      QUESTION_BUDGETS.technical.maxChars > QUESTION_BUDGETS.general.maxChars,
     `${QUESTION_BUDGETS.technical.maxChars} vs ${QUESTION_BUDGETS.general.maxChars}`
   )
   ok(
@@ -1414,10 +1419,14 @@ async function main(): Promise<void> {
     QUESTION_BUDGETS.general.minTokens >= 500 && QUESTION_BUDGETS.technical.minTokens >= 500,
     `${QUESTION_BUDGETS.general.minTokens} / ${QUESTION_BUDGETS.technical.minTokens}`
   )
+  // v2.0.23：删掉死板下限（Aim for … never past 200），改成不设地板、按问题深度自然展开。
   ok(
-    '字数行里写了目标值，不只是硬线',
-    /Aim for \d+-\d+, never past 200/.test(LENGTH_INSTRUCTIONS.general) &&
-      /Aim for \d+-\d+, never past 200/.test(LENGTH_INSTRUCTIONS.technical)
+    '字数行取消死板下限，改为按深度自然展开',
+    !LENGTH_INSTRUCTIONS.general.includes('Aim for') &&
+      !LENGTH_INSTRUCTIONS.technical.includes('Aim for') &&
+      LENGTH_INSTRUCTIONS.general.includes('There is no floor') &&
+      LENGTH_INSTRUCTIONS.technical.includes('There is no floor') &&
+      LENGTH_INSTRUCTIONS.technical.includes('Expand only as far as the question deserves')
   )
   ok(
     'general 字数行提醒两问句都要答',
@@ -2175,8 +2184,8 @@ async function main(): Promise<void> {
     kbFocusedPrompt.includes('not a script') === false
   )
   const noKbPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [] })
-  // 1.0.20 把 general 从 140 提到 200，这条断言跟着改（与 QUESTION_BUDGETS 同源）
-  ok('未命中时仍是普通字数行', noKbPrompt.includes('≤200 Chinese characters'))
+  // v2.0.23 把默认 general 档从 200 提到 250，这条断言跟着改（与 QUESTION_BUDGETS 同源）
+  ok('未命中时仍是普通字数行', noKbPrompt.includes('≤250 Chinese characters'))
   ok('未命中时没有「以它为准」段', noKbPrompt.includes('Answer Source For This Question') === false)
   const greetingPrompt = buildSystemPrompt({
     context: '',
@@ -2199,7 +2208,7 @@ async function main(): Promise<void> {
   ok('technical 仍禁止 Markdown 列表', technicalPrompt.includes('NEVER use Markdown'))
   ok(
     '字数行排在题型分支之后',
-    technicalPrompt.lastIndexOf('HARD LENGTH CAP') > technicalPrompt.indexOf('QUESTION TYPE — TECHNICAL')
+    technicalPrompt.lastIndexOf('LENGTH CAP') > technicalPrompt.indexOf('QUESTION TYPE — TECHNICAL')
   )
   ok(
     '默认题型为 general',
@@ -3578,16 +3587,18 @@ kind: interview-tips
       QUESTION_BUDGETS.algorithm.minTokens >= QUESTION_BUDGETS.algorithm.maxChars * 2
   )
   ok(
-    '系统设计预算 400 字',
-    QUESTION_BUDGETS.design.maxChars === 400 &&
+    '系统设计预算 550 字',
+    QUESTION_BUDGETS.design.maxChars === 550 &&
       QUESTION_BUDGETS.design.minTokens >= QUESTION_BUDGETS.design.maxChars * 2
   )
   ok('算法 LENGTH 行同步 800', LENGTH_INSTRUCTIONS.algorithm.includes('≤800'))
-  ok('设计 LENGTH 行同步 400', LENGTH_INSTRUCTIONS.design.includes('≤400'))
+  ok('设计 LENGTH 行同步 550', LENGTH_INSTRUCTIONS.design.includes('≤550'))
+  // v2.0.23：design 也取消 FLOOR 硬下限，只留「短得反常就回去补权衡」的软提示。
   ok(
-    '设计多分项有 250 字下限提示',
-    LENGTH_INSTRUCTIONS.design.includes('FLOOR') &&
-      LENGTH_INSTRUCTIONS.design.includes('under 250')
+    '设计字数行取消死板下限',
+    !LENGTH_INSTRUCTIONS.design.includes('FLOOR') &&
+      !LENGTH_INSTRUCTIONS.design.includes('under 250') &&
+      LENGTH_INSTRUCTIONS.design.includes('There is no floor')
   )
 
   ok(
@@ -3666,7 +3677,7 @@ kind: interview-tips
     questionType: 'design'
   })
   ok('design 题型块存在', designPrompt.includes('QUESTION TYPE — SYSTEM DESIGN'))
-  ok('design 提示词带 400 字上限', designPrompt.includes('≤400'))
+  ok('design 提示词带 550 字上限', designPrompt.includes('≤550'))
   const behavioralPrompt = buildSystemPrompt({
     context: '',
     knowledgeBases: [],
@@ -3735,7 +3746,7 @@ kind: interview-tips
   )
   ok(
     '技术题要求讲技术本身并解析嵌套新项目',
-    objectiveTechnicalPrompt.includes('technology itself') &&
+    objectiveTechnicalPrompt.includes('TECHNOLOGY ITSELF') &&
       objectiveTechnicalPrompt.includes('我推测它的核心机制')
   )
   ok(
@@ -3921,10 +3932,10 @@ kind: interview-tips
       q5UserPrompt.includes('2. 跑不通') &&
       q5UserPrompt.includes('MANDATORY FORMAT') &&
       q5UserPrompt.includes('Start the numbered body with') &&
-      q5UserPrompt.includes('Do not exceed 420') &&
+      q5UserPrompt.includes('Do not exceed 570') &&
       q5UserPrompt.includes('Sentence cap per point') &&
       q5UserPrompt.includes('CLOSING ANCHOR') &&
-      q5UserPrompt.includes('overrides the earlier 400-character design cap')
+      q5UserPrompt.includes('overrides the earlier 550-character design cap')
   )
   const q11UserPrompt = buildQuestionPrompt(
     '官网要上线一个"AI 课程助手"入口，从需求到上线你怎么规划（接口、前端、联调、测试、监控）？',
@@ -3935,27 +3946,29 @@ kind: interview-tips
   ok(
     'Q11 分点骨架保留监控并限制总长',
     q11UserPrompt.includes('5. 监控') &&
-      q11UserPrompt.includes('Do not exceed 460') &&
+      q11UserPrompt.includes('Do not exceed 610') &&
       q11UserPrompt.includes('Sentence cap per point') &&
       q11UserPrompt.includes('CLOSING ANCHOR')
   )
   ok(
     '多分项 design 预算随分项数放宽',
-    charBudgetForParts('design', 2) === 400 &&
-      charBudgetForParts('design', 3) === 420 &&
-      charBudgetForParts('design', 5) === 460
+    charBudgetForParts('design', 2) === 550 &&
+      charBudgetForParts('design', 3) === 570 &&
+      charBudgetForParts('design', 5) === 610
   )
   /**
    * 2.0.13：扩容不再只给 design。30 题实测 Q24「有没有 offer + 为什么不去」
    * 判 fact 60，两跑各 36/59 字，第二问恒常被砍；旧断言
-   * `charBudgetForParts('technical', 5) === 200` 钉的正是这条缺陷，按新规则
-   * 改成 600。三条一起钉死：其他题型扩容、小档位不被顶穿、大档位不缩水。
+   * `charBudgetForParts('technical', 5) === 200` 钉的正是这条缺陷。
+   * v2.0.24 基数为 general 250 / technical 330 / design 550，扩容后的值
+   * 同步为 450 / 640（technical 5 项仍触到 640 的天花板）。三条一起钉死：其他题型扩容、
+   * 小档位不被顶穿、大档位不缩水。
    */
   ok(
     '非 design 题型也按分项数扩容',
     charBudgetForParts('fact', 2) === 160 &&
-      charBudgetForParts('general', 3) === 400 &&
-      charBudgetForParts('technical', 5) === 600
+      charBudgetForParts('general', 3) === 450 &&
+      charBudgetForParts('technical', 5) === 640
   )
   ok(
     '分项扩容不越过 640，也不把寒暄/确认/追问增量展开',
@@ -4094,8 +4107,8 @@ kind: interview-tips
     'design'
   )
   ok(
-    'Q2 预算随 concept 抬到 400',
-    charBudgetForParts('concept', 0) === 400 && charBudgetForParts('technical', 0) === 200
+    'Q2 concept 400 / technical 330 两档区分',
+    charBudgetForParts('concept', 0) === 400 && charBudgetForParts('technical', 0) === 330
   )
   const metaParts = extractExplicitParts('React 19 有哪些新特性？请讲得细一点。')
   ok(
@@ -4250,11 +4263,11 @@ kind: interview-tips
   )
   ok(
     '命名技术题的两项/多项 design 预算放宽',
-    charBudgetForParts('design', 2, true) === 620 &&
-      charBudgetForParts('design', 3, true) === 480 &&
-      charBudgetForParts('design', 4, true) === 500 &&
-      charBudgetForParts('design', 5, false) === 460 &&
-      charBudgetForParts('design', 0, true) === 400
+    charBudgetForParts('design', 2, true) === 640 &&
+      charBudgetForParts('design', 3, true) === 630 &&
+      charBudgetForParts('design', 4, true) === 640 &&
+      charBudgetForParts('design', 5, false) === 610 &&
+      charBudgetForParts('design', 0, true) === 550
   )
   const strippedClosing = stripClosingClarifyingQuestion(
     '答疑我会选 LangGraph，因为流程可控。您问的是不是选型理由这块？'
@@ -4510,7 +4523,20 @@ kind: interview-tips
 
   console.log('\n--- I-7c 嘴瓢急救卡 ---')
   {
-    eq('急救槽位固定四个', PANIC_SLOTS.length, 4)
+    eq('急救槽位固定五个', PANIC_SLOTS.length, 5)
+    const card5 = findPanicCard(5)
+    ok('Alt+5 命中坦诚换题卡', card5?.id === 'honest-switch', String(card5?.id))
+    ok(
+      '坦诚换题卡精简到两句、承认盲区并停在推导起点',
+      card5?.answer.includes('没有深入落地过') === true &&
+        card5?.answer.includes('从底层架构推导') === true &&
+        card5!.answer.length <= 40
+    )
+    ok(
+      'Alt+X 垫话是一句能直接念出口的收尾，不是空白清屏',
+      ABORT_FILLER_LINE === '好的面试官，关于这块我先简单汇报到这里。' &&
+        !/[?？]/.test(ABORT_FILLER_LINE)
+    )
     const card1 = findPanicCard(1)
     const card3 = findPanicCard(3)
     ok('Alt+1 命中防AI质疑卡', card1?.id === 'ai-dependency', String(card1?.id))

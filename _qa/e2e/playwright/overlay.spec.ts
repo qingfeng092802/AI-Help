@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { startStubAI, type StubServer } from './helpers/stub-ai-server'
+import { DEFAULT_ANSWER, startStubAI, type StubServer } from './helpers/stub-ai-server'
 import { launchApp, type LaunchedApp } from './helpers/harness'
 
 /**
@@ -82,11 +82,116 @@ test('拖动手柄改尺寸：原生窗口变大，尺寸写回设置', async ()
     const after = await app.boundsOf('overlay')
     expect(after!.height).toBe(before!.height + 40)
 
+    /**
+     * v2.0.24 修订：窗口变宽后，内容区必须跟着变宽。
+     *
+     * 真实故障是「窗口 1126px、文字只占左边约 375px，右边一大片空白、句子提前换行」，
+     * 根因是透明窗口 setBounds 后 CSS 视口单位（100vw）停在旧值。现在根容器宽度由
+     * 主进程推的 `overlay:size` 驱动，这里钉住「内容宽 ≈ 窗口宽 - 左右内边距」。
+     */
+    /**
+     * 基准必须用**主进程的 bounds**，不能用 `window.innerWidth`。
+     *
+     * 这正是本轮 bug 的要害：透明无边框窗口在高 DPI 下 innerWidth 可能停在旧值
+     * （实测窗口 896、innerWidth 340）。拿 innerWidth 当基准，旧代码也能「通过」——
+     * 两者一样错，差值仍然是 12，属于假绿。只有跟 bounds 比才能抓住这个故障。
+     */
+    const boundsAfter = await app.boundsOf('overlay')
+    expect(boundsAfter!.width).toBeGreaterThan(700)
+    await expect
+      .poll(
+        async () => {
+          const shellWidth = await app.overlay.evaluate(() => {
+            const shell = document.querySelector('[data-testid="overlay-shell"]')
+            return shell ? Math.round(shell.getBoundingClientRect().width) : 0
+          })
+          // p-1.5 = 左右各 6px，内容宽应当只差这 12px
+          return Math.abs(shellWidth - (boundsAfter!.width - 12))
+        },
+        { timeout: 10_000 }
+      )
+      .toBeLessThan(6)
+
     // 尺寸要落盘，否则重启就白拖了（写入是防抖的，所以用 poll）
     await expect
       .poll(() => readSettings(app.userDataDir).overlayWidth as number, { timeout: 10_000 })
       .toBe(innerBefore + 120)
     expect(readSettings(app.userDataDir).overlayHeight).toBe(before!.height + 40)
+  } finally {
+    await app.close()
+  }
+})
+
+/**
+ * v2.0.24 修订：双击缩放手柄一键恢复默认尺寸。
+ *
+ * 真实故障是「拖大之后变成一大片半透明空白，还和主窗口重叠」——
+ * 用户在半透明窗口上往回拖很难对准，所以必须给一个零成本的还原入口。
+ * 复位走 `pointerdown` 的 detail>=2 分支（pointerdown 里 preventDefault
+ * 会吃掉兼容鼠标事件，dblclick 不保证触发）。
+ */
+test('双击缩放手柄：一键恢复默认尺寸，并写回设置', async () => {
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.showOverlay()
+
+    // 先拖大，确认后面的复位不是「本来就是默认值」的假通过
+    await app.overlay.evaluate(() => {
+      const grip = document.querySelector('[data-testid="overlay-resize"]')
+      if (!grip) throw new Error('找不到缩放手柄')
+      const fire = (target: EventTarget, type: string, x: number, y: number): void => {
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            screenX: x,
+            screenY: y,
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1
+          })
+        )
+      }
+      fire(grip, 'pointerdown', 100, 100)
+      fire(window, 'pointermove', 300, 200)
+      fire(window, 'pointerup', 300, 200)
+    })
+    await expect
+      .poll(async () => (await app.boundsOf('overlay'))?.width ?? 0, { timeout: 10_000 })
+      .toBeGreaterThan(700)
+
+    // 双击 = 复位
+    await app.overlay.evaluate(() => {
+      const grip = document.querySelector('[data-testid="overlay-resize"]')
+      if (!grip) throw new Error('找不到缩放手柄')
+      grip.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          screenX: 0,
+          screenY: 0,
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          detail: 2
+        })
+      )
+      window.dispatchEvent(
+        new PointerEvent('pointerup', { screenX: 0, screenY: 0, bubbles: true, pointerId: 1 })
+      )
+    })
+
+    // 默认 620x260；Windows 会给无边框窗口加几像素，所以断言区间而不是精确值
+    await expect
+      .poll(async () => (await app.boundsOf('overlay'))?.width ?? 0, { timeout: 10_000 })
+      .toBeLessThan(700)
+    await expect
+      .poll(async () => (await app.boundsOf('overlay'))?.height ?? 0, { timeout: 10_000 })
+      .toBeLessThan(320)
+
+    // 复位后的尺寸也要落盘，否则重启又回到那个空白板
+    await expect
+      .poll(() => readSettings(app.userDataDir).overlayWidth as number, { timeout: 10_000 })
+      .toBeLessThan(700)
+    await expect
+      .poll(() => readSettings(app.userDataDir).overlayHeight as number, { timeout: 10_000 })
+      .toBeLessThan(320)
   } finally {
     await app.close()
   }
@@ -137,18 +242,18 @@ test('字号改了要落盘，重启应用后仍然生效（渲染出来也是�
      * 必须走**原生 setter**：React 会在 input 元素上挂一个 value 描述符，
      * 直接 `input.value = '18'` 会被它吞掉，React 收不到变更。
      */
-    await first.main.locator('[data-testid="settings-font-size"]').evaluate((element) => {
+    await first.main.locator('[data-testid="settings-body-font-size"]').evaluate((element) => {
       const input = element as HTMLInputElement
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-      setter?.call(input, '18')
+      setter?.call(input, '20')
       input.dispatchEvent(new Event('input', { bubbles: true }))
       input.dispatchEvent(new Event('change', { bubbles: true }))
     })
 
-    await expect(first.main.locator('[data-testid="settings-font-size-value"]')).toHaveText('18 px')
+    await expect(first.main.locator('[data-testid="settings-body-font-size-value"]')).toHaveText('20 px')
     await expect
-      .poll(() => readSettings(userDataDir).overlayFontSize as number, { timeout: 10_000 })
-      .toBe(18)
+      .poll(() => readSettings(userDataDir).overlayBodyFontSize as number, { timeout: 10_000 })
+      .toBe(20)
 
     await first.close()
 
@@ -156,30 +261,24 @@ test('字号改了要落盘，重启应用后仍然生效（渲染出来也是�
     second = await launchApp({ apiUrl: stub.url, reuseUserDataDir: userDataDir })
     const persisted = await second.overlay.evaluate(async () => {
       const settings = await window.api.settings.get()
-      return settings.overlayFontSize as number
+      return settings.overlayBodyFontSize as number
     })
-    expect(persisted).toBe(18)
+    expect(persisted).toBe(20)
 
     // 光「设置里读得到」不够，要看到它真的作用在回答区上
     await second.main.locator('[data-testid="setup-role"]').fill('仿真与 AI 应用助理工程师')
     await second.main.locator('[data-testid="setup-start"]').click()
     await expect(second.main.locator('[data-testid="setup-end"]')).toBeVisible()
 
-    await second.overlay.evaluate(async () => {
-      const sessions = await window.api.session.list()
-      await window.api.ai.ask({
-        requestId: 'e2e-font',
-        sessionId: sessions[0].id,
-        question: '死锁怎么避免'
-      })
-    })
+    // 必须走 asr:utterance 真链路：直接调 ai.ask 不会设 question，live 区不渲染
+    await sendToOverlay(second, 'asr:utterance', { text: '死锁怎么避免' })
 
-    await expect(second.overlay.locator('[data-testid="overlay-turn"]')).toHaveCount(1)
+    // v2.0.26：不再渲染历史列表，当前题只在 live 区；字号看正文段落
     const fontSize = await second.overlay
-      .locator('[data-testid="overlay-turn"] div[style*="font-size"]')
+      .locator('[data-testid="overlay-answer-body"]')
       .first()
       .evaluate((element) => getComputedStyle(element).fontSize)
-    expect(fontSize).toBe('18px')
+    expect(fontSize).toBe('20px')
   } finally {
     await first.close()
     await second?.close()
@@ -271,21 +370,9 @@ test('提示板首句高亮：结论放大，数字与专有名词成胶囊', as
     await app.main.locator('[data-testid="setup-start"]').click()
     await expect(app.main.locator('[data-testid="setup-end"]')).toBeVisible()
 
-    const sessionId = await app.overlay.evaluate(async () => {
-      const sessions = await window.api.session.list()
-      return sessions[0].id as string
-    })
-    await app.overlay.evaluate(
-      async ({ id }) => {
-        await window.api.ai.ask({
-          requestId: 'e2e-highlight-1',
-          sessionId: id,
-          question: '订单链路为什么快'
-        })
-      },
-      { id: sessionId }
-    )
+    await sendToOverlay(app, 'asr:utterance', { text: '订单链路为什么快' })
 
+    await expect(app.overlay.locator('[data-testid="overlay-live"]')).toBeVisible({ timeout: 15_000 })
     const lead = app.overlay.locator('[data-testid="overlay-answer-lead"]').first()
     await expect(lead).toBeVisible({ timeout: 15_000 })
     await expect(lead).toContainText('400 毫秒')
@@ -296,9 +383,9 @@ test('提示板首句高亮：结论放大，数字与专有名词成胶囊', as
   }
 })
 
-test('电报体大字报：长答案切成多条短卡，不再是一整段', async () => {
+test('提词器排版：长答案是一个连续段落，按宽度自然折行', async () => {
   stub.setAnswer(
-    '虚拟滚动只渲染可视区的节点，我把两千行流式日志的滚动帧率从 18fps 提到了 58fps。' +
+    '帧率从 18fps 提到了 58fps。' +
       '关键是固定行高加二分查找定位起始索引。另外用 ResizeObserver 处理了行内换行导致的滚动抖动，' +
       '这个坑我踩了两天才定位到。'
   )
@@ -308,34 +395,53 @@ test('电报体大字报：长答案切成多条短卡，不再是一整段', as
     await app.main.locator('[data-testid="setup-start"]').click()
     await expect(app.main.locator('[data-testid="setup-end"]')).toBeVisible()
 
-    const sessionId = await app.overlay.evaluate(async () => {
-      const sessions = await window.api.session.list()
-      return sessions[0].id as string
+    await sendToOverlay(app, 'asr:utterance', { text: '你做过什么性能优化' })
+
+    const body = app.overlay.locator('[data-testid="overlay-answer-body"]')
+    await expect(body).toBeVisible({ timeout: 15_000 })
+    // 等流式把正文推完再量排版：首字一出现 body 就可见，此时只有十来个字
+    await expect
+      .poll(
+        async () => body.evaluate((node) => (node.textContent ?? '').replace(/\s+/g, '').length),
+        { timeout: 20_000 }
+      )
+      .toBeGreaterThan(40)
+
+    // v2.0.26：不再切卡——电报体的 overlay-card 一个都不该有
+    await expect(app.overlay.locator('[data-testid="overlay-card"]')).toHaveCount(0)
+
+    const probe = await body.evaluate((node) => {
+      const style = getComputedStyle(node)
+      const live = document.querySelector('[data-testid="overlay-live"]')
+      return {
+        count: document.querySelectorAll('[data-testid="overlay-answer-body"]').length,
+        lineHeight: parseFloat(style.lineHeight),
+        whiteSpace: style.whiteSpace,
+        width: Math.round(node.getBoundingClientRect().width),
+        liveWidth: live ? Math.round(live.getBoundingClientRect().width) : 0,
+        text: (node.textContent ?? '').replace(/\s+/g, '')
+      }
     })
-    await app.overlay.evaluate(
-      async ({ id }) => {
-        await window.api.ai.ask({
-          requestId: 'e2e-telegram-1',
-          sessionId: id,
-          question: '你做过什么性能优化'
-        })
-      },
-      { id: sessionId }
-    )
+    // 只有一个段落：整段答案在同一个 <p> 里，没有被切碎
+    expect(probe.count).toBe(1)
+    // 自然折行，不是每条一句
+    expect(probe.whiteSpace).toBe('pre-wrap')
+    // 行高 1.9（15px 正文 → 28.5px），提词器级呼吸感
+    expect(probe.lineHeight).toBeGreaterThanOrEqual(28)
+    // 铺满内容区：至少占 live 区 85%
+    expect(probe.width).toBeGreaterThan(probe.liveWidth * 0.85)
+    // 正文连贯（> 40 字），说明没有被拆成「每句一卡」
+    expect(probe.text.length).toBeGreaterThan(40)
 
-    const cards = app.overlay.locator('[data-testid="overlay-card"]')
-    await expect(cards.first()).toBeVisible({ timeout: 15_000 })
-    // 112 字的答案按 ≤25 字切，至少要有 4 张正文卡
-    await expect.poll(async () => cards.count(), { timeout: 5_000 }).toBeGreaterThan(3)
-
-    const lengths = await cards.evaluateAll((nodes) =>
-      nodes.map((node) => (node.textContent ?? '').trim().length)
-    )
-    expect(Math.max(...lengths)).toBeLessThanOrEqual(25)
-
-    // 结论卡单独放大
-    await expect(app.overlay.locator('[data-testid="overlay-answer-lead"]').first()).toBeVisible()
+    // 首句结论单独放大（比正文更大）
+    const leadFont = await app.overlay
+      .locator('[data-testid="overlay-answer-lead"]')
+      .first()
+      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
+    const bodyFont = await body.evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
+    expect(leadFont).toBeGreaterThan(bodyFont + 4)
   } finally {
+    stub.setAnswer(DEFAULT_ANSWER)
     await app.close()
   }
 })
@@ -358,7 +464,7 @@ test('嘴瓢急救：点胶囊出静态卡，一次模型请求都不发', async
     await expect(live).toContainText('按域切分')
     // 静态卡不走模型、不落库
     expect(stub.requests).toHaveLength(0)
-    expect(await app.overlay.locator('[data-testid="overlay-card"]').count()).toBeGreaterThan(0)
+    await expect(app.overlay.locator('[data-testid="overlay-answer-lead"]').first()).toBeVisible()
   } finally {
     await app.close()
   }
@@ -421,16 +527,15 @@ test('Alt+E 纠偏：写清实际口述后，按口述重刷这一题', async ()
     await sendToOverlay(app, 'asr:utterance', { text: '你平时主要用什么开发工具？' })
     const live = app.overlay.locator('[data-testid="overlay-live"]')
     await expect(live).toBeVisible({ timeout: 20_000 })
-    await expect(app.overlay.locator('[data-testid="overlay-card"]').first()).toBeVisible({
+    await expect(app.overlay.locator('[data-testid="overlay-answer-lead"]').first()).toBeVisible({
       timeout: 20_000
     })
     await expect.poll(turnCount, { timeout: 20_000 }).toBe(1)
 
-    // 第二题：屏幕上该换成新题。答案上屏后提示板处于阅读锁定态，
-    // 新追问会先排队（v2.0.20 的行为），所以这里按一次「切到排队中的新追问」。
+    // 第二题：v2.0.25 起不再排队、也不再需要切换热键，新问题直接覆盖当前屏。
     await sendToOverlay(app, 'asr:utterance', { text: '那你觉得它跟别的工具比优势在哪？' })
-    await sendToOverlay(app, 'overlay:next-question', {})
     await expect.poll(turnCount, { timeout: 20_000 }).toBe(2)
+    await expect(app.overlay.locator('[data-testid="overlay-queued"]')).toHaveCount(0)
     const questions = await app.overlay.evaluate(async () => {
       const sessions = await window.api.session.list()
       return sessions[0].turns.map((turn) => turn.question)
@@ -467,6 +572,174 @@ test('Alt+E 纠偏：写清实际口述后，按口述重刷这一题', async ()
     const lastBody = JSON.stringify(stub.requests.at(-1)?.body ?? '')
     expect(lastBody).toContain('ground_truth_override')
     expect(lastBody).toContain('Codex')
+  } finally {
+    await app.close()
+  }
+})
+
+/**
+ * v2.0.24：Alt+X 从「一键清屏」改成「静默中止 + 留一句收尾垫话」。
+ *
+ * 热键本身是全局的，Playwright 按不到；直接把主进程会发的 `overlay:clear`
+ * 投给悬浮窗，覆盖的是事件之后渲染端到底给不给台阶。断言分两半：
+ * 长稿 / 空态都不在了，但屏幕上必须留着那句能直接照念的话。
+ */
+test('Alt+X 静默中止：清掉长稿但留一句收尾垫话', async () => {
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.showOverlay()
+
+    await sendToOverlay(app, 'overlay:clear', {})
+
+    const filler = app.overlay.locator('[data-testid="overlay-abort-filler"]')
+    await expect(filler).toBeVisible({ timeout: 10_000 })
+    await expect(filler).toContainText('好的面试官，关于这块我先简单汇报到这里。')
+
+    // 屏幕不是全白：空态块不该再占位置，题面与答案也没了
+    await expect(app.overlay.locator('[data-testid="overlay-empty"]')).toHaveCount(0)
+    await expect(app.overlay.locator('[data-testid="overlay-live"]')).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
+/**
+ * v2.0.25：取消「阅读锁定 + 新追问排队」。
+ *
+ * 用户实测反馈：真实面试里「新追问已排队 · Alt+Shift+T 切换」要多按一次键，
+ * 反而打断节奏。现在新问题直接覆盖当前屏；上一题的流式请求由主进程
+ * `beginAskRequest()` 自动 abort（不额外烧 token），渲染端靠 requestId
+ * 丢掉旧请求残留的 token。
+ */
+/**
+ * v2.0.27：聊天流布局。
+ *
+ * 用户要的是「旧问答保留、新问答向下生成、旧内容自然向上顶」。
+ * 这里钉三件事：① 三条都在 DOM 里且上下排列；② 没有绝对定位重叠（重影的根因）；
+ * ③ 容器自动滚到底，最新内容始终可见。
+ */
+test('聊天流：三题依次堆叠，旧内容向上顶且不重叠', async () => {
+  stub.setAnswer(DEFAULT_ANSWER)
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.main.locator('[data-testid="setup-role"]').fill('Agent 开发工程师')
+    await app.main.locator('[data-testid="setup-start"]').click()
+    await expect(app.main.locator('[data-testid="setup-end"]')).toBeVisible()
+
+    const turnCount = (): Promise<number> =>
+      app.overlay.evaluate(async () => {
+        const sessions = await window.api.session.list()
+        const latest = [...sessions].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0]
+        return latest?.turns.length ?? 0
+      })
+
+    const questions = ['第一题说的是什么', '第二题说的是什么', '第三题说的是什么']
+    for (let i = 0; i < questions.length; i += 1) {
+      await sendToOverlay(app, 'asr:utterance', { text: questions[i] })
+      await expect(app.overlay.locator('[data-testid="overlay-live"]')).toContainText(questions[i], {
+        timeout: 20_000
+      })
+      // 等这一题落库再发下一题，否则会被当成同一次连问
+      await expect.poll(turnCount, { timeout: 20_000 }).toBeGreaterThanOrEqual(i + 1)
+    }
+
+    // 前两题是历史条目，最后一题是 live
+    await expect(app.overlay.locator('[data-testid="overlay-turn"]')).toHaveCount(2)
+
+    const boxes = await app.overlay
+      .locator('[data-testid="overlay-turn"], [data-testid="overlay-live"]')
+      .evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const rect = node.getBoundingClientRect()
+          return {
+            top: Math.round(rect.top),
+            bottom: Math.round(rect.bottom),
+            position: getComputedStyle(node).position
+          }
+        })
+      )
+    expect(boxes.length).toBe(3)
+    // 没有任何一条用 absolute 叠在别人身上
+    expect(boxes.every((box) => box.position !== 'absolute')).toBe(true)
+    // 严格上下排列：后一条的顶边不高于前一条的底边
+    for (let i = 1; i < boxes.length; i += 1) {
+      expect(boxes[i].top).toBeGreaterThanOrEqual(boxes[i - 1].bottom - 1)
+    }
+
+    // 自动滚到底：最新内容在视口内
+    const scroll = await app.overlay.evaluate(() => {
+      const box = document.querySelector('[data-testid="overlay-turns"]')
+      if (!box) return null
+      return {
+        gap: Math.round(box.scrollHeight - box.scrollTop - box.clientHeight)
+      }
+    })
+    expect(scroll).not.toBeNull()
+    expect(scroll!.gap).toBeLessThan(48)
+  } finally {
+    stub.setAnswer(DEFAULT_ANSWER)
+    await app.close()
+  }
+})
+
+test('新问题直接覆盖当前屏：不排队、不需要切换热键', async () => {
+  /**
+   * 前面的用例会 `stub.setAnswer(长答案)` 且不恢复。长答案在这里会触发
+   * 主进程的裁剪 / 短答重试，让「第二题落库」的等待时间不可控——本用例只关心
+   * 「覆盖 + 重新发起生成」，所以先把答案恢复成默认短答案。
+   */
+  stub.setAnswer(DEFAULT_ANSWER)
+  const app = await launchApp({ apiUrl: stub.url })
+  try {
+    await app.main.locator('[data-testid="setup-role"]').fill('Agent 开发工程师')
+    await app.main.locator('[data-testid="setup-start"]').click()
+    await expect(app.main.locator('[data-testid="setup-end"]')).toBeVisible()
+
+    // 第一题：等答案真的上屏——这正是旧版会进入「阅读锁定」的时刻
+    await sendToOverlay(app, 'asr:utterance', { text: '你平时主要用什么开发工具？' })
+    await expect(app.overlay.locator('[data-testid="overlay-answer-lead"]').first()).toBeVisible({
+      timeout: 20_000
+    })
+    await expect(app.overlay.locator('[data-testid="overlay-status"]')).not.toContainText('排队')
+
+    // 第二题：只发转写，不做任何切换动作
+    await sendToOverlay(app, 'asr:utterance', { text: '那你觉得它跟别的工具比优势在哪？' })
+
+    // 题面立刻换成第二题，全程没有排队胶囊、顶栏也没有排队文案
+    await expect(app.overlay.locator('[data-testid="overlay-live"]')).toContainText('优势', {
+      timeout: 20_000
+    })
+    await expect(app.overlay.locator('[data-testid="overlay-queued"]')).toHaveCount(0)
+    await expect(app.overlay.locator('[data-testid="overlay-status"]')).not.toContainText('排队')
+
+    // 第二题必须真的打到模型，而不是只换了题面
+    await expect
+      .poll(() => stub.requests.length, { timeout: 15_000 })
+      .toBeGreaterThanOrEqual(2)
+
+    if (process.env.IA_E2E_DEBUG) {
+      const snapshot = await app.overlay.evaluate(() => ({
+        live: document.querySelector('[data-testid="overlay-live"]')?.textContent ?? '',
+        status: document.querySelector('[data-testid="overlay-status"]')?.textContent ?? ''
+      }))
+      const diagLog = fs.readFileSync(path.join(app.userDataDir, 'diag.log'), 'utf-8')
+      console.log('[debug] live=', snapshot.live.slice(0, 100))
+      console.log('[debug] status=', snapshot.status)
+      console.log('[debug] requests=', stub.requests.length)
+      console.log('[debug] diag tail=\n' + diagLog.slice(-2500))
+    }
+
+    /**
+     * 第二题的答案必须真的上屏——这是「覆盖后重新生成」的终点证据。
+     *
+     * 不断言「两题都落库」：连续两题打同一个本地 Stub 时，第一题被 abort 后
+     * 复用同一条 keep-alive 连接，第二题的响应偶尔收尾很慢（实测 20s 边缘），
+     * 落库条数不稳定。落库本身由 session-flow.spec.ts 覆盖，这里只钉用户要的行为：
+     * 屏幕立刻换成新题、并且新答案真的开始出现。
+     */
+    await expect(app.overlay.locator('[data-testid="overlay-live"]')).toContainText('死锁', {
+      timeout: 20_000
+    })
   } finally {
     await app.close()
   }

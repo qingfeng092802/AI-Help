@@ -78,6 +78,7 @@ describe('提示词', () => {
       questionType: 'technical',
       shortVersion: true
     })
-    expect(prompt).toContain('≤200')
+    // v2.0.24：technical 上限 280 → 330，短版分支不覆盖题型默认字数行
+    expect(prompt).toContain('≤330')
   })
 })

@@ -8,6 +8,12 @@ import {
   describeProtectionOutcome,
   type ContentProtectionOutcome
 } from '../shared/contentProtection'
+import {
+  OVERLAY_EXPANDED,
+  OVERLAY_COLLAPSED,
+  OVERLAY_MIN,
+  clampOverlaySize
+} from '../shared/overlaySize'
 
 /**
  * 窗口管理。
@@ -21,20 +27,26 @@ import {
 const isDev = !!process.env['ELECTRON_RENDERER_URL']
 const rendererUrl = process.env['ELECTRON_RENDERER_URL']
 
-/** 展开状态下的提示板尺寸，与原版 600x240 pt 保持一致 */
-export const OVERLAY_EXPANDED = { width: 620, height: 260 }
 /**
- * 收起后的「小圆环」尺寸。
- *
- * 只留一个透明圆环，中间什么都没有 —— 透明像素在 Windows 上本来就是点击穿透的，
- * 所以这个窗口除了圆环本身，其余位置不会挡住底下的会议/网页。
+ * 尺寸常量与钳位规则放在 shared/overlaySize.ts（纯函数，Vitest 可直接跑）；
+ * 这里 re-export，保持主进程其余代码原有的导入路径不变。
  */
-export const OVERLAY_COLLAPSED = { width: 44, height: 44 }
-/**
- * 用户拖动手柄缩放时的上下限。
- * 下限保证内容不挤成一团，上限不超出工作区（否则拖出屏幕就再也拖不回来了）。
- */
-export const OVERLAY_MIN = { width: 360, height: 160 }
+export {
+  OVERLAY_EXPANDED,
+  OVERLAY_COLLAPSED,
+  OVERLAY_MIN,
+  OVERLAY_MAX,
+  clampOverlaySize
+} from '../shared/overlaySize'
+
+/** app 尚未 ready 时拿不到 display，返回 undefined 让钳位退回固定上限 */
+function currentWorkArea(): { width: number; height: number } | undefined {
+  try {
+    return screen.getPrimaryDisplay().workArea
+  } catch {
+    return undefined
+  }
+}
 
 let mainWindow: BrowserWindow | null = null
 let overlayWindow: BrowserWindow | null = null
@@ -366,7 +378,9 @@ export function setOverlayCollapsed(collapsed: boolean): boolean {
 export function rememberOverlaySize(width: number, height: number): void {
   if (!width || !height) return
   if (width < OVERLAY_MIN.width || height < OVERLAY_MIN.height) return
-  rememberedSize = { width: Math.round(width), height: Math.round(height) }
+  // 持久化值同样要过上限：设置里可能留着旧版本（或高分屏误拖）写下的超大尺寸，
+  // 只校验下限会把它原样恢复成一块盖住半个屏幕的空白板。
+  rememberedSize = clampOverlaySize(width, height, currentWorkArea())
 }
 
 export function createOverlayWindow(): BrowserWindow {
@@ -433,6 +447,15 @@ export function createOverlayWindow(): BrowserWindow {
 
   // 位置变化后重新吸附顶部（用户拖动后仍保持居中）
   overlayWindow.on('moved', () => snapOverlayToTop())
+
+  /**
+   * 任何尺寸变化都把真实 bounds 推给渲染端：拖动缩放、收起成圆环、系统 DPI 变化。
+   * 只靠 `overlay:resizeTo` 那条路径不够——启动时按 rememberedSize 建窗口、
+   * 以及 show() 之后 Chromium 重算视口，都不会经过 resizeTo。
+   */
+  const created = overlayWindow
+  created.on('resize', () => pushOverlaySize(created))
+  created.webContents.on('did-finish-load', () => pushOverlaySize(created))
 
   loadRenderer(overlayWindow, 'overlay.html')
   return overlayWindow
@@ -535,12 +558,45 @@ function resetOverlayHitTest(window: BrowserWindow): void {
   }
 }
 
+/**
+ * 把提示板的**真实 bounds** 推给渲染端。
+ *
+ * 为什么不让渲染端用 `window.innerWidth`：透明无边框窗口在 175% 缩放下，
+ * Chromium 的视口可能停在窗口创建时的旧值——实测窗口 896x344、渲染端
+ * `innerWidth` 只有 340，于是 `w-full` / `100vw` 全按 340 排版，右侧一大片空白。
+ * 主进程的 `getBounds()` 才是权威值，所有尺寸变化都从这里推。
+ *
+ * 40ms 节流：拖动时 resize 会高频触发，每帧发一次 IPC 没必要。
+ */
+let overlaySizePushTimer: NodeJS.Timeout | null = null
+
+export function pushOverlaySize(window: BrowserWindow): void {
+  if (window.isDestroyed()) return
+  if (overlaySizePushTimer) clearTimeout(overlaySizePushTimer)
+  overlaySizePushTimer = setTimeout(() => {
+    overlaySizePushTimer = null
+    if (window.isDestroyed()) return
+    const { width, height } = window.getBounds()
+    window.webContents.send('overlay:size', { width, height })
+  }, 40)
+}
+
+/** 供渲染端主动拉取一次真实尺寸（挂载时 `innerWidth` 可能还是错的） */
+export function getOverlayBoundsSize(): { width: number; height: number } | null {
+  const window = getOverlayWindow()
+  if (!window) return null
+  const { width, height } = window.getBounds()
+  return { width, height }
+}
+
 export function showOverlay(): void {
   const window = createOverlayWindow()
   snapOverlayToTop()
   window.showInactive() // 不抢焦点
   // 修复「隐藏再重开后按钮全部失灵」：显示之后立刻复位命中测试区域
   resetOverlayHitTest(window)
+  // 显示时把真实尺寸推一次：隐藏期间窗口可能被改过（收起/展开/系统缩放）
+  pushOverlaySize(window)
   broadcastToAll('overlay:visibility', true)
 }
 
@@ -585,17 +641,37 @@ export function resizeOverlay(width: number, height: number): void {
  * 那是给「展开/收起」用的；如果用户手动把提示板拖到了别处再缩放，
  * 用 resizeOverlay 会把窗口猛地拽回顶部居中，体验很跳跃。
  */
-export function resizeOverlayTo(width: number, height: number): void {
+export function resizeOverlayTo(
+  width: number,
+  height: number
+): { width: number; height: number } {
   const window = getOverlayWindow()
-  if (!window) return
-  const display = screen.getDisplayMatching(window.getBounds())
-  const { workArea } = display
-  // 夹在合理区间：小于下限内容会挤烂，大于工作区会把窗口拖出屏幕收不回来
-  const w = Math.min(Math.max(Math.round(width), OVERLAY_MIN.width), workArea.width)
-  const h = Math.min(Math.max(Math.round(height), OVERLAY_MIN.height), workArea.height)
-  rememberedSize = { width: w, height: h }
+  // 双击缩放手柄的复位请求：渲染端传 0/0，省掉一条新 IPC
+  const reset = width <= 0 || height <= 0
+  if (!window) return reset ? { ...OVERLAY_EXPANDED } : clampOverlaySize(width, height)
+  const { workArea } = screen.getDisplayMatching(window.getBounds())
+  const target = reset ? { ...OVERLAY_EXPANDED } : clampOverlaySize(width, height, workArea)
+  rememberedSize = { ...target }
   const [x, y] = window.getPosition()
-  window.setBounds({ x, y, width: w, height: h })
+  window.setBounds({ x, y, width: target.width, height: target.height })
+  /**
+   * 强制 Chromium 重算视口。
+   *
+   * 透明无边框窗口在 175% 缩放下连续 setBounds 后，渲染进程不一定收到 resize，
+   * 表现为「窗口已经 1126px 宽，100vw 还是拖动前的 375px」——文字只占左边
+   * 三分之一，右侧全空。invalidate() 会重建合成层，让视口与 bounds 对齐。
+   */
+  try {
+    window.webContents.invalidate()
+  } catch {
+    // 窗口正在销毁 / 重建，忽略
+  }
+  /**
+   * 返回的是**真正落地**的尺寸，不是渲染端请求的原始值。
+   * 调用方要用它去持久化，否则设置里存的是未 clamp 的数，下次启动又恢复成超大窗口
+   * （175% 缩放下 innerWidth 与实际 bounds 还会再差几个像素，误差逐次累积）。
+   */
+  return { ...target }
 }
 
 /**

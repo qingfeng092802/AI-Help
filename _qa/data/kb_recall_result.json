@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-30T11:08:22.303Z",
+  "generatedAt": "2026-11-27T07:58:57.976Z",
   "summary": {
     "total": 20,
     "exact": {
@@ -9,22 +9,16 @@
       "bm25Hits": 0
     },
     "hybrid": {
-      "correct": 19,
-      "miss": 1,
-      "missRate": 5,
-      "bm25Hits": 8
+      "correct": 11,
+      "miss": 9,
+      "missRate": 45,
+      "bm25Hits": 2
     },
-    "rescued": [
+    "rescued": [],
+    "newWrong": [
       2,
-      5,
-      8,
-      11,
-      13,
-      15,
-      16,
-      20
+      5
     ],
-    "newWrong": [],
     "negativeFalseHits": 0,
     "negativeScores": [
       0,
@@ -75,11 +69,11 @@
       },
       "hybrid": {
         "hit": true,
-        "entry": "cache-avalanche",
+        "entry": "hot-key",
         "via": "bm25",
         "source": "bm25",
-        "score": 277.02,
-        "correct": true
+        "score": 73.31,
+        "correct": false
       }
     },
     {
@@ -138,11 +132,11 @@
       },
       "hybrid": {
         "hit": true,
-        "entry": "mq-peak",
+        "entry": "rate-limit",
         "via": "bm25",
         "source": "bm25",
-        "score": 84.06,
-        "correct": true
+        "score": 21.59,
+        "correct": false
       }
     },
     {
@@ -200,12 +194,12 @@
         "correct": false
       },
       "hybrid": {
-        "hit": true,
-        "entry": "replica-lag",
-        "via": "bm25",
-        "source": "bm25",
-        "score": 375.51,
-        "correct": true
+        "hit": false,
+        "entry": null,
+        "via": null,
+        "source": null,
+        "score": 0,
+        "correct": false
       }
     },
     {
@@ -263,12 +257,12 @@
         "correct": false
       },
       "hybrid": {
-        "hit": true,
-        "entry": "slow-query",
-        "via": "bm25",
-        "source": "bm25",
-        "score": 266.23,
-        "correct": true
+        "hit": false,
+        "entry": null,
+        "via": null,
+        "source": null,
+        "score": 0,
+        "correct": false
       }
     },
     {
@@ -305,12 +299,12 @@
         "correct": false
       },
       "hybrid": {
-        "hit": true,
-        "entry": "circuit-breaker",
-        "via": "bm25",
-        "source": "bm25",
-        "score": 55.88,
-        "correct": true
+        "hit": false,
+        "entry": null,
+        "via": null,
+        "source": null,
+        "score": 0,
+        "correct": false
       }
     },
     {
@@ -347,12 +341,12 @@
         "correct": false
       },
       "hybrid": {
-        "hit": true,
-        "entry": "canary",
-        "via": "bm25",
-        "source": "bm25",
-        "score": 31.35,
-        "correct": true
+        "hit": false,
+        "entry": null,
+        "via": null,
+        "source": null,
+        "score": 0,
+        "correct": false
       }
     },
     {
@@ -368,12 +362,12 @@
         "correct": false
       },
       "hybrid": {
-        "hit": true,
-        "entry": "tracing",
-        "via": "bm25",
-        "source": "bm25",
-        "score": 20.8,
-        "correct": true
+        "hit": false,
+        "entry": null,
+        "via": null,
+        "source": null,
+        "score": 0,
+        "correct": false
       }
     },
     {
@@ -452,12 +446,12 @@
         "correct": false
       },
       "hybrid": {
-        "hit": true,
-        "entry": "hot-cold",
-        "via": "bm25",
-        "source": "bm25",
-        "score": 275.62,
-        "correct": true
+        "hit": false,
+        "entry": null,
+        "via": null,
+        "source": null,
+        "score": 0,
+        "correct": false
       }
     }
   ],

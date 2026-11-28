@@ -45,6 +45,7 @@
 html,
 body,
 #root {
+  width: 100%;
   height: 100%;
   margin: 0;
   padding: 0;
@@ -366,41 +367,43 @@ body.resizing {
   transition: height 80ms linear;
 }
 
-/* 提示板「三秒扫视」：首句结论放大，数字与专有名词用胶囊底色 */
+/* 首句结论：提词器级大字报，1 秒抓到重点 */
 .overlay-lead {
-  margin: 0 0 0.4em;
-  font-weight: 600;
+  margin: 0 0 0.45em;
+  font-weight: 700;
   line-height: 1.45;
+  color: rgb(var(--app-text));
+  letter-spacing: -0.01em;
 }
 
+/* 正文：**连续段落**，靠浏览器按宽度自然折行。
+   行高 1.9 是提词器场景的硬指标——1.5 在深色半透明底上会让上下两行粘成一片，
+   边念边瞄时极容易看错行。pre-wrap 只保留模型自己写的换行，绝不人为插 <br>。 */
+.overlay-body {
+  margin: 0;
+  line-height: 1.9;
+  letter-spacing: 0.01em;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: rgb(var(--app-text) / 0.94);
+}
+
+/* 胶囊：对比度拉满，数字与专有名词要能被视线瞬间捕捉 */
 .metric-pill {
-  border-radius: 8px;
-  background: rgb(var(--app-accent) / 0.18);
-  color: rgb(var(--app-accent));
-  padding: 0 5px;
+  border-radius: 6px;
+  background: rgb(var(--app-accent) / 0.32);
+  color: rgb(224 231 255);
+  padding: 1px 6px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .term-pill {
-  border-radius: 8px;
-  background: rgb(var(--app-border) / 0.14);
-  padding: 0 5px;
-}
-
-/* --------------------------------------------------------------------------
-   电报体大字报：一条一句，条与条之间留白
-   --------------------------------------------------------------------------
-   行高 1.5 是硬指标：深色半透明底 + 13/14px 正文时，1.2 行高会让汉字上下粘成
-   一片，扫视时眼睛分不清「这一条说到哪」。卡片之间 5px 留白负责切分语义块。 */
-.overlay-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.overlay-card {
-  line-height: 1.5;
-  letter-spacing: 0.01em;
+  border-radius: 6px;
+  background: rgb(56 189 248 / 0.24);
+  color: rgb(186 230 253);
+  padding: 1px 6px;
+  font-weight: 600;
 }
 
 /* 0ms 垫话器：首字到达前先给一句能开口的话，首字一到淡出 */
@@ -415,48 +418,10 @@ body.resizing {
   opacity: 0;
 }
 
-/* 阅读锁定态的新追问胶囊：贴右上角，不遮正文第一行 */
-.overlay-queued {
-  position: absolute;
-  top: 46px;
-  right: 8px;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 82%;
-  padding: 4px 9px;
-  border-radius: 999px;
-  border: 1px solid rgb(251 191 36 / 0.45);
-  background: rgb(251 191 36 / 0.16);
-  color: rgb(253 230 138);
-  font-size: 11px;
-  line-height: 1.4;
-  text-align: left;
-  animation: pulse-dot 1.6s ease-in-out infinite;
-}
-
-.overlay-queued:hover {
-  background: rgb(251 191 36 / 0.28);
-}
-
-.overlay-queued-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.overlay-queued-key {
-  flex-shrink: 0;
-  opacity: 0.72;
-  font-variant-numeric: tabular-nums;
-}
-
 /* Alt+E 极速纠偏输入框：作为 flex 子项压在最上面，不浮在正文之上。
    浮层会盖住第一行题目，而这一行恰恰是「我现在在答第几题」的唯一线索。
    打开时窗口被临时改成可聚焦（见 overlay:setInputMode），所以这里用青色描边
-   明确区分于黄色的「排队胶囊」：一个是「我改口供」，一个是「来新题了」。 */
+   明确区分于黄色的垫话：这里表达的是「我改口供」。 */
 .overlay-override {
   display: flex;
   flex-shrink: 0;

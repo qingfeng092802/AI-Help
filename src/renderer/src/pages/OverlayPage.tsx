@@ -59,7 +59,7 @@ export default function OverlayPage(): JSX.Element {
           {(
             [
               ['Ctrl+Enter', '收起 / 展开（收起后是一个透明小圆环，点它或再按一次即可展开）'],
-              ['Alt+Shift+T', '切到排队中的新追问（阅读锁定态下出现琥珀色胶囊，点它同样生效）'],
+              ['Alt+X', '静默中止：掐断正在生成的答案，留一句收尾垫话'],
               [
                 'Alt+E / Alt+Shift+E',
                 '极速纠偏：说错了口头改一句（如「其实是 Codex」），回车即按你的实际口述重刷这一题'

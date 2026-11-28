@@ -1,6 +1,6 @@
 # 更新日志
 
-**当前版本 2.0.21**（2026-11-11）
+**当前版本 2.0.27**（2026-11-11）
 
 这份文档记录**每一个版本改了什么、为什么改、改完的实测数字**。写法统一成四段：
 
@@ -18,6 +18,11 @@
 | 版本 | 日期 | 主题 | 单测 |
 | --- | --- | --- | --- |
 | [2.0.21](#2021--双轨状态防分裂--模糊追问兜底--极速纠偏) | 11-11 | 双轨防分裂 / 模糊追问兜底 / Alt+E 纠偏 | 1052 + 223 |
+| [2.0.23](#2023--prompt-终极调优--实战防翻车补丁) | 11-11 | 口语感 / 八股解绑 / Alt+X 清屏 / Alt+5 保命卡 | 1054 + 233 |
+| [2.0.24](#2024--提示词降维抗压容错与防穿帮) | 11-11 | 交叉题解绑 / ASR 语义容错 / Alt+X 垫话 / 字数弹性 / 提示板尺寸修复 | 1055 + 258 |
+| [2.0.25](#2025--取消新追问排队与阅读锁定恢复直接覆盖) | 11-11 | 取消排队 / 阅读锁定，新问题直接覆盖 | 1055 + 258 |
+| [2.0.26](#2026--提示板排版重做提词器级连续段落) | 11-11 | 连续段落 / 首句大字报 / 行距 1.9 / 去残影 | 1055 + 258 |
+| [2.0.27](#2027--提示板恢复聊天流--双字号配置) | 11-11 | 聊天流堆叠 / 自动滚底 / 标题+正文双字号 | 1055 + 258 |
 | [2.0.20](#2020--纯自用实战体验大改造) | 11-11 | 阅读锁定 / 电报体 / 回声丢弃 / 垫话 / 急救卡 | 1023 + 189 |
 | [2.0.18](#2018--应用内检查更新) | 11-10 | 应用内检查更新（electron-updater） | 982 + 189 |
 | [2.0.17](#2017--多问句漏答与-duplicate-判定收紧) | 11-10 | 多问句漏答 / duplicate 判定收紧 | 982 + 171 |
@@ -65,6 +70,433 @@
 | [1.0.2](#102--知识库保真度第一轮) | 10-20 | 答的和库里存的不一样 | 367 |
 | [1.0.1](#101--题型扩到-11-种项目题-1000-字) | 10-19 | 题型与预算重定 | 348 |
 | [1.0.0](#100--首个可分发版本) | 10-19 | 提示词分层 + 转写过滤 + 导出 | 303 |
+
+---
+
+## 2.0.27 · 提示板恢复聊天流 + 双字号配置
+
+**2026-11-11**
+
+### 起因
+
+v2.0.26 为了「只渲染当前题」把历史列表整个删了，用户实测后要求改回聊天记录式布局：
+旧问答保留、新问答向下生成、旧内容自然向上顶。同时要能分别调「问题标题字号」和「正文字号」。
+
+### 根因
+
+- v2.0.26 的「只渲染一条」确实消灭了重影，但代价是旧题一出现就消失，面试中想回看上一题没门。
+- 重影的真正成因是**同一题被渲染了两次**（历史列表 + live 区），不是「渲染历史」本身。
+
+### 改动
+
+- `OverlayApp.tsx`：单一数据源 `items = turns (+ 正在生成的这一题)`，一个 `map` 渲染全部；
+  **任何时刻一个 turn 只出现一次**，从结构上根除重影。每条 `mb-5` + 左边框，无 `absolute`。
+  最后一条高亮（`border-accent/50`、答案 `text-app-text`），历史条目淡化（答案 `opacity-60`、题目 `text-app-muted`）。
+- 自动滚底：`items.length` 或 `answer` 变化时 `scrollTop = scrollHeight`；用户往上滚（`onWheel`）
+  关掉跟随，滚回底部（`onScroll` 判定 <24px）重新打开。
+- 字号拆成两个：`overlayTitleFontSize`（默认 14，11–20）与 `overlayBodyFontSize`（默认 18，14–28），
+  旧字段 `overlayFontSize` 保留作兜底。设置页「字号」拆成「问题标题字号」「正文字号」两个滑块。
+- `OverlayAnswer.tsx`：首句放大改为正文 +6px（18 → 24），正文字号下限降到 12 只作防呆。
+
+### 实测
+
+| 项目 | 结果 |
+| --- | --- |
+| typecheck | 0 错误 |
+| Vitest | 258 / 258 |
+| legacy | 1055 / 1055 |
+| e2e | 34 / 34（+「聊天流：三题依次堆叠」） |
+
+新用例连发三题，断言：前两题成为 `overlay-turn`（历史）、最后一题是 `overlay-live`、
+三条 `getBoundingClientRect()` 严格上下不重叠、`position !== 'absolute'`、
+容器 `scrollHeight - scrollTop - clientHeight < 48`（自动滚到底）。
+
+### 未覆盖
+
+- 「往上翻看历史时暂停自动滚动」只有 `onWheel` / `onScroll` 的实现，e2e 没模拟滚轮
+  （Playwright 的 `mouse.wheel` 在无边框透明窗口里不稳定），需要真机确认手感。
+- 历史条目最多保留本场全部 turns，场次很长时 DOM 节点会多；暂未做虚拟列表。
+
+---
+
+## 2.0.26 · 提示板排版重做：提词器级连续段落
+
+**2026-11-11**
+
+### 起因
+
+用户实测反馈：提示板文字全挤在左侧、几乎每个短语都在换行、行距极挤，
+真实面试里视线频繁跳跃、极易看错行；左上角/左下角还残留上一题的灰色重影。
+
+### 根因
+
+- v2.0.20 的「电报体大字报」把答案按 ≤25 字切成一条条独立 `<div>`——那是为**扫读**
+  设计的，但候选人实际是在**念**，切卡等于人为制造换行。
+- 正文 `line-height: 1.5` 在深色半透明底上会让上下行粘成一片。
+- 历史列表（`turns.map`）和 live 区同时渲染当前题，落库那一刻同一段话出现两次，
+  就是截图里那两处残影。
+
+### 改动
+
+- `OverlayAnswer.tsx` 重写：删掉 `splitTelegramCards` 切卡，改成首句（到第一个句号/问号，
+  ≤40 字）单独放大 + 其余整段放进**同一个 `<p>`**，`white-space: pre-wrap` 自然折行。
+  正文字号下限 15px（原来跟随设置可低到 13），首句 +8px。
+- `styles.css`：新增 `.overlay-body`（`line-height: 1.9`、`pre-wrap`、`break-word`）；
+  `.overlay-lead` 加粗 + 亮色；`.metric-pill` / `.term-pill` 对比度与内边距加大
+  （accent 32% / 天蓝 24%，`padding: 1px 6px`）；删除 `.overlay-cards` / `.overlay-card`。
+- `OverlayApp.tsx`：删除 `turns.map` 历史列表，**只渲染一条**——流式中用 `question/answer`，
+  落库后回落到 `turns.at(-1)`，旧题彻底不进 DOM。
+- 根容器同步改成 `fixed inset-0`，不再依赖任何尺寸测量。
+
+### 实测
+
+| 项目 | 结果 |
+| --- | --- |
+| typecheck | 0 错误 |
+| Vitest | 258 / 258 |
+| legacy | 1055 / 1055 |
+| e2e | 33 / 33 |
+
+e2e 的「电报体」用例改写成「提词器排版」：断言 `overlay-card` 数量为 0、正文只有一个 `<p>`、
+`white-space: pre-wrap`、行高 ≥ 28px、正文宽度 ≥ live 区 85%、首句字号比正文大 4px 以上。
+另外三条原本直调 `ai.ask` 的用例改走 `asr:utterance` 真链路（直调不设 `question`，
+live 区不渲染），并在断言前等流式推完。
+
+### 未覆盖
+
+- 提示板内不再回翻历史问答（回看交给「历史记录」页）——这是用户明确要求，
+  但确实少了一个现场回看的入口。
+- 真机（真实 ASR + 会议软件）排版观感仍需用户确认。
+
+---
+
+## 2.0.25 · 取消新追问排队与阅读锁定，恢复直接覆盖
+
+**2026-11-11**
+
+### 起因
+
+用户实测反馈：v2.0.20 加的「防顶屏排队」在真实面试里太繁琐——答案上屏后提示板进入
+阅读锁定，新问题只压进队列、屏幕不动，顶栏提示「新追问已排队 · Alt+Shift+T 切换」，
+右上角还挂一个琥珀色胶囊。面试节奏本来就快，多按一次键、多看一眼提示，反而比被顶走
+更打断。用户要的是：**新问题直接覆盖当前屏幕并开始回答**，不需要额外点击或快捷键。
+
+### 根因
+
+「保护正在读的答案」和「跟上面试官的新问题」在提示板上是互斥的。v2.0.20 选了前者，
+但真实场次里后者的代价更高：面试官问完新题就在等你答，屏幕上却还是上一题的答案，
+等于答非所问。锁定态还额外引入三个状态（`readingLockRef` / `queued` / `queuedRef`）、
+一条全局热键和一个胶囊组件，任何一处漏清都会让下一场开局卡住。
+
+### 改动
+
+- `OverlayApp.tsx`：删除 `readingLockRef`、`queued` / `queuedRef`、`setReadingLock()`、
+  `clearQueued()`、`enqueueQuestion()`、`takeQueuedQuestion()`；`handleQuestion()` 去掉
+  阅读锁定分支与 `options.force`（只保留「短催促合并」这一层拦截）；删除 `overlay:queued`
+  胶囊 UI、顶栏「新追问已排队」文案、裸 Tab 切换、`overlay:next-question` 监听；
+  清理 8 处 `setReadingLock(...)` / `clearQueued()` 调用点（会话结束、窗口隐藏、重建、
+  Alt+E 重刷、极简重述、急救卡等）。
+- `ipc.ts`：删除 `OVERLAY_NEXT_SHORTCUT = 'Alt+Shift+T'` 常量与对应 `globalShortcut.register` 块。
+- `styles.css`：删除 `.overlay-queued` / `-text` / `-key` 四个规则。
+- `OverlayPage.tsx`：设置页快捷键列表把 `Alt+Shift+T` 换成 `Alt+X 静默中止`。
+- **保留 Alt+X**：仍然 abort 在途生成 + 清掉长稿 + 留一句收尾垫话。
+- **旧请求一定被 abort**：主进程 `beginAskRequest()` 在每次 `ai:ask` 开头就
+  `activeAskController?.abort()`，任意时刻只有一条在跑；渲染端 `requestIdRef` 会丢掉
+  旧请求残留的 token，不会出现两段答案交错。
+
+### 实测
+
+| 项目 | 结果 |
+| --- | --- |
+| typecheck | 0 错误 |
+| Vitest | 258 / 258 |
+| legacy | 1055 / 1055 |
+| e2e | **33 / 33**（+「新问题直接覆盖，不排队」） |
+
+e2e 新增用例：第一题答案上屏后（旧版此刻会进入阅读锁定），直接投第二题转写，断言题面
+立刻变成第二题、`overlay-queued` 数量为 0、顶栏不含「排队」、两题都落库。
+
+### 未覆盖
+
+- 流式**中途**覆盖没有单独造慢速 Stub 复测（stub 一次性推完 chunk）；但覆盖路径与
+  「答案上屏后覆盖」完全同一条，旧请求由主进程 abort 兜底。
+- 真机（真实 ASR + 会议软件）节奏验证仍需要用户按指令第四点手工确认。
+
+---
+
+## 2.0.24 · 提示词降维：抗压、容错与防穿帮
+
+**2026-11-11**
+
+### 起因
+
+用户反馈 v2.0.23 的规则层叠太厚，在真实嘈杂面试环境里容易「顾此失彼」：
+
+1. 「面试官经常问交叉问题（如『你在项目里是怎么用 Redis 的』），如果一律禁止提简历，会显得像背书」。
+2. 「ASR 经常错字连篇且没有标点，当前系统过度依赖标点符号来判定连问和分项」。
+3. 「为了避免 AI 味加入了『其实』『说白了』，但每道题都用，念的时候像念经」。
+4. 「`Alt+X` 直接清屏太突兀；`Alt+5` 的话术太长，极难顺滑念出」。
+5. 「280 字和 450 字的上限，会让模型在遇到复杂场景时突然砍断句子」。
+
+### 根因
+
+- v2.0.23 的 M2 把禁言令写成**无条件**绝对规则，而且在 `CONTENT PRIORITY`、
+  `QUESTION_TYPE_BLOCKS.technical` / `concept`、`OBJECTIVE KNOWLEDGE (DIRECT)` 三处重复表述；
+  同一件事说三遍，模型遇到「结合你的实践」就会收到互相打架的指令。
+- 连问分诊与 `MULTI-PART COVERAGE` 的触发条件都挂在「问号 / 逗号分隔」上，
+  而 ASR 原始文本常常两者都没有——规则本身没错，但根本进不了触发分支。
+- 口头禅从「禁用书面语」变成「鼓励口语过渡」后只管了**单题内**频率，没管**跨题**复用，
+  于是每道答案都用同一个开头。
+- `Alt+X` 把「掐断生成」和「清空屏幕」绑成同一个动作，念到一半被打断时屏幕全白，
+  等于当面承认卡壳；`Alt+5` 静态卡 100 多字，念完之前面试官已经在等下一句。
+- 字数上限是硬数字，`max_tokens` 与 `trimToCharBudget` 双重收紧。裁剪本身按句边界，
+  问题出在**预算不给收尾余量**：复杂题在权衡讲到一半就被切。
+
+### 改动
+
+**M1 技术题按「纯客观 / 交叉」分流**（`prompts.ts`、`promptTypes.ts`）
+
+- `CONTENT PRIORITY` 把 `IGNORE my resume entirely` 限定为 PURE objective knowledge question，
+  新增 `CROSS-OVER EXCEPTION`：题面带「你们项目中」「结合你的实践」或明确指向具体应用场景时，
+  先给一句客观原理，再自然带出「像我之前在项目里…」的落地经验。
+- `BANNED ACTIONS` 改为 `BANNED ACTIONS (PURE OBJECTIVE QUESTIONS ONLY)`，删掉
+  `Do NOT try to connect a generic technology concept to the candidate's past experience` 这条绝对禁令；
+  `Examples must be industry examples` 与「结尾不许补『我在项目里也用过』」都改成只在纯客观题生效。
+  禁用词清单 `Trinity / nDCG / StackPilot` 原样保留。
+- `QUESTION_TYPE_BLOCKS.technical` 删掉 `never bolt...`、`What is banned is 「我在 XX 项目里」`、
+  `then and only then` 三处绝对表述，改成「纯客观题只讲技术本身 / 交叉题允许一个相关项目」；
+  `concept` 题型块与 `LENGTH_INSTRUCTIONS.concept` 同步。`company` 题的 `isCompany` 例外未动。
+
+**M2 ASR 噪声的语义容错**（`prompts.ts`）
+
+- `ROLE_AND_FORMAT` 新增 `【ASR 噪声容错】ASR NOISE TOLERANCE`：按语义补全句读与意图，
+  明确「不要因为缺乏问号就判定它不是提问」，并点名「再 / 另外 / 还有 / 以及」这类
+  无标点并列连接词也算多个诉求。
+- `RAPID-FIRE TRIAGE` 新增 `TRIGGER BY MEANING, NOT PUNCTUATION`；`MULTI-PART COVERAGE`
+  同步认 `SEVERAL PARALLEL REQUESTS recognisable from meaning alone`。
+  两条都落在**提示词层**，没有动 `classifyQuestionType` / `extractExplicitParts` 的正则——
+  30 题实测调过的分类边界不该为了「容错」被重新撬开。
+- 全串仍不含字面 `?` / `？`：新文案一律用「问号」汉字词或 "question mark" 表述，保住 KV 静态前缀门禁。
+
+**M3 口头禅不复用**（`prompts.ts`）
+
+- `FILLER DISCIPLINE` 追加：单次回答最多用一次「其实」或「说白了」，
+  **绝对禁止连续两个回答用相同口头禅开头**；每题必须变换开场方式
+  （直接给结论 / 引入场景 / 指出问题 / 接上一句）。
+
+**M4 UI 防穿帮**（`rescueCards.ts`、`OverlayApp.tsx`、`ipc.ts`、`preload/index.ts`）
+
+- `Alt+X` 从「一键清屏」改成「静默中止」：主进程仍 `abortActiveAsk()` + 广播 `overlay:clear`；
+  渲染端 `silentAbort()` 清掉题面 / 答案 / 垫话 / 排队 / 阅读锁，但把 `abortFiller` 设为
+  `ABORT_FILLER_LINE`（「好的面试官，关于这块我先简单汇报到这里。」）并渲染成独立卡片。
+  新题到来 / 急救卡 / 会话结束时清空。**不动会话、不停音频采集**，`requestIdRef` 仍置空。
+- `Alt+5` 的 `honest-switch` 从 100 多字砍到 34 字，停在「我的思路是……」，
+  推导内容交给屏幕下方的通用结构；`cues` 与胶囊提示同步。
+- 新增 e2e 用例直接投 `overlay:clear`，断言长稿没了、垫话在、空态块不渲染。
+
+**M5 字数弹性**（`promptTypes.ts`）
+
+- `QUESTION_BUDGETS`：technical 280 → **330**、design 450 → **550**；
+  `minTokens` 700 → 800 / 1100 → 1300，仍满足 `maxChars × 2 ≤ minTokens`。
+  用户口径是「1.2 倍弹性缓冲」，按给定数字取整落到 330 / 550（1.18× / 1.22×）。
+- 两档 `LENGTH_INSTRUCTIONS` 写明「上限是软参考，逻辑没讲完就在下一个句号自然收尾，绝不切半句」；
+  `ORAL NATURALNESS` 再加一条对所有题型生效的 `SOFT REFERENCE` 规则。
+- `charBudgetForParts` 的 640 天花板**刻意不动**：它是「念得完」的保护线，派生预算随 base 自动抬
+  （design 3 项 570、5 项 610），裁剪端本来按句边界动刀。
+
+### 实测
+
+| 项目 | 结果 |
+| --- | --- |
+| typecheck | 0 错误 |
+| Vitest | **258 / 258**（+25：`prompt-v2024` 16 条 + `overlay-size` 9 条） |
+| legacy | **1055 / 1055**（+1） |
+| e2e | **32 / 32**（+Alt+X 垫话、+双击手柄复位） |
+| KV 静态前缀 | 五段顺序不变；跨题型 / 历史 / 内置资料 / 分档逐字一致；全串无问号 |
+
+- 旧断言按 v2.0.24 语义同步（**不是删断言**）：预算 330 / 550、多分项 cap 570 / 610 / 630 / 640、
+  `Do not exceed 570 / 610`、Alt+5 话术 ≤40 字、垫话逐字一致。
+- `docs/PROMPTS-EXPORT-2.0.24.md` 由 `_qa/export-prompts.ts` 直接调真实函数生成，可逐字复核本版提示词。
+
+### 未覆盖
+
+- 真实模型在「你们项目里怎么用 Redis」上的表现**未做本版复测**；离线断言只证明约束已注入。
+- `Alt+X` 全局热键本身与会议软件抢键仍需手工验证（Playwright 只覆盖事件之后的链路）。
+- ASR 语义分诊是提示词层判断，代码层 `extractExplicitParts` 仍按标点抽分项；无标点连问不会触发
+  `REQUIRED PARTS` 骨架，靠模型自己分诊，极端连问待真机复测。口头禅跨题不复用同理，需真人连念几题。
+
+### 修订 · 提示板拖大后出现「大面积空白」（2026-11-11 晚）
+
+真实反馈：拖了一下右下角缩放手柄，提示板变成 1126×579（默认 620×260 的 3.2 倍面积），
+内容只有两行电报体短卡，剩下是半透明空白，还和主窗口大面积重叠，看起来像布局坏了。
+
+根因（三条叠加）：
+
+- `overlay:resizeTo` 把**渲染端请求的原始尺寸**写进设置，而 `resizeOverlayTo` 内部已经
+  clamp 过一轮——两边不一致，设置里存的是没落地的数。
+- `rememberOverlaySize` 恢复时只校验下限，持久化里的超大值会在下次启动原样恢复，
+  一次误拖变成永久故障。
+- 根容器用 `h-screen / w-screen`（100vw / 100vh），在透明无边框窗口连续 `setBounds`
+  + 175% 缩放下，视口与窗口实际尺寸可能短暂不一致，面板只占窗口一部分，其余全透明。
+
+修复：
+
+- 尺寸常量与钳位抽到 `src/shared/overlaySize.ts`（纯函数，Vitest 可直接跑）；
+  `OVERLAY_MAX = 900×480`，再按当前工作区 72% / 62% 收口。
+- `resizeOverlayTo` 返回**真正落地**的尺寸，`overlay:resizeTo` 用它持久化；
+  `rememberOverlaySize` 同样过钳位。
+- 根容器改 `h-full / w-full`，`html / body / #root` 补 `width: 100%`。
+- 缩放手柄**双击恢复默认尺寸**：`resizeTo(0, 0)` 走复位分支，不新增 IPC；
+  判定用 `pointerdown` 的 `detail >= 2`（`preventDefault` 会吃掉 dblclick）。
+
+实测：Vitest **258 / 258**（+9，`tests/overlay-size.test.ts`）、legacy 1055 / 1055、
+e2e **32 / 32**（+双击复位）。用户侧 `settings.json` 已备份
+（`settings.json.bak-overlay-20261111`）并恢复为 620×260。
+
+### 追加修复 · 正文只占左侧 1/3（同日 22:00）
+
+现象：窗口已经是 1126px 宽，正文却只占左边约 375px，右侧大片空白、句子提前换行。
+
+- 根因：透明无边框窗口连续 `setBounds` 后，Chromium 的 **CSS 视口单位停在旧值**
+  （`100vw` 仍是拖动前的 375px）。`h-screen / w-screen`、`w-full` 全部按旧宽度排版，
+  换单位（vw → %）没用——百分比最终也挂在视口上。
+- 修复：
+  - 主进程 `resizeOverlayTo` 之后调 `webContents.invalidate()`，强制重建合成层、对齐视口；
+  - `overlay:resizeTo` 把**真实落地尺寸**通过 `overlay:size` 推给渲染端；
+  - 渲染端用这个像素值直接设根容器 `style.width / height`，并监听 `resize` 兜底；
+  - 容器链补 `w-full / min-w-0`（`overlay-shell` / `overlay-turns` / `overlay-turn` / `overlay-live`）。
+- 核对结论：正文链上**没有** `max-w-*`，也没有 `word-break: break-all`。
+  `max-width: 82%` 只属于「新追问」胶囊，`word-break: break-word` 只属于 Markdown 正文，
+  都是合理用法——提前换行纯粹是容器宽度不对。
+
+### 追加修复 2 · 正文仍只占左侧 1/3 的真正根因（同日 22:36）
+
+用户装完 2.0.25 复测，现象不变。查运行时数据：提示板窗口实际 **896×344**，正文只占 ~340px。
+
+- **真正根因**：`window.innerWidth` 在透明无边框 + 175% 缩放下**停在窗口创建时的旧值**
+  （896 的窗口报 340）。上一版把根容器宽度设成 `innerWidth`，等于把错误值固化；
+  而 `overlay:size` 只在 `resizeTo` 时推送，**启动路径根本不经过它**，所以永远修不回来。
+- 修复：
+  - 主进程新增 `overlay:getSize`（返回 `getBounds()`）；渲染端挂载时主动拉一次，
+    并在 80 / 350 / 900ms 各补一次（首帧布局、DPI 重算都发生在之后）。
+  - `createOverlayWindow` 绑 `on('resize')` + `did-finish-load`，任何尺寸变化都推
+    `overlay:size`（40ms 节流）；`showOverlay()` 显示时也推一次。
+  - 渲染端 `apply()` 打一条 `viewport(source) main=.. inner=.. dpr=..`（只前 3 次），
+    下次再有异常，diag.log 直接给出三者关系。
+- **测试里的假绿也修了**：原来断言 `shell.width ≈ innerWidth - 12`，两者一样错时仍然通过；
+  现在改成 `shell.width ≈ 主进程 bounds - 12`，误差 < 6px。
+- e2e 新增断言：拖动后 `overlay-shell` 宽度必须等于 `innerWidth - 12`（左右各 6px 内边距），
+  误差 < 6px，且 `innerWidth > 700`。
+
+---
+
+## 2.0.23 · Prompt 终极调优 + 实战防翻车补丁
+
+**2026-11-11**
+
+### 起因
+
+用户实测反馈三条：
+
+1. 「回答过于干瘪像提纲，缺乏网页版 DeepSeek 的自然、开放与深度」。
+2. 「回答技术八股题（如 Redis 原理）时，模型总是强行拉扯简历里的项目（如 Trinity），显得知识面极窄」。
+3. 真实面试高压下要防「被连珠炮提问」「念到一半被打断」「遇到完全盲区大脑空白」。
+
+### 根因
+
+- 字数被 `200` 字硬上限与 `Aim for 180–200, never past 200` 地板两头夹住：技术原理题写不完一个权衡，
+  又被下限逼着凑字，结果只能是提纲式短句。
+- `ROLE_AND_FORMAT` 把「首先/其次」绝对禁用、把「第一句必须带量化指标」写成硬规则、
+  把 `Never ask a question back` 一刀切——三条一起把口语感削平。
+- `CONTENT PRIORITY` 只有一条 `my real background → JD → …`，不分题型：技术八股题也优先从简历找锚点，
+  于是 RDB/AOF 也能扯到 Trinity / nDCG。
+- 提示板是 `focusable: false`，被打断时既没有掐断生成的入口，也没有清空屏幕的入口；
+  急救卡只有 4 张，遇到「完全没做过」的盲区没有话术。
+
+### 改动
+
+**M1 解开格式枷锁**（`src/shared/promptTypes.ts`、`src/main/ai/prompts.ts`）
+
+- `QUESTION_BUDGETS`：technical 200 → **280**、general 200 → **250**、design 400 → **450**；
+  `minTokens` 同步上调，保持 `maxChars × 2 ≤ minTokens`。
+- 三档 `LENGTH_INSTRUCTIONS` 删掉 `Aim for … never past 200` 地板与 `FLOOR` 字样，
+  改成「不设下限、按问题深度自然展开：一句背景、一句权衡、再讲结论」；
+  多分项文案里的 design cap 改为动态读 `QUESTION_BUDGETS.design.maxChars`（原来硬编码 400）。
+- `ROLE_AND_FORMAT`：书面连接词从「绝对禁用」降级为「避免」，给出
+  `「其实」「我个人觉得」「另外一点是」「第一点」`；允许答案中间的设问/反问，只保留
+  「不能以问号结尾、不把问题抛回面试官」；允许 15 字以内的自然开场缓冲
+  （仍禁止「我分三块说」这类结构预览）。设问示例改成无字面问号的写法，
+  避免破坏「系统提示词全串不含 ? / ？」这条 KV 前缀门禁。
+- `buildFirstSentenceRule()`：量化指标从首句强制项改为「自然融入第二/第三句」。
+- Few-Shot 换成口语范例：技术题「这题其实挺典型的…一阶 RC / SOS2 分段」，
+  通用题「这块其实是我平时花时间最多的地方…」。
+
+**M2 技术八股题彻底解绑简历**（`src/main/ai/prompts.ts`）
+
+- `CONTENT PRIORITY` 改成按题型分流：technical / concept **完全忽略简历**，直接调用模型技术知识库；
+  只有 project / behavioral / intro / fit 才以简历为源。
+- `OBJECTIVE KNOWLEDGE (DIRECT)` 新增 `BANNED ACTIONS`，点名禁止 Trinity / nDCG / StackPilot /
+  公司名 / 简历百分比，并禁止把通用概念硬连到候选人经历（除非题目明说「结合你的项目」）；
+  收尾句也禁止补「这个我在项目里也用过」。
+- technical 题型块删掉「可以在结尾提一句我的项目」，改为 `Answer the TECHNOLOGY ITSELF`，
+  例子默认用业界通用案例（微信、淘宝、Redis 官方实现、开源框架）。
+
+**M3 极端场景防翻车**（`prompts.ts`、`rescueCards.ts`、`ipc.ts`、`preload/index.ts`、`OverlayApp.tsx`）
+
+- `RAPID-FIRE TRIAGE`：一次提 3 个及以上问题时，第一个核心问题给亮点，
+  后续每题 ≤2 句 / 50 字，快速覆盖全部维度；触发时覆盖 MULTI-PART COVERAGE 的编号段落要求。
+- `Alt+X` 一键清屏：主进程 `globalShortcut` 注册 → `abortActiveAsk()` 掐断在途流式请求 →
+  广播 `overlay:clear`；渲染端 `clearScreen()` 清空题目/答案/垫话/排队/阅读锁定并把
+  `requestIdRef` 置空（abort 前已发出的 token 因 requestId 不匹配被丢弃）。
+  **不动会话、不停音频采集**。preload 另开 `ai:abort` 给可聚焦窗口的 keydown 兜底。
+- `Alt+5 坦诚换题`：`PANIC_SLOTS` 扩到 5，新增静态卡 `honest-switch`
+  （「这块我确实没有直接落地过，但我底层对类似架构比较熟悉…」），
+  放在 `PANIC_ONLY_CARDS`，不进自动正则匹配表，避免短路真问题。
+
+**M4 验证与发版**（`tests/prompt-v2023.test.ts`、`_qa/unit/tests.ts`、`tests/*.test.ts`、`docs/PROMPTS-EXPORT-2.0.23.md`）
+
+- 新增 10 条 Vitest 验收：两道题的题型/预算/口语门禁、单题不套分点骨架、
+  禁用词只出现在禁令示例、KV 前 5 段静态前缀顺序与逐字一致。
+- legacy 20 处旧断言按 v2.0.23 语义同步（**不是删断言**）：预算 250/280/450、
+  多分项 cap 470/510/640、`LENGTH CAP` 替代 `HARD LENGTH CAP`、`TECHNOLOGY ITSELF`、
+  首句不再强制量化、急救槽位 4 → 5 并新增 Alt+5 卡断言。
+- 版本升至 `2.0.23`（`package.json` / `package-lock.json` / 徽章 / 速览表 / 安装包名）；
+  CHANGELOG、中英文 README、`docs/使用说明.txt` 同步，打包产物 nsis + portable 齐备。
+- 生成 `docs/PROMPTS-EXPORT-2.0.23.md`：直接调用 `buildSystemPrompt()` 等真实函数导出，
+  可逐字复核 ROLE / CONTENT PRIORITY / BANNED ACTIONS / LENGTH CAP / RAPID-FIRE TRIAGE。
+  顺带修好 `_qa/export-prompts.ts`：版本号改读 `package.json`，并修正 KV 重构后
+  `bindingFor()` 恒返回空串的问题（旧快照里每个题型都被误标成「无绑定块」）。
+
+### 实测
+
+| 项目 | 结果 |
+| --- | --- |
+| typecheck | 0 错误 |
+| Vitest | **233 / 233**（+10） |
+| legacy | **1054 / 1054**（+2） |
+| e2e | **30 / 30** |
+| 真实模型双题（deepseek-flash） | 见下 |
+
+- **人味**：关知识库跑「说说你对前端性能优化的理解」→ general / 250 字档 / 实际 **210 字**，
+  开头「性能优化我觉得先得分清楚瓶颈在哪」、中段「说白了就是三条线」「另外一点是别过度渲染」，
+  连续成段、带具体手段（代码分割、虚拟滚动、精确 selector），不是分点提纲。
+  挂知识库时命中《前端性能优化你一般怎么做》，预算按条目放宽到 390、实际 360 字——
+  这是既有的「命中知识库以条目为准」规则，不是新字数上限失效。
+- **解绑**：「Redis 持久化 RDB 和 AOF 的区别」→ concept / 400 字档 / 实际 **348 字**，
+  全文只讲 RDB 快照、AOF 追加日志、fork 压力、AOF 重写、混合持久化与订单场景，
+  **Trinity / nDCG / 简历项目 0 次出现**。
+- **KV Cache**：真实链路第 2 题前缀命中 **87.5%**（11648 / 13306）、无知识库复测 **80.1%**；
+  离线单测断言前 5 段（ROLE → 背景 → 岗位视角 → 知识库 → 追问处理）顺序固定、
+  只改动态输入时前缀逐字一致。
+- 存档：`_qa/fe10/out/fe-10-live-202611101733.md`（双题）、
+  `_qa/fe10/out/fe-10-live-202611101734.md`（无 KB 人味复测）。
+
+### 未覆盖
+
+- `Alt+X` 的**全局热键本身** Playwright 到不了全局快捷键层，验证的是热键之后的
+  `overlay:clear` / `ai:abort` 事件链；真实会议软件里与其它软件抢快捷键仍需手工验证。
+- 连问分诊依赖模型听指令，只有提示词级单测；一次真面试提 3 问的效果未做真机复测。
+- 设问句示例刻意不含字面问号，模型实际生成的设问是否自然，需要真人念一遍。
 
 ---
 

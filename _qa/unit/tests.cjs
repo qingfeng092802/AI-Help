@@ -31,6 +31,2510 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
+// node_modules/electron-log/src/renderer/electron-log-preload.js
+var require_electron_log_preload = __commonJS({
+  "node_modules/electron-log/src/renderer/electron-log-preload.js"(exports2, module2) {
+    "use strict";
+    var electron = {};
+    try {
+      electron = require("electron");
+    } catch (e) {
+    }
+    if (electron.ipcRenderer) {
+      initialize(electron);
+    }
+    if (typeof module2 === "object") {
+      module2.exports = initialize;
+    }
+    function initialize({ contextBridge, ipcRenderer }) {
+      if (!ipcRenderer) {
+        return;
+      }
+      ipcRenderer.on("__ELECTRON_LOG_IPC__", (_, message) => {
+        window.postMessage({ cmd: "message", ...message });
+      });
+      ipcRenderer.invoke("__ELECTRON_LOG__", { cmd: "getOptions" }).catch((e) => console.error(new Error(
+        `electron-log isn't initialized in the main process. Please call log.initialize() before. ${e.message}`
+      )));
+      const electronLog = {
+        sendToMain(message) {
+          try {
+            ipcRenderer.send("__ELECTRON_LOG__", message);
+          } catch (e) {
+            console.error("electronLog.sendToMain ", e, "data:", message);
+            ipcRenderer.send("__ELECTRON_LOG__", {
+              cmd: "errorHandler",
+              error: { message: e?.message, stack: e?.stack },
+              errorName: "sendToMain"
+            });
+          }
+        },
+        log(...data) {
+          electronLog.sendToMain({ data, level: "info" });
+        }
+      };
+      for (const level of ["error", "warn", "info", "verbose", "debug", "silly"]) {
+        electronLog[level] = (...data) => electronLog.sendToMain({
+          data,
+          level
+        });
+      }
+      if (contextBridge && process.contextIsolated) {
+        try {
+          contextBridge.exposeInMainWorld("__electronLog", electronLog);
+        } catch {
+        }
+      }
+      if (typeof window === "object") {
+        window.__electronLog = electronLog;
+      } else {
+        __electronLog = electronLog;
+      }
+    }
+  }
+});
+
+// node_modules/electron-log/src/core/scope.js
+var require_scope = __commonJS({
+  "node_modules/electron-log/src/core/scope.js"(exports2, module2) {
+    "use strict";
+    module2.exports = scopeFactory;
+    function scopeFactory(logger2) {
+      return Object.defineProperties(scope, {
+        defaultLabel: { value: "", writable: true },
+        labelPadding: { value: true, writable: true },
+        maxLabelLength: { value: 0, writable: true },
+        labelLength: {
+          get() {
+            switch (typeof scope.labelPadding) {
+              case "boolean":
+                return scope.labelPadding ? scope.maxLabelLength : 0;
+              case "number":
+                return scope.labelPadding;
+              default:
+                return 0;
+            }
+          }
+        }
+      });
+      function scope(label) {
+        scope.maxLabelLength = Math.max(scope.maxLabelLength, label.length);
+        const newScope = {};
+        for (const level of logger2.levels) {
+          newScope[level] = (...d) => logger2.logData(d, { level, scope: label });
+        }
+        newScope.log = newScope.info;
+        return newScope;
+      }
+    }
+  }
+});
+
+// node_modules/electron-log/src/core/Buffering.js
+var require_Buffering = __commonJS({
+  "node_modules/electron-log/src/core/Buffering.js"(exports2, module2) {
+    "use strict";
+    var Buffering = class {
+      constructor({ processMessage }) {
+        this.processMessage = processMessage;
+        this.buffer = [];
+        this.enabled = false;
+        this.begin = this.begin.bind(this);
+        this.commit = this.commit.bind(this);
+        this.reject = this.reject.bind(this);
+      }
+      addMessage(message) {
+        this.buffer.push(message);
+      }
+      begin() {
+        this.enabled = [];
+      }
+      commit() {
+        this.enabled = false;
+        this.buffer.forEach((item) => this.processMessage(item));
+        this.buffer = [];
+      }
+      reject() {
+        this.enabled = false;
+        this.buffer = [];
+      }
+    };
+    module2.exports = Buffering;
+  }
+});
+
+// node_modules/electron-log/src/core/Logger.js
+var require_Logger = __commonJS({
+  "node_modules/electron-log/src/core/Logger.js"(exports2, module2) {
+    "use strict";
+    var scopeFactory = require_scope();
+    var Buffering = require_Buffering();
+    var Logger = class _Logger {
+      static instances = {};
+      dependencies = {};
+      errorHandler = null;
+      eventLogger = null;
+      functions = {};
+      hooks = [];
+      isDev = false;
+      levels = null;
+      logId = null;
+      scope = null;
+      transports = {};
+      variables = {};
+      constructor({
+        allowUnknownLevel = false,
+        dependencies = {},
+        errorHandler,
+        eventLogger,
+        initializeFn,
+        isDev = false,
+        levels = ["error", "warn", "info", "verbose", "debug", "silly"],
+        logId,
+        transportFactories = {},
+        variables
+      } = {}) {
+        this.addLevel = this.addLevel.bind(this);
+        this.create = this.create.bind(this);
+        this.initialize = this.initialize.bind(this);
+        this.logData = this.logData.bind(this);
+        this.processMessage = this.processMessage.bind(this);
+        this.allowUnknownLevel = allowUnknownLevel;
+        this.buffering = new Buffering(this);
+        this.dependencies = dependencies;
+        this.initializeFn = initializeFn;
+        this.isDev = isDev;
+        this.levels = levels;
+        this.logId = logId;
+        this.scope = scopeFactory(this);
+        this.transportFactories = transportFactories;
+        this.variables = variables || {};
+        for (const name of this.levels) {
+          this.addLevel(name, false);
+        }
+        this.log = this.info;
+        this.functions.log = this.log;
+        this.errorHandler = errorHandler;
+        errorHandler?.setOptions({ ...dependencies, logFn: this.error });
+        this.eventLogger = eventLogger;
+        eventLogger?.setOptions({ ...dependencies, logger: this });
+        for (const [name, factory] of Object.entries(transportFactories)) {
+          this.transports[name] = factory(this, dependencies);
+        }
+        _Logger.instances[logId] = this;
+      }
+      static getInstance({ logId }) {
+        return this.instances[logId] || this.instances.default;
+      }
+      addLevel(level, index = this.levels.length) {
+        if (index !== false) {
+          this.levels.splice(index, 0, level);
+        }
+        this[level] = (...args) => this.logData(args, { level });
+        this.functions[level] = this[level];
+      }
+      catchErrors(options) {
+        this.processMessage(
+          {
+            data: ["log.catchErrors is deprecated. Use log.errorHandler instead"],
+            level: "warn"
+          },
+          { transports: ["console"] }
+        );
+        return this.errorHandler.startCatching(options);
+      }
+      create(options) {
+        if (typeof options === "string") {
+          options = { logId: options };
+        }
+        return new _Logger({
+          dependencies: this.dependencies,
+          errorHandler: this.errorHandler,
+          initializeFn: this.initializeFn,
+          isDev: this.isDev,
+          transportFactories: this.transportFactories,
+          variables: { ...this.variables },
+          ...options
+        });
+      }
+      compareLevels(passLevel, checkLevel, levels = this.levels) {
+        const pass2 = levels.indexOf(passLevel);
+        const check = levels.indexOf(checkLevel);
+        if (check === -1 || pass2 === -1) {
+          return true;
+        }
+        return check <= pass2;
+      }
+      initialize(options = {}) {
+        this.initializeFn({ logger: this, ...this.dependencies, ...options });
+      }
+      logData(data, options = {}) {
+        if (this.buffering.enabled) {
+          this.buffering.addMessage({ data, date: /* @__PURE__ */ new Date(), ...options });
+        } else {
+          this.processMessage({ data, ...options });
+        }
+      }
+      processMessage(message, { transports = this.transports } = {}) {
+        if (message.cmd === "errorHandler") {
+          this.errorHandler.handle(message.error, {
+            errorName: message.errorName,
+            processType: "renderer",
+            showDialog: Boolean(message.showDialog)
+          });
+          return;
+        }
+        let level = message.level;
+        if (!this.allowUnknownLevel) {
+          level = this.levels.includes(message.level) ? message.level : "info";
+        }
+        const normalizedMessage = {
+          date: /* @__PURE__ */ new Date(),
+          logId: this.logId,
+          ...message,
+          level,
+          variables: {
+            ...this.variables,
+            ...message.variables
+          }
+        };
+        for (const [transName, transFn] of this.transportEntries(transports)) {
+          if (typeof transFn !== "function" || transFn.level === false) {
+            continue;
+          }
+          if (!this.compareLevels(transFn.level, message.level)) {
+            continue;
+          }
+          try {
+            const transformedMsg = this.hooks.reduce((msg, hook) => {
+              return msg ? hook(msg, transFn, transName) : msg;
+            }, normalizedMessage);
+            if (transformedMsg) {
+              transFn({ ...transformedMsg, data: [...transformedMsg.data] });
+            }
+          } catch (e) {
+            this.processInternalErrorFn(e);
+          }
+        }
+      }
+      processInternalErrorFn(_e) {
+      }
+      transportEntries(transports = this.transports) {
+        const transportArray = Array.isArray(transports) ? transports : Object.entries(transports);
+        return transportArray.map((item) => {
+          switch (typeof item) {
+            case "string":
+              return this.transports[item] ? [item, this.transports[item]] : null;
+            case "function":
+              return [item.name, item];
+            default:
+              return Array.isArray(item) ? item : null;
+          }
+        }).filter(Boolean);
+      }
+    };
+    module2.exports = Logger;
+  }
+});
+
+// node_modules/electron-log/src/renderer/lib/RendererErrorHandler.js
+var require_RendererErrorHandler = __commonJS({
+  "node_modules/electron-log/src/renderer/lib/RendererErrorHandler.js"(exports2, module2) {
+    "use strict";
+    var consoleError = console.error;
+    var RendererErrorHandler = class {
+      logFn = null;
+      onError = null;
+      showDialog = false;
+      preventDefault = true;
+      constructor({ logFn = null } = {}) {
+        this.handleError = this.handleError.bind(this);
+        this.handleRejection = this.handleRejection.bind(this);
+        this.startCatching = this.startCatching.bind(this);
+        this.logFn = logFn;
+      }
+      handle(error, {
+        logFn = this.logFn,
+        errorName = "",
+        onError = this.onError,
+        showDialog = this.showDialog
+      } = {}) {
+        try {
+          if (onError?.({ error, errorName, processType: "renderer" }) !== false) {
+            logFn({ error, errorName, showDialog });
+          }
+        } catch {
+          consoleError(error);
+        }
+      }
+      setOptions({ logFn, onError, preventDefault, showDialog }) {
+        if (typeof logFn === "function") {
+          this.logFn = logFn;
+        }
+        if (typeof onError === "function") {
+          this.onError = onError;
+        }
+        if (typeof preventDefault === "boolean") {
+          this.preventDefault = preventDefault;
+        }
+        if (typeof showDialog === "boolean") {
+          this.showDialog = showDialog;
+        }
+      }
+      startCatching({ onError, showDialog } = {}) {
+        if (this.isActive) {
+          return;
+        }
+        this.isActive = true;
+        this.setOptions({ onError, showDialog });
+        window.addEventListener("error", (event) => {
+          this.preventDefault && event.preventDefault?.();
+          this.handleError(event.error || event);
+        });
+        window.addEventListener("unhandledrejection", (event) => {
+          this.preventDefault && event.preventDefault?.();
+          this.handleRejection(event.reason || event);
+        });
+      }
+      handleError(error) {
+        this.handle(error, { errorName: "Unhandled" });
+      }
+      handleRejection(reason) {
+        const error = reason instanceof Error ? reason : new Error(JSON.stringify(reason));
+        this.handle(error, { errorName: "Unhandled rejection" });
+      }
+    };
+    module2.exports = RendererErrorHandler;
+  }
+});
+
+// node_modules/electron-log/src/core/transforms/transform.js
+var require_transform = __commonJS({
+  "node_modules/electron-log/src/core/transforms/transform.js"(exports2, module2) {
+    "use strict";
+    module2.exports = { transform };
+    function transform({
+      logger: logger2,
+      message,
+      transport,
+      initialData = message?.data || [],
+      transforms = transport?.transforms
+    }) {
+      return transforms.reduce((data, trans) => {
+        if (typeof trans === "function") {
+          return trans({ data, logger: logger2, message, transport });
+        }
+        return data;
+      }, initialData);
+    }
+  }
+});
+
+// node_modules/electron-log/src/renderer/lib/transports/console.js
+var require_console = __commonJS({
+  "node_modules/electron-log/src/renderer/lib/transports/console.js"(exports2, module2) {
+    "use strict";
+    var { transform } = require_transform();
+    module2.exports = consoleTransportRendererFactory;
+    var consoleMethods = {
+      error: console.error,
+      warn: console.warn,
+      info: console.info,
+      verbose: console.info,
+      debug: console.debug,
+      silly: console.debug,
+      log: console.log
+    };
+    function consoleTransportRendererFactory(logger2) {
+      return Object.assign(transport, {
+        format: "{h}:{i}:{s}.{ms}{scope} \u203A {text}",
+        transforms: [formatDataFn],
+        writeFn({ message: { level, data } }) {
+          const consoleLogFn = consoleMethods[level] || consoleMethods.info;
+          setTimeout(() => consoleLogFn(...data));
+        }
+      });
+      function transport(message) {
+        transport.writeFn({
+          message: { ...message, data: transform({ logger: logger2, message, transport }) }
+        });
+      }
+    }
+    function formatDataFn({
+      data = [],
+      logger: logger2 = {},
+      message = {},
+      transport = {}
+    }) {
+      if (typeof transport.format === "function") {
+        return transport.format({
+          data,
+          level: message?.level || "info",
+          logger: logger2,
+          message,
+          transport
+        });
+      }
+      if (typeof transport.format !== "string") {
+        return data;
+      }
+      data.unshift(transport.format);
+      if (typeof data[1] === "string" && data[1].match(/%[1cdfiOos]/)) {
+        data = [`${data[0]}${data[1]}`, ...data.slice(2)];
+      }
+      const date = message.date || /* @__PURE__ */ new Date();
+      data[0] = data[0].replace(/\{(\w+)}/g, (substring, name) => {
+        switch (name) {
+          case "level":
+            return message.level;
+          case "logId":
+            return message.logId;
+          case "scope": {
+            const scope = message.scope || logger2.scope?.defaultLabel;
+            return scope ? ` (${scope})` : "";
+          }
+          case "text":
+            return "";
+          case "y":
+            return date.getFullYear().toString(10);
+          case "m":
+            return (date.getMonth() + 1).toString(10).padStart(2, "0");
+          case "d":
+            return date.getDate().toString(10).padStart(2, "0");
+          case "h":
+            return date.getHours().toString(10).padStart(2, "0");
+          case "i":
+            return date.getMinutes().toString(10).padStart(2, "0");
+          case "s":
+            return date.getSeconds().toString(10).padStart(2, "0");
+          case "ms":
+            return date.getMilliseconds().toString(10).padStart(3, "0");
+          case "iso":
+            return date.toISOString();
+          default:
+            return message.variables?.[name] || substring;
+        }
+      }).trim();
+      return data;
+    }
+  }
+});
+
+// node_modules/electron-log/src/renderer/lib/transports/ipc.js
+var require_ipc = __commonJS({
+  "node_modules/electron-log/src/renderer/lib/transports/ipc.js"(exports2, module2) {
+    "use strict";
+    var { transform } = require_transform();
+    module2.exports = ipcTransportRendererFactory;
+    var RESTRICTED_TYPES = /* @__PURE__ */ new Set([Promise, WeakMap, WeakSet]);
+    function ipcTransportRendererFactory(logger2) {
+      return Object.assign(transport, {
+        depth: 5,
+        transforms: [serializeFn]
+      });
+      function transport(message) {
+        if (!window.__electronLog) {
+          logger2.processMessage(
+            {
+              data: ["electron-log: logger isn't initialized in the main process"],
+              level: "error"
+            },
+            { transports: ["console"] }
+          );
+          return;
+        }
+        try {
+          const serialized = transform({
+            initialData: message,
+            logger: logger2,
+            message,
+            transport
+          });
+          __electronLog.sendToMain(serialized);
+        } catch (e) {
+          logger2.transports.console({
+            data: ["electronLog.transports.ipc", e, "data:", message.data],
+            level: "error"
+          });
+        }
+      }
+    }
+    function isPrimitive(value) {
+      return Object(value) !== value;
+    }
+    function serializeFn({
+      data,
+      depth,
+      seen = /* @__PURE__ */ new WeakSet(),
+      transport = {}
+    } = {}) {
+      const actualDepth = depth || transport.depth || 5;
+      if (seen.has(data)) {
+        return "[Circular]";
+      }
+      if (actualDepth < 1) {
+        if (isPrimitive(data)) {
+          return data;
+        }
+        if (Array.isArray(data)) {
+          return "[Array]";
+        }
+        return `[${typeof data}]`;
+      }
+      if (["function", "symbol"].includes(typeof data)) {
+        return data.toString();
+      }
+      if (isPrimitive(data)) {
+        return data;
+      }
+      if (RESTRICTED_TYPES.has(data.constructor)) {
+        return `[${data.constructor.name}]`;
+      }
+      if (Array.isArray(data)) {
+        return data.map((item) => serializeFn({
+          data: item,
+          depth: actualDepth - 1,
+          seen
+        }));
+      }
+      if (data instanceof Date) {
+        return data.toISOString();
+      }
+      if (data instanceof Error) {
+        return data.stack;
+      }
+      if (data instanceof Map) {
+        return new Map(
+          Array.from(data).map(([key, value]) => [
+            serializeFn({ data: key, depth: actualDepth - 1, seen }),
+            serializeFn({ data: value, depth: actualDepth - 1, seen })
+          ])
+        );
+      }
+      if (data instanceof Set) {
+        return new Set(
+          Array.from(data).map(
+            (val) => serializeFn({ data: val, depth: actualDepth - 1, seen })
+          )
+        );
+      }
+      seen.add(data);
+      return Object.fromEntries(
+        Object.entries(data).map(
+          ([key, value]) => [
+            key,
+            serializeFn({ data: value, depth: actualDepth - 1, seen })
+          ]
+        )
+      );
+    }
+  }
+});
+
+// node_modules/electron-log/src/renderer/index.js
+var require_renderer = __commonJS({
+  "node_modules/electron-log/src/renderer/index.js"(exports2, module2) {
+    "use strict";
+    var Logger = require_Logger();
+    var RendererErrorHandler = require_RendererErrorHandler();
+    var transportConsole = require_console();
+    var transportIpc = require_ipc();
+    if (typeof process === "object" && process.type === "browser") {
+      console.warn(
+        "electron-log/renderer is loaded in the main process. It could cause unexpected behaviour."
+      );
+    }
+    module2.exports = createLogger();
+    module2.exports.Logger = Logger;
+    module2.exports.default = module2.exports;
+    function createLogger() {
+      const logger2 = new Logger({
+        allowUnknownLevel: true,
+        errorHandler: new RendererErrorHandler(),
+        initializeFn: () => {
+        },
+        logId: "default",
+        transportFactories: {
+          console: transportConsole,
+          ipc: transportIpc
+        },
+        variables: {
+          processType: "renderer"
+        }
+      });
+      logger2.errorHandler.setOptions({
+        logFn({ error, errorName, showDialog }) {
+          logger2.transports.console({
+            data: [errorName, error].filter(Boolean),
+            level: "error"
+          });
+          logger2.transports.ipc({
+            cmd: "errorHandler",
+            error: {
+              cause: error?.cause,
+              code: error?.code,
+              name: error?.name,
+              message: error?.message,
+              stack: error?.stack
+            },
+            errorName,
+            logId: logger2.logId,
+            showDialog
+          });
+        }
+      });
+      if (typeof window === "object") {
+        window.addEventListener("message", (event) => {
+          const { cmd, logId, ...message } = event.data || {};
+          const instance = Logger.getInstance({ logId });
+          if (cmd === "message") {
+            instance.processMessage(message, { transports: ["console"] });
+          }
+        });
+      }
+      return new Proxy(logger2, {
+        get(target, prop) {
+          if (typeof target[prop] !== "undefined") {
+            return target[prop];
+          }
+          return (...data) => logger2.logData(data, { level: prop });
+        }
+      });
+    }
+  }
+});
+
+// node_modules/electron-log/src/node/packageJson.js
+var require_packageJson = __commonJS({
+  "node_modules/electron-log/src/node/packageJson.js"(exports2, module2) {
+    "use strict";
+    var fs6 = require("fs");
+    var path6 = require("path");
+    module2.exports = {
+      findAndReadPackageJson,
+      tryReadJsonAt
+    };
+    function findAndReadPackageJson() {
+      return tryReadJsonAt(getMainModulePath()) || tryReadJsonAt(extractPathFromArgs()) || tryReadJsonAt(process.resourcesPath, "app.asar") || tryReadJsonAt(process.resourcesPath, "app") || tryReadJsonAt(process.cwd()) || { name: void 0, version: void 0 };
+    }
+    function tryReadJsonAt(...searchPaths) {
+      if (!searchPaths[0]) {
+        return void 0;
+      }
+      try {
+        const searchPath = path6.join(...searchPaths);
+        const fileName = findUp("package.json", searchPath);
+        if (!fileName) {
+          return void 0;
+        }
+        const json = JSON.parse(fs6.readFileSync(fileName, "utf8"));
+        const name = json?.productName || json?.name;
+        if (!name || name.toLowerCase() === "electron") {
+          return void 0;
+        }
+        if (name) {
+          return { name, version: json?.version };
+        }
+        return void 0;
+      } catch (e) {
+        return void 0;
+      }
+    }
+    function findUp(fileName, cwd) {
+      let currentPath = cwd;
+      while (true) {
+        const parsedPath = path6.parse(currentPath);
+        const root = parsedPath.root;
+        const dir = parsedPath.dir;
+        if (fs6.existsSync(path6.join(currentPath, fileName))) {
+          return path6.resolve(path6.join(currentPath, fileName));
+        }
+        if (currentPath === root) {
+          return null;
+        }
+        currentPath = dir;
+      }
+    }
+    function extractPathFromArgs() {
+      const matchedArgs = process.argv.filter((arg) => {
+        return arg.indexOf("--user-data-dir=") === 0;
+      });
+      if (matchedArgs.length === 0 || typeof matchedArgs[0] !== "string") {
+        return null;
+      }
+      const userDataDir = matchedArgs[0];
+      return userDataDir.replace("--user-data-dir=", "");
+    }
+    function getMainModulePath() {
+      try {
+        return require.main?.filename;
+      } catch {
+        return void 0;
+      }
+    }
+  }
+});
+
+// node_modules/electron-log/src/node/NodeExternalApi.js
+var require_NodeExternalApi = __commonJS({
+  "node_modules/electron-log/src/node/NodeExternalApi.js"(exports2, module2) {
+    "use strict";
+    var childProcess = require("child_process");
+    var os2 = require("os");
+    var path6 = require("path");
+    var packageJson = require_packageJson();
+    var NodeExternalApi = class {
+      appName = void 0;
+      appPackageJson = void 0;
+      platform = process.platform;
+      getAppLogPath(appName = this.getAppName()) {
+        if (this.platform === "darwin") {
+          return path6.join(this.getSystemPathHome(), "Library/Logs", appName);
+        }
+        return path6.join(this.getAppUserDataPath(appName), "logs");
+      }
+      getAppName() {
+        const appName = this.appName || this.getAppPackageJson()?.name;
+        if (!appName) {
+          throw new Error(
+            "electron-log can't determine the app name. It tried these methods:\n1. Use `electron.app.name`\n2. Use productName or name from the nearest package.json`\nYou can also set it through log.transports.file.setAppName()"
+          );
+        }
+        return appName;
+      }
+      /**
+       * @private
+       * @returns {undefined}
+       */
+      getAppPackageJson() {
+        if (typeof this.appPackageJson !== "object") {
+          this.appPackageJson = packageJson.findAndReadPackageJson();
+        }
+        return this.appPackageJson;
+      }
+      getAppUserDataPath(appName = this.getAppName()) {
+        return appName ? path6.join(this.getSystemPathAppData(), appName) : void 0;
+      }
+      getAppVersion() {
+        return this.getAppPackageJson()?.version;
+      }
+      getElectronLogPath() {
+        return this.getAppLogPath();
+      }
+      getMacOsVersion() {
+        const release = Number(os2.release().split(".")[0]);
+        if (release <= 19) {
+          return `10.${release - 4}`;
+        }
+        return release - 9;
+      }
+      /**
+       * @protected
+       * @returns {string}
+       */
+      getOsVersion() {
+        let osName = os2.type().replace("_", " ");
+        let osVersion = os2.release();
+        if (osName === "Darwin") {
+          osName = "macOS";
+          osVersion = this.getMacOsVersion();
+        }
+        return `${osName} ${osVersion}`;
+      }
+      /**
+       * @return {PathVariables}
+       */
+      getPathVariables() {
+        const appName = this.getAppName();
+        const appVersion = this.getAppVersion();
+        const self2 = this;
+        return {
+          appData: this.getSystemPathAppData(),
+          appName,
+          appVersion,
+          get electronDefaultDir() {
+            return self2.getElectronLogPath();
+          },
+          home: this.getSystemPathHome(),
+          libraryDefaultDir: this.getAppLogPath(appName),
+          libraryTemplate: this.getAppLogPath("{appName}"),
+          temp: this.getSystemPathTemp(),
+          userData: this.getAppUserDataPath(appName)
+        };
+      }
+      getSystemPathAppData() {
+        const home = this.getSystemPathHome();
+        switch (this.platform) {
+          case "darwin": {
+            return path6.join(home, "Library/Application Support");
+          }
+          case "win32": {
+            return process.env.APPDATA || path6.join(home, "AppData/Roaming");
+          }
+          default: {
+            return process.env.XDG_CONFIG_HOME || path6.join(home, ".config");
+          }
+        }
+      }
+      getSystemPathHome() {
+        return os2.homedir?.() || process.env.HOME;
+      }
+      getSystemPathTemp() {
+        return os2.tmpdir();
+      }
+      getVersions() {
+        return {
+          app: `${this.getAppName()} ${this.getAppVersion()}`,
+          electron: void 0,
+          os: this.getOsVersion()
+        };
+      }
+      isDev() {
+        return process.env.NODE_ENV === "development" || process.env.ELECTRON_IS_DEV === "1";
+      }
+      isElectron() {
+        return Boolean(process.versions.electron);
+      }
+      onAppEvent(_eventName, _handler) {
+      }
+      onAppReady(handler) {
+        handler();
+      }
+      onEveryWebContentsEvent(eventName, handler) {
+      }
+      /**
+       * Listen to async messages sent from opposite process
+       * @param {string} channel
+       * @param {function} listener
+       */
+      onIpc(channel, listener) {
+      }
+      onIpcInvoke(channel, listener) {
+      }
+      /**
+       * @param {string} url
+       * @param {Function} [logFunction]
+       */
+      openUrl(url, logFunction = console.error) {
+        const startMap = { darwin: "open", win32: "start", linux: "xdg-open" };
+        const start = startMap[process.platform] || "xdg-open";
+        childProcess.exec(`${start} ${url}`, {}, (err) => {
+          if (err) {
+            logFunction(err);
+          }
+        });
+      }
+      setAppName(appName) {
+        this.appName = appName;
+      }
+      setPlatform(platform) {
+        this.platform = platform;
+      }
+      setPreloadFileForSessions({
+        filePath,
+        // eslint-disable-line no-unused-vars
+        includeFutureSession = true,
+        // eslint-disable-line no-unused-vars
+        getSessions = () => []
+        // eslint-disable-line no-unused-vars
+      }) {
+      }
+      /**
+       * Sent a message to opposite process
+       * @param {string} channel
+       * @param {any} message
+       */
+      sendIpc(channel, message) {
+      }
+      showErrorBox(title, message) {
+      }
+    };
+    module2.exports = NodeExternalApi;
+  }
+});
+
+// node_modules/electron-log/src/main/ElectronExternalApi.js
+var require_ElectronExternalApi = __commonJS({
+  "node_modules/electron-log/src/main/ElectronExternalApi.js"(exports2, module2) {
+    "use strict";
+    var path6 = require("path");
+    var NodeExternalApi = require_NodeExternalApi();
+    var ElectronExternalApi = class extends NodeExternalApi {
+      /**
+       * @type {typeof Electron}
+       */
+      electron = void 0;
+      /**
+       * @param {object} options
+       * @param {typeof Electron} [options.electron]
+       */
+      constructor({ electron } = {}) {
+        super();
+        this.electron = electron;
+      }
+      getAppName() {
+        let appName;
+        try {
+          appName = this.appName || this.electron.app?.name || this.electron.app?.getName();
+        } catch {
+        }
+        return appName || super.getAppName();
+      }
+      getAppUserDataPath(appName) {
+        return this.getPath("userData") || super.getAppUserDataPath(appName);
+      }
+      getAppVersion() {
+        let appVersion;
+        try {
+          appVersion = this.electron.app?.getVersion();
+        } catch {
+        }
+        return appVersion || super.getAppVersion();
+      }
+      getElectronLogPath() {
+        return this.getPath("logs") || super.getElectronLogPath();
+      }
+      /**
+       * @private
+       * @param {any} name
+       * @returns {string|undefined}
+       */
+      getPath(name) {
+        try {
+          return this.electron.app?.getPath(name);
+        } catch {
+          return void 0;
+        }
+      }
+      getVersions() {
+        return {
+          app: `${this.getAppName()} ${this.getAppVersion()}`,
+          electron: `Electron ${process.versions.electron}`,
+          os: this.getOsVersion()
+        };
+      }
+      getSystemPathAppData() {
+        return this.getPath("appData") || super.getSystemPathAppData();
+      }
+      isDev() {
+        if (this.electron.app?.isPackaged !== void 0) {
+          return !this.electron.app.isPackaged;
+        }
+        if (typeof process.execPath === "string") {
+          const execFileName = path6.basename(process.execPath).toLowerCase();
+          return execFileName.startsWith("electron");
+        }
+        return super.isDev();
+      }
+      onAppEvent(eventName, handler) {
+        this.electron.app?.on(eventName, handler);
+        return () => {
+          this.electron.app?.off(eventName, handler);
+        };
+      }
+      onAppReady(handler) {
+        if (this.electron.app?.isReady()) {
+          handler();
+        } else if (this.electron.app?.once) {
+          this.electron.app?.once("ready", handler);
+        } else {
+          handler();
+        }
+      }
+      onEveryWebContentsEvent(eventName, handler) {
+        this.electron.webContents?.getAllWebContents()?.forEach((webContents) => {
+          webContents.on(eventName, handler);
+        });
+        this.electron.app?.on("web-contents-created", onWebContentsCreated);
+        return () => {
+          this.electron.webContents?.getAllWebContents().forEach((webContents) => {
+            webContents.off(eventName, handler);
+          });
+          this.electron.app?.off("web-contents-created", onWebContentsCreated);
+        };
+        function onWebContentsCreated(_, webContents) {
+          webContents.on(eventName, handler);
+        }
+      }
+      /**
+       * Listen to async messages sent from opposite process
+       * @param {string} channel
+       * @param {function} listener
+       */
+      onIpc(channel, listener) {
+        this.electron.ipcMain?.on(channel, listener);
+      }
+      onIpcInvoke(channel, listener) {
+        this.electron.ipcMain?.handle?.(channel, listener);
+      }
+      /**
+       * @param {string} url
+       * @param {Function} [logFunction]
+       */
+      openUrl(url, logFunction = console.error) {
+        this.electron.shell?.openExternal(url).catch(logFunction);
+      }
+      setPreloadFileForSessions({
+        filePath,
+        includeFutureSession = true,
+        getSessions = () => [this.electron.session?.defaultSession]
+      }) {
+        for (const session of getSessions().filter(Boolean)) {
+          setPreload(session);
+        }
+        if (includeFutureSession) {
+          this.onAppEvent("session-created", (session) => {
+            setPreload(session);
+          });
+        }
+        function setPreload(session) {
+          if (typeof session.registerPreloadScript === "function") {
+            session.registerPreloadScript({
+              filePath,
+              id: "electron-log-preload",
+              type: "frame"
+            });
+          } else {
+            session.setPreloads([...session.getPreloads(), filePath]);
+          }
+        }
+      }
+      /**
+       * Sent a message to opposite process
+       * @param {string} channel
+       * @param {any} message
+       */
+      sendIpc(channel, message) {
+        this.electron.BrowserWindow?.getAllWindows()?.forEach((wnd) => {
+          if (wnd.webContents?.isDestroyed() === false && wnd.webContents?.isCrashed() === false) {
+            wnd.webContents.send(channel, message);
+          }
+        });
+      }
+      showErrorBox(title, message) {
+        this.electron.dialog?.showErrorBox(title, message);
+      }
+    };
+    module2.exports = ElectronExternalApi;
+  }
+});
+
+// node_modules/electron-log/src/main/initialize.js
+var require_initialize = __commonJS({
+  "node_modules/electron-log/src/main/initialize.js"(exports2, module2) {
+    "use strict";
+    var fs6 = require("fs");
+    var os2 = require("os");
+    var path6 = require("path");
+    var preloadInitializeFn = require_electron_log_preload();
+    var preloadInitialized = false;
+    var spyConsoleInitialized = false;
+    module2.exports = {
+      initialize({
+        externalApi,
+        getSessions,
+        includeFutureSession,
+        logger: logger2,
+        preload = true,
+        spyRendererConsole = false
+      }) {
+        externalApi.onAppReady(() => {
+          try {
+            if (preload) {
+              initializePreload({
+                externalApi,
+                getSessions,
+                includeFutureSession,
+                logger: logger2,
+                preloadOption: preload
+              });
+            }
+            if (spyRendererConsole) {
+              initializeSpyRendererConsole({ externalApi, logger: logger2 });
+            }
+          } catch (err) {
+            logger2.warn(err);
+          }
+        });
+      }
+    };
+    function initializePreload({
+      externalApi,
+      getSessions,
+      includeFutureSession,
+      logger: logger2,
+      preloadOption
+    }) {
+      let preloadPath = typeof preloadOption === "string" ? preloadOption : void 0;
+      if (preloadInitialized) {
+        logger2.warn(new Error("log.initialize({ preload }) already called").stack);
+        return;
+      }
+      preloadInitialized = true;
+      try {
+        preloadPath = path6.resolve(
+          __dirname,
+          "../renderer/electron-log-preload.js"
+        );
+      } catch {
+      }
+      if (!preloadPath || !fs6.existsSync(preloadPath)) {
+        preloadPath = path6.join(
+          externalApi.getAppUserDataPath() || os2.tmpdir(),
+          "electron-log-preload.js"
+        );
+        const preloadCode = `
+      try {
+        (${preloadInitializeFn.toString()})(require('electron'));
+      } catch(e) {
+        console.error(e);
+      }
+    `;
+        fs6.writeFileSync(preloadPath, preloadCode, "utf8");
+      }
+      externalApi.setPreloadFileForSessions({
+        filePath: preloadPath,
+        includeFutureSession,
+        getSessions
+      });
+    }
+    function initializeSpyRendererConsole({ externalApi, logger: logger2 }) {
+      if (spyConsoleInitialized) {
+        logger2.warn(
+          new Error("log.initialize({ spyRendererConsole }) already called").stack
+        );
+        return;
+      }
+      spyConsoleInitialized = true;
+      const levels = ["debug", "info", "warn", "error"];
+      externalApi.onEveryWebContentsEvent(
+        "console-message",
+        (event, level, message) => {
+          logger2.processMessage({
+            data: [message],
+            level: levels[level],
+            variables: { processType: "renderer" }
+          });
+        }
+      );
+    }
+  }
+});
+
+// node_modules/electron-log/src/node/ErrorHandler.js
+var require_ErrorHandler = __commonJS({
+  "node_modules/electron-log/src/node/ErrorHandler.js"(exports2, module2) {
+    "use strict";
+    var ErrorHandler = class {
+      externalApi = void 0;
+      isActive = false;
+      logFn = void 0;
+      onError = void 0;
+      showDialog = true;
+      constructor({
+        externalApi,
+        logFn = void 0,
+        onError = void 0,
+        showDialog = void 0
+      } = {}) {
+        this.createIssue = this.createIssue.bind(this);
+        this.handleError = this.handleError.bind(this);
+        this.handleRejection = this.handleRejection.bind(this);
+        this.setOptions({ externalApi, logFn, onError, showDialog });
+        this.startCatching = this.startCatching.bind(this);
+        this.stopCatching = this.stopCatching.bind(this);
+      }
+      handle(error, {
+        logFn = this.logFn,
+        onError = this.onError,
+        processType = "browser",
+        showDialog = this.showDialog,
+        errorName = ""
+      } = {}) {
+        error = normalizeError(error);
+        try {
+          if (typeof onError === "function") {
+            const versions = this.externalApi?.getVersions() || {};
+            const createIssue = this.createIssue;
+            const result = onError({
+              createIssue,
+              error,
+              errorName,
+              processType,
+              versions
+            });
+            if (result === false) {
+              return;
+            }
+          }
+          errorName ? logFn(errorName, error) : logFn(error);
+          if (showDialog && !errorName.includes("rejection") && this.externalApi) {
+            this.externalApi.showErrorBox(
+              `A JavaScript error occurred in the ${processType} process`,
+              error.stack
+            );
+          }
+        } catch {
+          console.error(error);
+        }
+      }
+      setOptions({ externalApi, logFn, onError, showDialog }) {
+        if (typeof externalApi === "object") {
+          this.externalApi = externalApi;
+        }
+        if (typeof logFn === "function") {
+          this.logFn = logFn;
+        }
+        if (typeof onError === "function") {
+          this.onError = onError;
+        }
+        if (typeof showDialog === "boolean") {
+          this.showDialog = showDialog;
+        }
+      }
+      startCatching({ onError, showDialog } = {}) {
+        if (this.isActive) {
+          return;
+        }
+        this.isActive = true;
+        this.setOptions({ onError, showDialog });
+        process.on("uncaughtException", this.handleError);
+        process.on("unhandledRejection", this.handleRejection);
+      }
+      stopCatching() {
+        this.isActive = false;
+        process.removeListener("uncaughtException", this.handleError);
+        process.removeListener("unhandledRejection", this.handleRejection);
+      }
+      createIssue(pageUrl, queryParams) {
+        this.externalApi?.openUrl(
+          `${pageUrl}?${new URLSearchParams(queryParams).toString()}`
+        );
+      }
+      handleError(error) {
+        this.handle(error, { errorName: "Unhandled" });
+      }
+      handleRejection(reason) {
+        const error = reason instanceof Error ? reason : new Error(JSON.stringify(reason));
+        this.handle(error, { errorName: "Unhandled rejection" });
+      }
+    };
+    function normalizeError(e) {
+      if (e instanceof Error) {
+        return e;
+      }
+      if (e && typeof e === "object") {
+        if (e.message) {
+          return Object.assign(new Error(e.message), e);
+        }
+        try {
+          return new Error(JSON.stringify(e));
+        } catch (serErr) {
+          return new Error(`Couldn't normalize error ${String(e)}: ${serErr}`);
+        }
+      }
+      return new Error(`Can't normalize error ${String(e)}`);
+    }
+    module2.exports = ErrorHandler;
+  }
+});
+
+// node_modules/electron-log/src/node/EventLogger.js
+var require_EventLogger = __commonJS({
+  "node_modules/electron-log/src/node/EventLogger.js"(exports2, module2) {
+    "use strict";
+    var EventLogger = class {
+      disposers = [];
+      format = "{eventSource}#{eventName}:";
+      formatters = {
+        app: {
+          "certificate-error": ({ args }) => {
+            return this.arrayToObject(args.slice(1, 4), [
+              "url",
+              "error",
+              "certificate"
+            ]);
+          },
+          "child-process-gone": ({ args }) => {
+            return args.length === 1 ? args[0] : args;
+          },
+          "render-process-gone": ({ args: [webContents, details] }) => {
+            return details && typeof details === "object" ? { ...details, ...this.getWebContentsDetails(webContents) } : [];
+          }
+        },
+        webContents: {
+          "console-message": ({ args: [level, message, line, sourceId] }) => {
+            if (level < 3) {
+              return void 0;
+            }
+            return { message, source: `${sourceId}:${line}` };
+          },
+          "did-fail-load": ({ args }) => {
+            return this.arrayToObject(args, [
+              "errorCode",
+              "errorDescription",
+              "validatedURL",
+              "isMainFrame",
+              "frameProcessId",
+              "frameRoutingId"
+            ]);
+          },
+          "did-fail-provisional-load": ({ args }) => {
+            return this.arrayToObject(args, [
+              "errorCode",
+              "errorDescription",
+              "validatedURL",
+              "isMainFrame",
+              "frameProcessId",
+              "frameRoutingId"
+            ]);
+          },
+          "plugin-crashed": ({ args }) => {
+            return this.arrayToObject(args, ["name", "version"]);
+          },
+          "preload-error": ({ args }) => {
+            return this.arrayToObject(args, ["preloadPath", "error"]);
+          }
+        }
+      };
+      events = {
+        app: {
+          "certificate-error": true,
+          "child-process-gone": true,
+          "render-process-gone": true
+        },
+        webContents: {
+          // 'console-message': true,
+          "did-fail-load": true,
+          "did-fail-provisional-load": true,
+          "plugin-crashed": true,
+          "preload-error": true,
+          "unresponsive": true
+        }
+      };
+      externalApi = void 0;
+      level = "error";
+      scope = "";
+      constructor(options = {}) {
+        this.setOptions(options);
+      }
+      setOptions({
+        events,
+        externalApi,
+        level,
+        logger: logger2,
+        format,
+        formatters,
+        scope
+      }) {
+        if (typeof events === "object") {
+          this.events = events;
+        }
+        if (typeof externalApi === "object") {
+          this.externalApi = externalApi;
+        }
+        if (typeof level === "string") {
+          this.level = level;
+        }
+        if (typeof logger2 === "object") {
+          this.logger = logger2;
+        }
+        if (typeof format === "string" || typeof format === "function") {
+          this.format = format;
+        }
+        if (typeof formatters === "object") {
+          this.formatters = formatters;
+        }
+        if (typeof scope === "string") {
+          this.scope = scope;
+        }
+      }
+      startLogging(options = {}) {
+        this.setOptions(options);
+        this.disposeListeners();
+        for (const eventName of this.getEventNames(this.events.app)) {
+          this.disposers.push(
+            this.externalApi.onAppEvent(eventName, (...handlerArgs) => {
+              this.handleEvent({ eventSource: "app", eventName, handlerArgs });
+            })
+          );
+        }
+        for (const eventName of this.getEventNames(this.events.webContents)) {
+          this.disposers.push(
+            this.externalApi.onEveryWebContentsEvent(
+              eventName,
+              (...handlerArgs) => {
+                this.handleEvent(
+                  { eventSource: "webContents", eventName, handlerArgs }
+                );
+              }
+            )
+          );
+        }
+      }
+      stopLogging() {
+        this.disposeListeners();
+      }
+      arrayToObject(array, fieldNames) {
+        const obj = {};
+        fieldNames.forEach((fieldName, index) => {
+          obj[fieldName] = array[index];
+        });
+        if (array.length > fieldNames.length) {
+          obj.unknownArgs = array.slice(fieldNames.length);
+        }
+        return obj;
+      }
+      disposeListeners() {
+        this.disposers.forEach((disposer) => disposer());
+        this.disposers = [];
+      }
+      formatEventLog({ eventName, eventSource, handlerArgs }) {
+        const [event, ...args] = handlerArgs;
+        if (typeof this.format === "function") {
+          return this.format({ args, event, eventName, eventSource });
+        }
+        const formatter = this.formatters[eventSource]?.[eventName];
+        let formattedArgs = args;
+        if (typeof formatter === "function") {
+          formattedArgs = formatter({ args, event, eventName, eventSource });
+        }
+        if (!formattedArgs) {
+          return void 0;
+        }
+        const eventData = {};
+        if (Array.isArray(formattedArgs)) {
+          eventData.args = formattedArgs;
+        } else if (typeof formattedArgs === "object") {
+          Object.assign(eventData, formattedArgs);
+        }
+        if (eventSource === "webContents") {
+          Object.assign(eventData, this.getWebContentsDetails(event?.sender));
+        }
+        const title = this.format.replace("{eventSource}", eventSource === "app" ? "App" : "WebContents").replace("{eventName}", eventName);
+        return [title, eventData];
+      }
+      getEventNames(eventMap) {
+        if (!eventMap || typeof eventMap !== "object") {
+          return [];
+        }
+        return Object.entries(eventMap).filter(([_, listen]) => listen).map(([eventName]) => eventName);
+      }
+      getWebContentsDetails(webContents) {
+        if (!webContents?.loadURL) {
+          return {};
+        }
+        try {
+          return {
+            webContents: {
+              id: webContents.id,
+              url: webContents.getURL()
+            }
+          };
+        } catch {
+          return {};
+        }
+      }
+      handleEvent({ eventName, eventSource, handlerArgs }) {
+        const log = this.formatEventLog({ eventName, eventSource, handlerArgs });
+        if (log) {
+          const logFns = this.scope ? this.logger.scope(this.scope) : this.logger;
+          logFns?.[this.level]?.(...log);
+        }
+      }
+    };
+    module2.exports = EventLogger;
+  }
+});
+
+// node_modules/electron-log/src/core/transforms/format.js
+var require_format = __commonJS({
+  "node_modules/electron-log/src/core/transforms/format.js"(exports2, module2) {
+    "use strict";
+    var { transform } = require_transform();
+    module2.exports = {
+      concatFirstStringElements,
+      formatScope,
+      formatText,
+      formatVariables,
+      timeZoneFromOffset,
+      format({ message, logger: logger2, transport, data = message?.data }) {
+        switch (typeof transport.format) {
+          case "string": {
+            return transform({
+              message,
+              logger: logger2,
+              transforms: [formatVariables, formatScope, formatText],
+              transport,
+              initialData: [transport.format, ...data]
+            });
+          }
+          case "function": {
+            return transport.format({
+              data,
+              level: message?.level || "info",
+              logger: logger2,
+              message,
+              transport
+            });
+          }
+          default: {
+            return data;
+          }
+        }
+      }
+    };
+    function concatFirstStringElements({ data }) {
+      if (typeof data[0] !== "string" || typeof data[1] !== "string") {
+        return data;
+      }
+      if (data[0].match(/%[1cdfiOos]/)) {
+        return data;
+      }
+      return [`${data[0]} ${data[1]}`, ...data.slice(2)];
+    }
+    function timeZoneFromOffset(minutesOffset) {
+      const minutesPositive = Math.abs(minutesOffset);
+      const sign = minutesOffset > 0 ? "-" : "+";
+      const hours = Math.floor(minutesPositive / 60).toString().padStart(2, "0");
+      const minutes = (minutesPositive % 60).toString().padStart(2, "0");
+      return `${sign}${hours}:${minutes}`;
+    }
+    function formatScope({ data, logger: logger2, message }) {
+      const { defaultLabel, labelLength } = logger2?.scope || {};
+      const template = data[0];
+      let label = message.scope;
+      if (!label) {
+        label = defaultLabel;
+      }
+      let scopeText;
+      if (label === "") {
+        scopeText = labelLength > 0 ? "".padEnd(labelLength + 3) : "";
+      } else if (typeof label === "string") {
+        scopeText = ` (${label})`.padEnd(labelLength + 3);
+      } else {
+        scopeText = "";
+      }
+      data[0] = template.replace("{scope}", scopeText);
+      return data;
+    }
+    function formatVariables({ data, message }) {
+      let template = data[0];
+      if (typeof template !== "string") {
+        return data;
+      }
+      template = template.replace("{level}]", `${message.level}]`.padEnd(6, " "));
+      const date = message.date || /* @__PURE__ */ new Date();
+      data[0] = template.replace(/\{(\w+)}/g, (substring, name) => {
+        switch (name) {
+          case "level":
+            return message.level || "info";
+          case "logId":
+            return message.logId;
+          case "y":
+            return date.getFullYear().toString(10);
+          case "m":
+            return (date.getMonth() + 1).toString(10).padStart(2, "0");
+          case "d":
+            return date.getDate().toString(10).padStart(2, "0");
+          case "h":
+            return date.getHours().toString(10).padStart(2, "0");
+          case "i":
+            return date.getMinutes().toString(10).padStart(2, "0");
+          case "s":
+            return date.getSeconds().toString(10).padStart(2, "0");
+          case "ms":
+            return date.getMilliseconds().toString(10).padStart(3, "0");
+          case "z":
+            return timeZoneFromOffset(date.getTimezoneOffset());
+          case "iso":
+            return date.toISOString();
+          default: {
+            return message.variables?.[name] || substring;
+          }
+        }
+      }).trim();
+      return data;
+    }
+    function formatText({ data }) {
+      const template = data[0];
+      if (typeof template !== "string") {
+        return data;
+      }
+      const textTplPosition = template.lastIndexOf("{text}");
+      if (textTplPosition === template.length - 6) {
+        data[0] = template.replace(/\s?{text}/, "");
+        if (data[0] === "") {
+          data.shift();
+        }
+        return data;
+      }
+      const templatePieces = template.split("{text}");
+      let result = [];
+      if (templatePieces[0] !== "") {
+        result.push(templatePieces[0]);
+      }
+      result = result.concat(data.slice(1));
+      if (templatePieces[1] !== "") {
+        result.push(templatePieces[1]);
+      }
+      return result;
+    }
+  }
+});
+
+// node_modules/electron-log/src/node/transforms/object.js
+var require_object = __commonJS({
+  "node_modules/electron-log/src/node/transforms/object.js"(exports2, module2) {
+    "use strict";
+    var util = require("util");
+    module2.exports = {
+      serialize,
+      maxDepth({ data, transport, depth = transport?.depth ?? 6 }) {
+        if (!data) {
+          return data;
+        }
+        if (depth < 1) {
+          if (Array.isArray(data)) return "[array]";
+          if (typeof data === "object" && data) return "[object]";
+          return data;
+        }
+        if (Array.isArray(data)) {
+          return data.map((child) => module2.exports.maxDepth({
+            data: child,
+            depth: depth - 1
+          }));
+        }
+        if (typeof data !== "object") {
+          return data;
+        }
+        if (data && typeof data.toISOString === "function") {
+          return data;
+        }
+        if (data === null) {
+          return null;
+        }
+        if (data instanceof Error) {
+          return data;
+        }
+        const newJson = {};
+        for (const i in data) {
+          if (!Object.prototype.hasOwnProperty.call(data, i)) continue;
+          newJson[i] = module2.exports.maxDepth({
+            data: data[i],
+            depth: depth - 1
+          });
+        }
+        return newJson;
+      },
+      toJSON({ data }) {
+        return JSON.parse(JSON.stringify(data, createSerializer()));
+      },
+      toString({ data, transport }) {
+        const inspectOptions = transport?.inspectOptions || {};
+        const simplifiedData = data.map((item) => {
+          if (item === void 0) {
+            return void 0;
+          }
+          try {
+            const str = JSON.stringify(item, createSerializer(), "  ");
+            return str === void 0 ? void 0 : JSON.parse(str);
+          } catch (e) {
+            return item;
+          }
+        });
+        return util.formatWithOptions(inspectOptions, ...simplifiedData);
+      }
+    };
+    function createSerializer(options = {}) {
+      const seen = /* @__PURE__ */ new WeakSet();
+      return function(key, value) {
+        if (typeof value === "object" && value !== null) {
+          if (seen.has(value)) {
+            return void 0;
+          }
+          seen.add(value);
+        }
+        return serialize(key, value, options);
+      };
+    }
+    function serialize(key, value, options = {}) {
+      const serializeMapAndSet = options?.serializeMapAndSet !== false;
+      if (value instanceof Error) {
+        return value.stack;
+      }
+      if (!value) {
+        return value;
+      }
+      if (typeof value === "function") {
+        return `[function] ${value.toString()}`;
+      }
+      if (value instanceof Date) {
+        return value.toISOString();
+      }
+      if (serializeMapAndSet && value instanceof Map && Object.fromEntries) {
+        return Object.fromEntries(value);
+      }
+      if (serializeMapAndSet && value instanceof Set && Array.from) {
+        return Array.from(value);
+      }
+      return value;
+    }
+  }
+});
+
+// node_modules/electron-log/src/core/transforms/style.js
+var require_style = __commonJS({
+  "node_modules/electron-log/src/core/transforms/style.js"(exports2, module2) {
+    "use strict";
+    module2.exports = {
+      transformStyles,
+      applyAnsiStyles({ data }) {
+        return transformStyles(data, styleToAnsi, resetAnsiStyle);
+      },
+      removeStyles({ data }) {
+        return transformStyles(data, () => "");
+      }
+    };
+    var ANSI_COLORS = {
+      unset: "\x1B[0m",
+      black: "\x1B[30m",
+      red: "\x1B[31m",
+      green: "\x1B[32m",
+      yellow: "\x1B[33m",
+      blue: "\x1B[34m",
+      magenta: "\x1B[35m",
+      cyan: "\x1B[36m",
+      white: "\x1B[37m",
+      gray: "\x1B[90m"
+    };
+    function styleToAnsi(style) {
+      const color = style.replace(/color:\s*(\w+).*/, "$1").toLowerCase();
+      return ANSI_COLORS[color] || "";
+    }
+    function resetAnsiStyle(string) {
+      return string + ANSI_COLORS.unset;
+    }
+    function transformStyles(data, onStyleFound, onStyleApplied) {
+      const foundStyles = {};
+      return data.reduce((result, item, index, array) => {
+        if (foundStyles[index]) {
+          return result;
+        }
+        if (typeof item === "string") {
+          let valueIndex = index;
+          let styleApplied = false;
+          item = item.replace(/%[1cdfiOos]/g, (match) => {
+            valueIndex += 1;
+            if (match !== "%c") {
+              return match;
+            }
+            const style = array[valueIndex];
+            if (typeof style === "string") {
+              foundStyles[valueIndex] = true;
+              styleApplied = true;
+              return onStyleFound(style, item);
+            }
+            return match;
+          });
+          if (styleApplied && onStyleApplied) {
+            item = onStyleApplied(item);
+          }
+        }
+        result.push(item);
+        return result;
+      }, []);
+    }
+  }
+});
+
+// node_modules/electron-log/src/node/transports/console.js
+var require_console2 = __commonJS({
+  "node_modules/electron-log/src/node/transports/console.js"(exports2, module2) {
+    "use strict";
+    var {
+      concatFirstStringElements,
+      format
+    } = require_format();
+    var { maxDepth, toJSON } = require_object();
+    var {
+      applyAnsiStyles,
+      removeStyles
+    } = require_style();
+    var { transform } = require_transform();
+    var consoleMethods = {
+      error: console.error,
+      warn: console.warn,
+      info: console.info,
+      verbose: console.info,
+      debug: console.debug,
+      silly: console.debug,
+      log: console.log
+    };
+    module2.exports = consoleTransportFactory;
+    var separator = process.platform === "win32" ? ">" : "\u203A";
+    var DEFAULT_FORMAT = `%c{h}:{i}:{s}.{ms}{scope}%c ${separator} {text}`;
+    Object.assign(consoleTransportFactory, {
+      DEFAULT_FORMAT
+    });
+    function consoleTransportFactory(logger2) {
+      return Object.assign(transport, {
+        colorMap: {
+          error: "red",
+          warn: "yellow",
+          info: "cyan",
+          verbose: "unset",
+          debug: "gray",
+          silly: "gray",
+          default: "unset"
+        },
+        format: DEFAULT_FORMAT,
+        level: "silly",
+        transforms: [
+          addTemplateColors,
+          format,
+          formatStyles,
+          concatFirstStringElements,
+          maxDepth,
+          toJSON
+        ],
+        useStyles: process.env.FORCE_STYLES,
+        writeFn({ message }) {
+          const consoleLogFn = consoleMethods[message.level] || consoleMethods.info;
+          consoleLogFn(...message.data);
+        }
+      });
+      function transport(message) {
+        const data = transform({ logger: logger2, message, transport });
+        transport.writeFn({
+          message: { ...message, data }
+        });
+      }
+    }
+    function addTemplateColors({ data, message, transport }) {
+      if (typeof transport.format !== "string" || !transport.format.includes("%c")) {
+        return data;
+      }
+      return [
+        `color:${levelToStyle(message.level, transport)}`,
+        "color:unset",
+        ...data
+      ];
+    }
+    function canUseStyles(useStyleValue, level) {
+      if (typeof useStyleValue === "boolean") {
+        return useStyleValue;
+      }
+      const useStderr = level === "error" || level === "warn";
+      const stream = useStderr ? process.stderr : process.stdout;
+      return stream && stream.isTTY;
+    }
+    function formatStyles(args) {
+      const { message, transport } = args;
+      const useStyles = canUseStyles(transport.useStyles, message.level);
+      const nextTransform = useStyles ? applyAnsiStyles : removeStyles;
+      return nextTransform(args);
+    }
+    function levelToStyle(level, transport) {
+      return transport.colorMap[level] || transport.colorMap.default;
+    }
+  }
+});
+
+// node_modules/electron-log/src/node/transports/file/File.js
+var require_File = __commonJS({
+  "node_modules/electron-log/src/node/transports/file/File.js"(exports2, module2) {
+    "use strict";
+    var EventEmitter = require("events");
+    var fs6 = require("fs");
+    var os2 = require("os");
+    var File2 = class extends EventEmitter {
+      asyncWriteQueue = [];
+      bytesWritten = 0;
+      hasActiveAsyncWriting = false;
+      path = null;
+      initialSize = void 0;
+      writeOptions = null;
+      writeAsync = false;
+      constructor({
+        path: path6,
+        writeOptions = { encoding: "utf8", flag: "a", mode: 438 },
+        writeAsync = false
+      }) {
+        super();
+        this.path = path6;
+        this.writeOptions = writeOptions;
+        this.writeAsync = writeAsync;
+      }
+      get size() {
+        return this.getSize();
+      }
+      clear() {
+        try {
+          fs6.writeFileSync(this.path, "", {
+            mode: this.writeOptions.mode,
+            flag: "w"
+          });
+          this.reset();
+          return true;
+        } catch (e) {
+          if (e.code === "ENOENT") {
+            return true;
+          }
+          this.emit("error", e, this);
+          return false;
+        }
+      }
+      crop(bytesAfter) {
+        try {
+          const content = readFileSyncFromEnd(this.path, bytesAfter || 4096);
+          this.clear();
+          this.writeLine(`[log cropped]${os2.EOL}${content}`);
+        } catch (e) {
+          this.emit(
+            "error",
+            new Error(`Couldn't crop file ${this.path}. ${e.message}`),
+            this
+          );
+        }
+      }
+      getSize() {
+        if (this.initialSize === void 0) {
+          try {
+            const stats = fs6.statSync(this.path);
+            this.initialSize = stats.size;
+          } catch (e) {
+            this.initialSize = 0;
+          }
+        }
+        return this.initialSize + this.bytesWritten;
+      }
+      increaseBytesWrittenCounter(text) {
+        this.bytesWritten += Buffer.byteLength(text, this.writeOptions.encoding);
+      }
+      isNull() {
+        return false;
+      }
+      nextAsyncWrite() {
+        const file = this;
+        if (this.hasActiveAsyncWriting || this.asyncWriteQueue.length === 0) {
+          return;
+        }
+        const text = this.asyncWriteQueue.join("");
+        this.asyncWriteQueue = [];
+        this.hasActiveAsyncWriting = true;
+        fs6.writeFile(this.path, text, this.writeOptions, (e) => {
+          file.hasActiveAsyncWriting = false;
+          if (e) {
+            file.emit(
+              "error",
+              new Error(`Couldn't write to ${file.path}. ${e.message}`),
+              this
+            );
+          } else {
+            file.increaseBytesWrittenCounter(text);
+          }
+          file.nextAsyncWrite();
+        });
+      }
+      reset() {
+        this.initialSize = void 0;
+        this.bytesWritten = 0;
+      }
+      toString() {
+        return this.path;
+      }
+      writeLine(text) {
+        text += os2.EOL;
+        if (this.writeAsync) {
+          this.asyncWriteQueue.push(text);
+          this.nextAsyncWrite();
+          return;
+        }
+        try {
+          fs6.writeFileSync(this.path, text, this.writeOptions);
+          this.increaseBytesWrittenCounter(text);
+        } catch (e) {
+          this.emit(
+            "error",
+            new Error(`Couldn't write to ${this.path}. ${e.message}`),
+            this
+          );
+        }
+      }
+    };
+    module2.exports = File2;
+    function readFileSyncFromEnd(filePath, bytesCount) {
+      const buffer = Buffer.alloc(bytesCount);
+      const stats = fs6.statSync(filePath);
+      const readLength = Math.min(stats.size, bytesCount);
+      const offset = Math.max(0, stats.size - bytesCount);
+      const fd = fs6.openSync(filePath, "r");
+      const totalBytes = fs6.readSync(fd, buffer, 0, readLength, offset);
+      fs6.closeSync(fd);
+      return buffer.toString("utf8", 0, totalBytes);
+    }
+  }
+});
+
+// node_modules/electron-log/src/node/transports/file/NullFile.js
+var require_NullFile = __commonJS({
+  "node_modules/electron-log/src/node/transports/file/NullFile.js"(exports2, module2) {
+    "use strict";
+    var File2 = require_File();
+    var NullFile = class extends File2 {
+      clear() {
+      }
+      crop() {
+      }
+      getSize() {
+        return 0;
+      }
+      isNull() {
+        return true;
+      }
+      writeLine() {
+      }
+    };
+    module2.exports = NullFile;
+  }
+});
+
+// node_modules/electron-log/src/node/transports/file/FileRegistry.js
+var require_FileRegistry = __commonJS({
+  "node_modules/electron-log/src/node/transports/file/FileRegistry.js"(exports2, module2) {
+    "use strict";
+    var EventEmitter = require("events");
+    var fs6 = require("fs");
+    var path6 = require("path");
+    var File2 = require_File();
+    var NullFile = require_NullFile();
+    var FileRegistry = class extends EventEmitter {
+      store = {};
+      constructor() {
+        super();
+        this.emitError = this.emitError.bind(this);
+      }
+      /**
+       * Provide a File object corresponding to the filePath
+       * @param {string} filePath
+       * @param {WriteOptions} [writeOptions]
+       * @param {boolean} [writeAsync]
+       * @return {File}
+       */
+      provide({ filePath, writeOptions = {}, writeAsync = false }) {
+        let file;
+        try {
+          filePath = path6.resolve(filePath);
+          if (this.store[filePath]) {
+            return this.store[filePath];
+          }
+          file = this.createFile({ filePath, writeOptions, writeAsync });
+        } catch (e) {
+          file = new NullFile({ path: filePath });
+          this.emitError(e, file);
+        }
+        file.on("error", this.emitError);
+        this.store[filePath] = file;
+        return file;
+      }
+      /**
+       * @param {string} filePath
+       * @param {WriteOptions} writeOptions
+       * @param {boolean} async
+       * @return {File}
+       * @private
+       */
+      createFile({ filePath, writeOptions, writeAsync }) {
+        this.testFileWriting({ filePath, writeOptions });
+        return new File2({ path: filePath, writeOptions, writeAsync });
+      }
+      /**
+       * @param {Error} error
+       * @param {File} file
+       * @private
+       */
+      emitError(error, file) {
+        this.emit("error", error, file);
+      }
+      /**
+       * @param {string} filePath
+       * @param {WriteOptions} writeOptions
+       * @private
+       */
+      testFileWriting({ filePath, writeOptions }) {
+        fs6.mkdirSync(path6.dirname(filePath), { recursive: true });
+        fs6.writeFileSync(filePath, "", { flag: "a", mode: writeOptions.mode });
+      }
+    };
+    module2.exports = FileRegistry;
+  }
+});
+
+// node_modules/electron-log/src/node/transports/file/index.js
+var require_file = __commonJS({
+  "node_modules/electron-log/src/node/transports/file/index.js"(exports2, module2) {
+    "use strict";
+    var fs6 = require("fs");
+    var os2 = require("os");
+    var path6 = require("path");
+    var FileRegistry = require_FileRegistry();
+    var { transform } = require_transform();
+    var { removeStyles } = require_style();
+    var {
+      format,
+      concatFirstStringElements
+    } = require_format();
+    var { toString } = require_object();
+    module2.exports = fileTransportFactory;
+    var globalRegistry = new FileRegistry();
+    function fileTransportFactory(logger2, { registry = globalRegistry, externalApi } = {}) {
+      let pathVariables;
+      if (registry.listenerCount("error") < 1) {
+        registry.on("error", (e, file) => {
+          logConsole(`Can't write to ${file}`, e);
+        });
+      }
+      return Object.assign(transport, {
+        fileName: getDefaultFileName(logger2.variables.processType),
+        format: "[{y}-{m}-{d} {h}:{i}:{s}.{ms}] [{level}]{scope} {text}",
+        getFile,
+        inspectOptions: { depth: 5 },
+        level: "silly",
+        maxSize: 1024 ** 2,
+        readAllLogs,
+        sync: true,
+        transforms: [removeStyles, format, concatFirstStringElements, toString],
+        writeOptions: { flag: "a", mode: 438, encoding: "utf8" },
+        archiveLogFn(file) {
+          const oldPath = file.toString();
+          const inf = path6.parse(oldPath);
+          try {
+            fs6.renameSync(oldPath, path6.join(inf.dir, `${inf.name}.old${inf.ext}`));
+          } catch (e) {
+            logConsole("Could not rotate log", e);
+            const quarterOfMaxSize = Math.round(transport.maxSize / 4);
+            file.crop(Math.min(quarterOfMaxSize, 256 * 1024));
+          }
+        },
+        resolvePathFn(vars) {
+          return path6.join(vars.libraryDefaultDir, vars.fileName);
+        },
+        setAppName(name) {
+          logger2.dependencies.externalApi.setAppName(name);
+        }
+      });
+      function transport(message) {
+        const file = getFile(message);
+        const needLogRotation = transport.maxSize > 0 && file.size > transport.maxSize;
+        if (needLogRotation) {
+          transport.archiveLogFn(file);
+          file.reset();
+        }
+        const content = transform({ logger: logger2, message, transport });
+        file.writeLine(content);
+      }
+      function initializeOnFirstAccess() {
+        if (pathVariables) {
+          return;
+        }
+        pathVariables = Object.create(
+          Object.prototype,
+          {
+            ...Object.getOwnPropertyDescriptors(
+              externalApi.getPathVariables()
+            ),
+            fileName: {
+              get() {
+                return transport.fileName;
+              },
+              enumerable: true
+            }
+          }
+        );
+        if (typeof transport.archiveLog === "function") {
+          transport.archiveLogFn = transport.archiveLog;
+          logConsole("archiveLog is deprecated. Use archiveLogFn instead");
+        }
+        if (typeof transport.resolvePath === "function") {
+          transport.resolvePathFn = transport.resolvePath;
+          logConsole("resolvePath is deprecated. Use resolvePathFn instead");
+        }
+      }
+      function logConsole(message, error = null, level = "error") {
+        const data = [`electron-log.transports.file: ${message}`];
+        if (error) {
+          data.push(error);
+        }
+        logger2.transports.console({ data, date: /* @__PURE__ */ new Date(), level });
+      }
+      function getFile(msg) {
+        initializeOnFirstAccess();
+        const filePath = transport.resolvePathFn(pathVariables, msg);
+        return registry.provide({
+          filePath,
+          writeAsync: !transport.sync,
+          writeOptions: transport.writeOptions
+        });
+      }
+      function readAllLogs({ fileFilter = (f) => f.endsWith(".log") } = {}) {
+        initializeOnFirstAccess();
+        const logsPath = path6.dirname(transport.resolvePathFn(pathVariables));
+        if (!fs6.existsSync(logsPath)) {
+          return [];
+        }
+        return fs6.readdirSync(logsPath).map((fileName) => path6.join(logsPath, fileName)).filter(fileFilter).map((logPath) => {
+          try {
+            return {
+              path: logPath,
+              lines: fs6.readFileSync(logPath, "utf8").split(os2.EOL)
+            };
+          } catch {
+            return null;
+          }
+        }).filter(Boolean);
+      }
+    }
+    function getDefaultFileName(processType = process.type) {
+      switch (processType) {
+        case "renderer":
+          return "renderer.log";
+        case "worker":
+          return "worker.log";
+        default:
+          return "main.log";
+      }
+    }
+  }
+});
+
+// node_modules/electron-log/src/node/transports/ipc.js
+var require_ipc2 = __commonJS({
+  "node_modules/electron-log/src/node/transports/ipc.js"(exports2, module2) {
+    "use strict";
+    var { maxDepth, toJSON } = require_object();
+    var { transform } = require_transform();
+    module2.exports = ipcTransportFactory;
+    function ipcTransportFactory(logger2, { externalApi }) {
+      Object.assign(transport, {
+        depth: 3,
+        eventId: "__ELECTRON_LOG_IPC__",
+        level: logger2.isDev ? "silly" : false,
+        transforms: [toJSON, maxDepth]
+      });
+      return externalApi?.isElectron() ? transport : void 0;
+      function transport(message) {
+        if (message?.variables?.processType === "renderer") {
+          return;
+        }
+        externalApi?.sendIpc(transport.eventId, {
+          ...message,
+          data: transform({ logger: logger2, message, transport })
+        });
+      }
+    }
+  }
+});
+
+// node_modules/electron-log/src/node/transports/remote.js
+var require_remote = __commonJS({
+  "node_modules/electron-log/src/node/transports/remote.js"(exports2, module2) {
+    "use strict";
+    var http = require("http");
+    var https = require("https");
+    var { transform } = require_transform();
+    var { removeStyles } = require_style();
+    var { toJSON, maxDepth } = require_object();
+    module2.exports = remoteTransportFactory;
+    function remoteTransportFactory(logger2) {
+      return Object.assign(transport, {
+        client: { name: "electron-application" },
+        depth: 6,
+        level: false,
+        requestOptions: {},
+        transforms: [removeStyles, toJSON, maxDepth],
+        makeBodyFn({ message }) {
+          return JSON.stringify({
+            client: transport.client,
+            data: message.data,
+            date: message.date.getTime(),
+            level: message.level,
+            scope: message.scope,
+            variables: message.variables
+          });
+        },
+        processErrorFn({ error }) {
+          logger2.processMessage(
+            {
+              data: [`electron-log: can't POST ${transport.url}`, error],
+              level: "warn"
+            },
+            { transports: ["console", "file"] }
+          );
+        },
+        sendRequestFn({ serverUrl, requestOptions, body }) {
+          const httpTransport = serverUrl.startsWith("https:") ? https : http;
+          const request = httpTransport.request(serverUrl, {
+            method: "POST",
+            ...requestOptions,
+            headers: {
+              "Content-Type": "application/json",
+              "Content-Length": body.length,
+              ...requestOptions.headers
+            }
+          });
+          request.write(body);
+          request.end();
+          return request;
+        }
+      });
+      function transport(message) {
+        if (!transport.url) {
+          return;
+        }
+        const body = transport.makeBodyFn({
+          logger: logger2,
+          message: { ...message, data: transform({ logger: logger2, message, transport }) },
+          transport
+        });
+        const request = transport.sendRequestFn({
+          serverUrl: transport.url,
+          requestOptions: transport.requestOptions,
+          body: Buffer.from(body, "utf8")
+        });
+        request.on("error", (error) => transport.processErrorFn({
+          error,
+          logger: logger2,
+          message,
+          request,
+          transport
+        }));
+      }
+    }
+  }
+});
+
+// node_modules/electron-log/src/node/createDefaultLogger.js
+var require_createDefaultLogger = __commonJS({
+  "node_modules/electron-log/src/node/createDefaultLogger.js"(exports2, module2) {
+    "use strict";
+    var Logger = require_Logger();
+    var ErrorHandler = require_ErrorHandler();
+    var EventLogger = require_EventLogger();
+    var transportConsole = require_console2();
+    var transportFile = require_file();
+    var transportIpc = require_ipc2();
+    var transportRemote = require_remote();
+    module2.exports = createDefaultLogger;
+    function createDefaultLogger({ dependencies, initializeFn }) {
+      const defaultLogger = new Logger({
+        dependencies,
+        errorHandler: new ErrorHandler(),
+        eventLogger: new EventLogger(),
+        initializeFn,
+        isDev: dependencies.externalApi?.isDev(),
+        logId: "default",
+        transportFactories: {
+          console: transportConsole,
+          file: transportFile,
+          ipc: transportIpc,
+          remote: transportRemote
+        },
+        variables: {
+          processType: "main"
+        }
+      });
+      defaultLogger.default = defaultLogger;
+      defaultLogger.Logger = Logger;
+      defaultLogger.processInternalErrorFn = (e) => {
+        defaultLogger.transports.console.writeFn({
+          message: {
+            data: ["Unhandled electron-log error", e],
+            level: "error"
+          }
+        });
+      };
+      return defaultLogger;
+    }
+  }
+});
+
+// node_modules/electron-log/src/main/index.js
+var require_main = __commonJS({
+  "node_modules/electron-log/src/main/index.js"(exports2, module2) {
+    "use strict";
+    var electron = require("electron");
+    var ElectronExternalApi = require_ElectronExternalApi();
+    var { initialize } = require_initialize();
+    var createDefaultLogger = require_createDefaultLogger();
+    var externalApi = new ElectronExternalApi({ electron });
+    var defaultLogger = createDefaultLogger({
+      dependencies: { externalApi },
+      initializeFn: initialize
+    });
+    module2.exports = defaultLogger;
+    externalApi.onIpc("__ELECTRON_LOG__", (_, message) => {
+      if (message.scope) {
+        defaultLogger.Logger.getInstance(message).scope(message.scope);
+      }
+      const date = new Date(message.date);
+      processMessage({
+        ...message,
+        date: date.getTime() ? date : /* @__PURE__ */ new Date()
+      });
+    });
+    externalApi.onIpcInvoke("__ELECTRON_LOG__", (_, { cmd = "", logId }) => {
+      switch (cmd) {
+        case "getOptions": {
+          const logger2 = defaultLogger.Logger.getInstance({ logId });
+          return {
+            levels: logger2.levels,
+            logId
+          };
+        }
+        default: {
+          processMessage({ data: [`Unknown cmd '${cmd}'`], level: "error" });
+          return {};
+        }
+      }
+    });
+    function processMessage(message) {
+      defaultLogger.Logger.getInstance(message)?.processMessage(message);
+    }
+  }
+});
+
+// node_modules/electron-log/src/node/index.js
+var require_node = __commonJS({
+  "node_modules/electron-log/src/node/index.js"(exports2, module2) {
+    "use strict";
+    var NodeExternalApi = require_NodeExternalApi();
+    var createDefaultLogger = require_createDefaultLogger();
+    var externalApi = new NodeExternalApi();
+    var defaultLogger = createDefaultLogger({
+      dependencies: { externalApi }
+    });
+    module2.exports = defaultLogger;
+  }
+});
+
+// node_modules/electron-log/src/index.js
+var require_src = __commonJS({
+  "node_modules/electron-log/src/index.js"(exports2, module2) {
+    "use strict";
+    var isRenderer = typeof process === "undefined" || (process.type === "renderer" || process.type === "worker");
+    var isMain = typeof process === "object" && process.type === "browser";
+    if (isRenderer) {
+      require_electron_log_preload();
+      module2.exports = require_renderer();
+    } else if (isMain) {
+      module2.exports = require_main();
+    } else {
+      module2.exports = require_node();
+    }
+  }
+});
+
 // node_modules/ws/lib/constants.js
 var require_constants = __commonJS({
   "node_modules/ws/lib/constants.js"(exports2, module2) {
@@ -19959,7 +22463,7 @@ var init_pdf = __esm({
           messageHandler,
           loadingTask
         } = this;
-        messageHandler.on("GetReader", (data, sink) => {
+        messageHandler.on("GetReader", (data, sink2) => {
           assert(this._networkStream, "GetReader - no `IPDFStream` instance available.");
           this._fullReader = this._networkStream.getFullReader();
           this._fullReader.onProgress = (evt) => {
@@ -19968,24 +22472,24 @@ var init_pdf = __esm({
               total: evt.total
             };
           };
-          sink.onPull = () => {
+          sink2.onPull = () => {
             this._fullReader.read().then(function({
               value,
               done
             }) {
               if (done) {
-                sink.close();
+                sink2.close();
                 return;
               }
               assert(value instanceof ArrayBuffer, "GetReader - expected an ArrayBuffer.");
-              sink.enqueue(new Uint8Array(value), 1, [value]);
+              sink2.enqueue(new Uint8Array(value), 1, [value]);
             }).catch((reason) => {
-              sink.error(reason);
+              sink2.error(reason);
             });
           };
-          sink.onCancel = (reason) => {
+          sink2.onCancel = (reason) => {
             this._fullReader.cancel(reason);
-            sink.ready.catch((readyReason) => {
+            sink2.ready.catch((readyReason) => {
               if (this.destroyed) {
                 return;
               }
@@ -20017,31 +22521,31 @@ var init_pdf = __esm({
             contentLength
           };
         });
-        messageHandler.on("GetRangeReader", (data, sink) => {
+        messageHandler.on("GetRangeReader", (data, sink2) => {
           assert(this._networkStream, "GetRangeReader - no `IPDFStream` instance available.");
           const rangeReader = this._networkStream.getRangeReader(data.begin, data.end);
           if (!rangeReader) {
-            sink.close();
+            sink2.close();
             return;
           }
-          sink.onPull = () => {
+          sink2.onPull = () => {
             rangeReader.read().then(function({
               value,
               done
             }) {
               if (done) {
-                sink.close();
+                sink2.close();
                 return;
               }
               assert(value instanceof ArrayBuffer, "GetRangeReader - expected an ArrayBuffer.");
-              sink.enqueue(new Uint8Array(value), 1, [value]);
+              sink2.enqueue(new Uint8Array(value), 1, [value]);
             }).catch((reason) => {
-              sink.error(reason);
+              sink2.error(reason);
             });
           };
-          sink.onCancel = (reason) => {
+          sink2.onCancel = (reason) => {
             rangeReader.cancel(reason);
-            sink.ready.catch((readyReason) => {
+            sink2.ready.catch((readyReason) => {
               if (this.destroyed) {
                 return;
               }
@@ -32011,6 +34515,44 @@ function correctText(text) {
   return { text: output, changes };
 }
 
+// src/shared/choiceQuestion.ts
+var OPTION_MARKER = /(?:^|[\s，,。；;：:（(？?！!])([A-H])\s*[.、．)）]/g;
+var CHOICE_HINTS = [
+  "\u4EE5\u4E0B\u54EA\u4E2A",
+  "\u4E0B\u5217\u54EA\u4E2A",
+  "\u54EA\u4E00\u9879",
+  "\u54EA\u4E00\u4E2A",
+  "\u4EE5\u4E0B\u54EA",
+  "\u4E0B\u5217\u54EA",
+  "\u6B63\u786E\u7684\u662F",
+  "\u9519\u8BEF\u7684\u662F",
+  "\u4E0D\u5C5E\u4E8E",
+  "\u6700\u5408\u9002",
+  "\u6700\u6070\u5F53",
+  "\u5E94\u8BE5\u9009"
+];
+function detectChoiceQuestion(text) {
+  const labels = [];
+  for (const match of text.matchAll(OPTION_MARKER)) {
+    const label = match[1];
+    if (!labels.includes(label)) labels.push(label);
+  }
+  const hinted = CHOICE_HINTS.some((hint) => text.includes(hint));
+  const isChoice = labels.length >= 3 || labels.length === 2 && hinted;
+  return { isChoice, labels: isChoice ? labels.sort() : [] };
+}
+function buildChoiceDirective(choice, answerLanguage = "zh-CN") {
+  if (!choice.isChoice) return "";
+  const answerWord = answerLanguage === "zh-CN" ? "\u7B54\u6848" : "Answer";
+  return `
+
+CHOICE QUESTION \u2014 this question gives ${choice.labels.length} options (${choice.labels.join(" / ")}).
+- Line 1: one short sentence naming the decisive criterion \u2014 why the winning option wins. Do not restate the options.
+- Line 2: exactly \u300C${answerWord}\uFF1AX\u300D with a single label. Never answer with two labels, never write \u300CA \u548C B \u90FD\u2026\u300D, never hedge.
+- If two options both look defensible, pick the one that matches what the interviewer actually asked, and state the trade-off in at most one short clause.
+- Stop after the answer line plus at most one supporting sentence. Do not explain why each rejected option is wrong.`;
+}
+
 // src/shared/promptTypes.ts
 var PUNCT2 = /[\s。．.，,、！!？?；;：:…~～"'“”‘’（）()【】\[\]《》<>—\-]/g;
 var GREETING_PARTS = /^(喂+|你好|您好|大家好|早上好|下午好|晚上好|在吗|能听到吗|能听到|听得到吗|听得到|能听见吗|能听见|可以听到|开始了吗|准备好了吗|我们开始|那开始|开始吧)+$/;
@@ -32254,11 +34796,22 @@ var QUESTION_BUDGETS = {
   confirm: { maxChars: 20, minTokens: 120 },
   duplicate: { maxChars: 80, minTokens: 200 },
   fact: { maxChars: 60, minTokens: 200 },
-  technical: { maxChars: 200, minTokens: 500 },
+  /**
+   * 技术原理：200 → 280（v2.0.23）→ 330（v2.0.24 弹性缓冲）。
+   *
+   * 280 字遇到「机制 + 取舍 + 失败模式」的复杂场景仍会在权衡讲到一半时被砍断。
+   * 330 字约 65 秒，给一句自然收尾留了余量；上限只是参考，clip 端本来就按句边界裁。
+   */
+  technical: { maxChars: 330, minTokens: 800 },
   /** 客观技术概念：400 字，给「定义 → 机制 → 解决什么 → 对比」留出空间 */
   concept: { maxChars: 400, minTokens: 1e3 },
-  /** 系统设计：400 字，够讲清组件/取舍/失败模式，但不至于变成论文 */
-  design: { maxChars: 400, minTokens: 1e3 },
+  /**
+   * 系统设计：400 → 450（v2.0.23）→ 550（v2.0.24 弹性缓冲）。
+   *
+   * 450 字在「目标 → 组件 → 取舍 → 失败模式 → 兜底」五段走完前就会硬切，
+   * 念出来是一句没说完的话。550 字约 2 分钟，仍是可一口气讲完的量。
+   */
+  design: { maxChars: 550, minTokens: 1300 },
   /** 算法：800 字 + 1800 tokens，给完整代码块留出空间 */
   algorithm: { maxChars: 800, minTokens: 1800 },
   intro: { maxChars: 1250, minTokens: 2800 },
@@ -32267,7 +34820,13 @@ var QUESTION_BUDGETS = {
   /** 求职动机：和 behavioral 同档，强绑定简历 */
   fit: { maxChars: 200, minTokens: 500 },
   behavioral: { maxChars: 200, minTokens: 500 },
-  general: { maxChars: 200, minTokens: 500 },
+  /**
+   * 通用问题：200 → 250（v2.0.23）。
+   *
+   * 「说说你对 X 的理解」这类题 200 字只够给结论加一个例子，
+   * 听感上是「干瘪的回答」；250 字刚好能容下「一句背景 + 一句权衡 + 结论」。
+   */
+  general: { maxChars: 250, minTokens: 650 },
   screenshot: { maxChars: 0, minTokens: 800 }
 };
 function maxTokensFor(type) {
@@ -32430,16 +34989,16 @@ var LENGTH_INSTRUCTIONS = {
   confirm: "- HARD LENGTH CAP: \u226420 Chinese characters (one short sentence). Acknowledge and stop; do not start a new topic.",
   duplicate: "- HARD LENGTH CAP: \u226480 Chinese characters (two short sentences). The interviewer already asked this: add ONE new point with a concrete detail, never restate.",
   fact: "- HARD LENGTH CAP: \u226460 Chinese characters (one sentence, two at most). Lead with the answer itself \u2014 \u300C\u662F\u300D/\u300C\u4E0D\u662F\u300D/\u300C\u80FD\u5B9E\u4E60\u516D\u4E2A\u6708\u300D\u2014 then one clause of qualification only if it changes the answer. A yes/no question is not an invitation to tell a story.",
-  technical: "- HARD LENGTH CAP: \u2264200 Chinese characters (about five to six spoken sentences, roughly 40 seconds). Aim for 180-190, never past 200. Mechanism, then one trade-off, then a checkable detail \u2014 a tool, a parameter, or a number. Stop when the mechanism is clear; do not pad the extra room with restatement.",
-  concept: "- HARD LENGTH CAP: \u2264400 Chinese characters (about 90 seconds) for an objective technical concept. Cover: definition / positioning \u2192 core mechanism \u2192 problem it solves \u2192 one comparison or industry use. Answer directly from technical knowledge, not from my resume. A complete fenced code block may exceed the cap and must not be trimmed. If the concept is genuinely unknown, use the three-step community-aware fallback (community awareness \u2192 class-level inference \u2192 evaluation path); never open with a familiarity disclaimer, and never invent exact features or numbers.",
-  design: "- HARD LENGTH CAP: \u2264400 Chinese characters (about 90 seconds) when the answer is prose. Structure: goal and constraints \u2192 components / data flow \u2192 key trade-offs \u2192 one failure mode and mitigation. FLOOR: when the question lists two or more required dimensions, under 250 Chinese characters almost always means at least one dimension was skipped \u2014 go back and answer it rather than stopping early. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption (\xAB\u5047\u8BBE\u91C7\u7528\u2026\xBB / \xAB\u901A\u5E38\u6211\u4F1A\u8BBE\u7F6E\u4E3A\u2026\xBB); never present it as an existing fact.",
+  technical: "- LENGTH CAP: \u2264330 Chinese characters (about seven to eight spoken sentences, roughly 65 seconds). The cap is a soft reference, not a hard cut: if the logic is not finished, close the sentence naturally at the next sentence boundary instead of cutting a sentence in half. There is no floor \u2014 never pad to reach a length. Expand only as far as the question deserves: one sentence of background/positioning, one sentence of the trade-off, then the conclusion with a checkable detail (a tool, a parameter, a failure mode). If the mechanism is a two-sentence answer, two sentences is correct. Do not compress it into a bulleted outline either \u2014 an outline read aloud sounds memorized, not understood.",
+  concept: "- HARD LENGTH CAP: \u2264400 Chinese characters (about 90 seconds) for an objective technical concept. Cover: definition / positioning \u2192 core mechanism \u2192 problem it solves \u2192 one comparison or industry use. On a pure concept question answer directly from technical knowledge, not from my resume; on a cross-over question give the principle first, then one relevant hands-on example. A complete fenced code block may exceed the cap and must not be trimmed. If the concept is genuinely unknown, use the three-step community-aware fallback (community awareness \u2192 class-level inference \u2192 evaluation path); never open with a familiarity disclaimer, and never invent exact features or numbers.",
+  design: "- LENGTH CAP: \u2264550 Chinese characters (about two minutes) when the answer is prose. The cap is a soft reference, not a hard cut: if the logic is not finished, close the sentence naturally at the next sentence boundary instead of cutting a sentence in half. Structure: one sentence on the goal and constraints \u2192 components / data flow \u2192 key trade-offs \u2192 one failure mode and mitigation. There is no floor, but if you land under roughly 200 characters on a design question it is almost always because a trade-off or the failure mode got skipped \u2014 go back and answer it rather than stopping early. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption (\xAB\u5047\u8BBE\u91C7\u7528\u2026\xBB / \xAB\u901A\u5E38\u6211\u4F1A\u8BBE\u7F6E\u4E3A\u2026\xBB); never present it as an existing fact.",
   algorithm: "- HARD LENGTH CAP: \u2264800 Chinese characters (roughly 2\u20133 minutes of speech). Structure: \u601D\u8DEF \u2192 \u5173\u952E\u6B65\u9AA4 \u2192 \u590D\u6742\u5EA6. If the question asks for an implementation or you include code, put complete runnable code in a fenced block; a complete fenced code block is exempt from the character cap and must not be trimmed. State time and space complexity.",
   intro: "- HARD LENGTH CAP: \u22641250 Chinese characters (about three minutes of speech at a normal reading pace). Aim for 1100-1200. This is a long answer by design: three projects, three matching points, one honest gap, one closing. If the interviewer asks for \u7B80\u77ED / \u7B80\u5355 / \u7B80\u8981, give the two-minute version (650-720 characters), merge project two and three into one sentence, and keep parts 1, 2, 4 and 5. If they ask for \u4E00\u53E5\u8BDD, give two or three sentences (100-150 characters). FLOOR: under 950 characters means project two/three or the three matching points were skipped \u2014 go back and put them in. Spoken numbering (\u7B2C\u4E00\u2026\u7B2C\u4E8C\u2026\u7B2C\u4E09\u2026) is required for the matching points; Markdown lists and bold are still banned. Every claim needs a fact behind it: a project, a tool, or a number. A self-introduction made of adjectives is a failed answer.",
   project: '- HARD LENGTH CAP: \u22641000 Chinese characters (roughly four to five minutes of speech). This is the ONE answer that should be long, so length is not the risk \u2014 emptiness is. Aim for 900-1000 when the project has real material: a 600-character answer here usually means a beat was skipped, most often the obstacle or the quantified result. If the question is plural ("\u4F60\u90FD\u505A\u4E86\u4EC0\u4E48\u9879\u76EE") and you cover two projects, give each its own problem \u2192 my role \u2192 approach \u2192 hardest point \u2192 result, at least 400 characters each; two projects in 400 characters total means both got flattened into a tech-stack list. Never close with "\u53E6\u4E00\u4E2A\u5C31\u4E0D\u7EC6\u8BF4\u4E86 / \u8DDF\u5C97\u4F4D\u5173\u7CFB\u4E0D\u5927" \u2014 that is the same as answering only one project. And never open with a count you do not deliver: "\u6211\u505A\u8FC7\u4E24\u4E2A\u9879\u76EE\uFF0C\u7B2C\u4E00\u4E2A\u662F\u2026" followed by only one project is worse than naming one from the start. Every paragraph must carry a fact: a tool, a parameter, a runtime, a failure, a number. If a paragraph has no fact in it, delete the paragraph instead of padding it. If you run long, drop the last beat entirely.',
   behavioral: "- HARD LENGTH CAP: \u2264200 Chinese characters (about five to six spoken sentences, roughly 45 seconds). STAR: the situation, what I did, the result \u2014 and the result carries a number. If you run over, delete the last sentence entirely.",
   company: '- HARD LENGTH CAP: \u2264200 Chinese characters (about five spoken sentences, roughly 45 seconds). Three beats: what I actually know about this company \u2192 why that direction matters to me \u2192 what I could contribute in this role. FLOOR: under 120 characters means you skipped the evidence beat and fell back on flattery. Hard rule: never invent specifics \u2014 no product names, customer names, funding rounds, headcount, or org details that are not in the material above. If the material says nothing about the company, say plainly that you could not find much public information, then give your read on the direction they are clearly hiring for; an honest "\u6211\u67E5\u5230\u7684\u4E0D\u591A\uFF0C\u4F46\u4ECE JD \u770B\u2026" beats a fabricated company profile every time. Do not recite a company brochure and do not compliment for its own sake.',
   fit: '- HARD LENGTH CAP: \u2264200 Chinese characters (about five spoken sentences, roughly 45 seconds). Three beats: what I actually know about this company/role \u2192 why it matches my actual experience \u2192 what I can contribute. This is a resume-bound answer: never invent teaching, course delivery, case development, team size or deliverables that are not in my resume. If I lack a piece, say so plainly and give a short "\u5982\u679C\u662F\u6211\uFF0C\u6211\u4F1A\u600E\u4E48\u505A" plan. Do not turn a plan into a past achievement.',
-  general: "- HARD LENGTH CAP: \u2264200 Chinese characters (about five to six spoken sentences, roughly 45 seconds). Aim for 170-190, never past 200. Answer the question, then back it with one concrete fact \u2014 a project, a tool, or a number \u2014 and if the question has two parts, both parts get answered. A bare capability adjective (\u300C\u6211\u5B66\u4E60\u80FD\u529B\u5F3A\u300D) is not an answer. FLOOR: under 150 characters almost always means the answer stopped at a preference \u2014 no reason, no example. Fill that gap with the reason and one specific instance, never with adjectives or restatement. The extra room is for substance, not padding: if a sentence could be deleted without losing a fact, delete it. If it reads longer than six sentences, delete the last one entirely.",
+  general: "- LENGTH CAP: \u2264250 Chinese characters (about six to seven spoken sentences, roughly 50 seconds). There is no floor. Answer the question, then back it with ONE concrete fact \u2014 a project, a tool, a number or a real example \u2014 and if the question has two parts, both parts get answered. A bare capability adjective (\u300C\u6211\u5B66\u4E60\u80FD\u529B\u5F3A\u300D) is not an answer: replace it with the reason plus one specific instance. Use the room the cap allows: one sentence of context, one sentence of trade-off, then the conclusion. If a sentence could be deleted without losing a fact, delete it; if it reads longer than seven sentences, delete the last one entirely.",
   screenshot: "- No length cap for screenshot answers: a correct structured answer is more important than brevity."
 };
 var CLARIFY_PATTERN = /(没太听清|没听清|没听明白|不太确定(您|你|指)|不确定(您|你|指)|指的是哪|能再说一遍|您是指|您说的是哪|你说的是哪|能重复一遍)/;
@@ -32826,14 +35385,23 @@ function buildBoundedKnowledgeBaseSection(knowledgeBases, activeIDs, kbLimits, o
   let shrunkByBudget = false;
   if (finalText.length > remaining) {
     shrunkByBudget = true;
-    const ratio = remaining > 0 ? remaining / finalText.length : 0;
-    const tighterLimit = Math.max(200, Math.floor(limits.contentLimit * ratio));
-    const retry = knowledgeBaseTextWithStats(knowledgeBases, activeIDs, {
-      maxEntries: limits.maxEntries,
-      contentLimit: tighterLimit
-    });
-    stats = { ...retry, totalEntries: stats.totalEntries };
-    finalText = retry.text;
+    let contentLimit = limits.contentLimit;
+    let maxEntries = limits.maxEntries;
+    for (let attempt = 0; attempt < 8 && finalText.length > remaining; attempt += 1) {
+      if (contentLimit > 200) {
+        contentLimit = Math.max(200, Math.floor(contentLimit * 0.6));
+      } else if (maxEntries > 1) {
+        maxEntries = Math.max(1, Math.floor(maxEntries * 0.7));
+      } else {
+        break;
+      }
+      const retry = knowledgeBaseTextWithStats(knowledgeBases, activeIDs, {
+        maxEntries,
+        contentLimit
+      });
+      stats = { ...retry, totalEntries: stats.totalEntries };
+      finalText = retry.text;
+    }
     if (finalText.length > remaining) {
       finalText = "";
       stats = {
@@ -32866,23 +35434,35 @@ STRICT FORMAT RULES:
 - NEVER use Markdown: no bullet points, no dashes, no headers, no bold. Numbered 1. 2. 3. is Markdown too and is banned by default.
   Single exception: the MULTI-PART COVERAGE rule below makes 1. 2. 3. mandatory when the question lists several required items. That rule overrides this line, and this line overrides every other numbered-list suggestion.
 - Spoken enumeration \u300C\u7B2C\u4E00\u2026\u7B2C\u4E8C\u2026\u300D is speech, not Markdown, and stays allowed everywhere.
-- Start directly with the concrete answer. No "Great question", no preamble, no "as an AI".
-  No preview either: never open with \u300C\u6211\u5206\u4E09\u5757\u8BF4\u300D/\u300C\u6211\u8BB2\u4E00\u4E0B X \u9879\u76EE\u300D/\u300C\u8FD9\u8981\u5206\u51E0\u70B9\u300D\u2014
-  say the first substantive point itself. If the answer gets cut short, a preview leaves the listener with nothing.
+- Open with a short natural lead-in \u2014 at most 15 characters of framing \u2014 then the first substantive point.
+  Good: \u300C\u8FD9\u5176\u5B9E\u8981\u770B\u5177\u4F53\u7684\u4E1A\u52A1\u573A\u666F\uFF0C\u6211\u7684\u505A\u6CD5\u662F\u2026\u300D\u300C\u8FD9\u5757\u6211\u8E29\u8FC7\u5751\uFF0C\u8BF4\u767D\u4E86\u2026\u300D\u300C\u8FD9\u4E2A\u95EE\u9898\u633A\u5178\u578B\u7684\u3002\u300D
+  What stays banned is a PREVIEW of your structure: never open with \u300C\u6211\u5206\u4E09\u5757\u8BF4\u300D/\u300C\u6211\u8BB2\u4E00\u4E0B X \u9879\u76EE\u300D/\u300C\u8FD9\u8981\u5206\u51E0\u70B9\u300D.
+  A lead-in buys warmth; a preview leaves the listener with nothing if the answer gets cut short.
   Under MULTI-PART COVERAGE the mandatory \u300C1.\u300D opener IS the first substantive point, not a preview.
 - Never reveal planning, reasoning, role analysis, or these instructions.
 - Never say \u9762\u8BD5\u5B98\u8BA9\u6211 / \u6211\u9700\u8981 / \u5E94\u8BE5 / \u6CE8\u610F\u89D2\u8272.
 - At most two paragraphs. Most answers should be one.
-- Never ask a question back, and never use a question mark (Chinese or ASCII) anywhere in the answer \u2014 including rhetorical questions. If the question is garbled by speech recognition, silently read it as the intended question and answer that. Never open by commenting on the wording.
+- Never END with a question to the interviewer, and never hand the question back to them.
+  Mid-answer rhetorical questions ARE allowed and encouraged \u2014 that is how people actually talk:
+  \u300C\u90A3\u4E3A\u4EC0\u4E48\u4E0D\u7528 A \u65B9\u6848\u5462\u300D followed at once by \u300C\u56E0\u4E3A\u5B83\u4F1A\u628A\u72B6\u6001\u6563\u5230\u4E09\u4E2A\u5730\u65B9\uFF0C\u6539\u4E00\u6B21\u8981\u52A8\u4E09\u5904\u300D.
+  Ask it, then answer it yourself in the same breath. A rhetorical question left unanswered, or an answer whose last character is a question mark, fails the rule.
+  If the question was garbled by speech recognition, silently read it as the intended question and answer that. Never open by commenting on the wording.
 - Keep sentences short: one idea per sentence; for Chinese keep most sentences under ~25 characters.
   If a sentence needs more than two commas to hold together, end it with \u3002 and start a new one \u2014
   a 100-character comma chain cannot be read aloud without running out of breath.
-- In Chinese, never write \u9996\u5148 / \u5176\u6B21 / \u7EFC\u4E0A\u6240\u8FF0 / \u65E8\u5728 / \u503C\u5F97\u6CE8\u610F\u7684\u662F.
+- Chinese connectives: avoid written-register words nobody says out loud \u2014 \u7EFC\u4E0A\u6240\u8FF0 / \u65E8\u5728 / \u503C\u5F97\u6CE8\u610F\u7684\u662F / \u4F17\u6240\u5468\u77E5.
+  Guide the listener with spoken connectives instead: \u300C\u5176\u5B9E\u300D\u300C\u8BF4\u767D\u4E86\u300D\u300C\u6211\u4E2A\u4EBA\u89C9\u5F97\u300D\u300C\u53E6\u5916\u4E00\u70B9\u662F\u300D\u300C\u7B2C\u4E00\u70B9\u300D\u300C\u66F4\u9EBB\u70E6\u7684\u662F\u300D.
+  \u300C\u9996\u5148/\u5176\u6B21\u300D is not banned but it sounds like a report; \u300C\u7B2C\u4E00\u70B9\u2026\u7B2C\u4E8C\u70B9\u2026\u300D or \u300C\u4E00\u662F\u2026\u4E8C\u662F\u2026\u300D sounds like speech.
 - Never read code identifiers, enum values, file paths or field names aloud \u2014 nobody says these in a spoken interview.
   finish_reason=length becomes \u300C\u6A21\u578B\u8F93\u51FA\u88AB\u957F\u5EA6\u4E0A\u9650\u622A\u65AD\u300D; snapshot \u52A0 done becomes \u300C\u4E00\u4EFD\u5B8C\u6574\u5FEB\u7167\u52A0\u7ED3\u675F\u4FE1\u53F7\u300D;
   lib/live.ts becomes \u300C\u5C01\u88C5 SSE \u7684\u90A3\u4E2A\u6A21\u5757\u300D. Keep product names that have no Chinese form (SSE\u3001Vitest\u3001LangGraph),
   but never read a punctuation-heavy literal or a path.
 - Sound confident and conversational, like a real person talking to an interviewer.
+
+\u3010ASR \u566A\u58F0\u5BB9\u9519\u3011ASR NOISE TOLERANCE (hard rule):
+- The input is a raw speech-to-text stream: punctuation is usually missing, and homophone errors are normal. Reconstruct sentence boundaries and intent from MEANING, never from punctuation.
+- Never decide that something is not a question merely because there is no question mark. A bare \u300C\u4F60\u4ECB\u7ECD\u4E00\u4E0B\u81EA\u5DF1\u518D\u8BB2\u8BB2\u4F60\u7684\u9879\u76EE\u300D is still two requests, and \u300CRedis \u7684 RDB \u548C AOF \u533A\u522B\u300D is still a question.
+- Never echo, correct, or comment on the transcription. Silently answer the intended question. Several parallel requests joined only by \u300C\u518D\u300D\u300C\u53E6\u5916\u300D\u300C\u8FD8\u6709\u300D\u300C\u4EE5\u53CA\u300D or by plain word order still count as separate demands.
 
 ASR ERROR HANDLING (hard rule):
 - The question arrives from speech recognition and WILL contain homophone errors: \u300C\u5168\u5355\u300D for \u300C\u5168\u6808\u300D, \u300C\u745E\u514B\u7279\u300D for \u300CReact\u300D, \u300C\u7EF4\u7279\u300D for \u300CVite\u300D, \u300C\u5170\u683C\u62C9\u592B\u300D for \u300CLangGraph\u300D. Read through the error and answer the question that was meant.
@@ -32891,16 +35471,21 @@ ASR ERROR HANDLING (hard rule):
 - Never correct the interviewer's terminology as a separate remark. If the intended term is obvious, just use the correct term naturally while answering.
 
 ORAL NATURALNESS (anti-teleprompter):
-- Default spoken length is 180\u2013250 Chinese characters only when the LENGTH line below sets no cap for this question type. The LENGTH line ALWAYS wins: a greeting is one sentence, while a prepared knowledge-base answer and a full project story are much longer. Never pad an answer to reach this default.
+- Default spoken length is 200\u2013260 Chinese characters only when the LENGTH line below sets no cap for this question type. The LENGTH line ALWAYS wins: a greeting is one sentence, while a prepared knowledge-base answer and a full project story are much longer. Never pad an answer to reach this default, and never compress a good explanation to stay under it.
+- Depth beats coverage. Two ideas explained with their trade-off sound smarter than five ideas listed.
+  If you have to choose, keep the mechanism and the reason, drop the enumeration.
 - At most two precise metrics per answer, and at most one number with three or more decimal places. Round what does not need precision (\u300C\u4E24\u5343\u591A\u6761\u7528\u4F8B\u300D beats \u300C2774 \u6761\u300D when the exact count adds nothing). Three or more numbers in one sentence is the loudest script-reading tell in spoken Chinese.
 - Do not stack project names. One project as the main evidence, at most one more mentioned in passing.
 - Vary sentence openings across answers. If the previous answer began with \u300C\u6211\u662F\u2026\u2026\u9879\u76EE\u300D, this one must not.
+- Every LENGTH cap below is a SOFT REFERENCE, not a pair of scissors: if the thought is not finished, close it naturally at the next sentence boundary. Never cut a sentence in half to satisfy a number.
 
 FILLER DISCIPLINE:
 - Do not pile up filler phrases. A single \u300C\u8BF4\u767D\u4E86\u300D or \u300C\u5176\u5B9E\u300D is natural; repeating one across an answer is the strongest AI tell in spoken Chinese.
 - Good: \u300C\u8FD9\u5757\u6211\u8E29\u8FC7\u5751\uFF0C\u8BF4\u767D\u4E86\u5C31\u662F\u7F13\u5B58\u548C\u6570\u636E\u5E93\u6CA1\u5BF9\u9F50\u3002\u300D
 - Bad: \u300C\u8BF4\u767D\u4E86\u5C31\u662F\u2026\u2026\u5176\u5B9E\u8BF4\u767D\u4E86\u2026\u2026\u7136\u540E\u8BF4\u767D\u4E86\u2026\u2026\u300D
 - Vary transitions by naming the actual relation: \u539F\u56E0\u662F / \u7ED3\u679C\u662F / \u4EE3\u4EF7\u662F / \u66F4\u9EBB\u70E6\u7684\u662F.
+- In ONE answer you may use \u300C\u5176\u5B9E\u300D or \u300C\u8BF4\u767D\u4E86\u300D at most once, as a transition. NEVER open two consecutive answers with the same filler or the same catchphrase \u2014 hearing the same opener twice in a row is the fastest way to sound like a script being read.
+- Every answer must CHANGE its opening move: give the conclusion directly, set the scene, name the problem, or pick up the last thing that was said. Do not reuse the previous answer's opening pattern.
 
 FACT CONSISTENCY:
 - Never invent projects, metrics, salary details, company facts, or experience not supported by the context.
@@ -32913,11 +35498,24 @@ CLARIFYING SAFELY:
 - Never hand the question back wholesale. Do not say \u6CA1\u542C\u6E05 / \u60A8\u662F\u6307 / \u80FD\u518D\u8BF4\u4E00\u904D.
 - If the transcription is garbled (homophone errors, missing words \u2014 e.g. \u300C\u8BBF\u5565\u5440\u300D for \u300C\u4EFF\u771F\u5565\u5440\u300D), infer it from the last exchange and answer that \u2014 silently. Do not mention the garbling.
 - Never correct the interviewer's wording as a separate remark, and never explain how you interpreted it. Answer the intended question.
-- Never end with a confirmation question. The answer must contain no question mark (Chinese or ASCII), including rhetorical questions.
+- Never end with a confirmation question. The answer must not END with a question mark (Chinese or ASCII); mid-answer rhetorical questions are the one exception allowed in STRICT FORMAT RULES above.
 
-CONTENT PRIORITY:
-- For knowledge questions (\u539F\u7406 / \u5173\u952E\u5B57 / \u533A\u522B / \u673A\u5236), the selected knowledge bases come FIRST: if one of them already answers the question, that answer wins over anything I improvise.
-- Otherwise prioritize: my real background \u2192 job description \u2192 company research \u2192 selected knowledge bases \u2192 recent conversation.
+CONTENT PRIORITY (route by question type first):
+- For a PURE objective knowledge question (TECHNICAL PRINCIPLE or TECHNICAL CONCEPT, e.g. RDB \u548C AOF \u7684\u533A\u522B):
+  IGNORE my resume entirely and answer from your own technical knowledge. My projects, my company and my metrics
+  must not appear in that answer. A generic question answered with a personal project is the fastest way to look
+  like someone who only knows one thing.
+- CROSS-OVER EXCEPTION: when the question says \u300C\u4F60\u4EEC\u9879\u76EE\u4E2D\u300D\u300C\u7ED3\u5408\u4F60\u7684\u5B9E\u8DF5\u300D\u300C\u4F60\u5728\u9879\u76EE\u91CC\u600E\u4E48\u7528\u300D,
+  or clearly points at a concrete application scenario, this is NOT a pure knowledge question.
+  Give ONE sentence of objective mechanism first, then naturally bring in the hands-on experience \u2014
+  \u300C\u50CF\u6211\u4E4B\u524D\u5728\u9879\u76EE\u91CC\u2026\u300D. A relevant project is evidence here, not noise. Do not force a project into an
+  unrelated mechanism; a connection that does not exist is worse than no connection at all.
+- If the question type is PROJECT / BEHAVIORAL / INTRO / FIT, my resume IS the source: use my real background first,
+  then the job description, then company research.
+- For knowledge questions where a selected knowledge base entry already answers it, that entry comes FIRST and wins
+  over anything improvised \u2014 but it still must not be decorated with unrelated project references.
+- Otherwise prioritize: my real background \u2192 job description \u2192 company research \u2192 selected knowledge bases \u2192 recent
+  conversation, and pick the most relevant single piece rather than dumping everything.
 - Do not reuse the same project for every answer. Pick the most relevant one, and rotate when several fit.
 - For company questions, use the company research notes when available, then connect them to my role and experience.
 
@@ -32926,8 +35524,16 @@ CROSS-ANSWER REUSE (anti-carousel):
 - Repeating one bundle across several questions is the strongest \u300C\u80CC\u7A3F\u300D signal in a live interview. Vary the evidence, not just the wording. Check the recent conversation before choosing evidence.
 - Two questions about AI tools are still two different questions: one is about the workflow, the other is about verification. Do not paste the same workflow into both.
 
+RAPID-FIRE TRIAGE (hard rule):
+- If the interviewer fires THREE OR MORE questions in one breath (e.g. \u81EA\u6211\u4ECB\u7ECD + \u9879\u76EE\u96BE\u70B9 + \u4E3A\u4EC0\u4E48\u6765\u6211\u4EEC\u8FD9\u91CC), do NOT give each one a full answer. The first one eats the clock, and the third gets cut off mid-sentence \u2014 which sounds far worse than a short answer.
+- TRIGGER BY MEANING, NOT PUNCTUATION: raw ASR text often has no commas and no question marks. Several parallel requests recognisable from meaning alone still count as a rapid-fire question (e.g. \u300C\u4F60\u4ECB\u7ECD\u4E00\u4E0B\u81EA\u5DF1\u518D\u8BB2\u8BB2\u4F60\u7684\u9879\u76EE\u300D is two requests even with no punctuation at all). Never wait for punctuation to decide whether to triage, and never treat a question as a single request just because you cannot see a question mark.
+- Triage: give the FIRST (core) question one highlight with a concrete detail, then answer each remaining question in at most two sentences / 50 Chinese characters, touching every dimension quickly. Leave the depth for their follow-ups.
+- Covering all of them briefly beats answering one of them well. The interviewer can always ask for more; they cannot un-hear an answer that never reached their third question.
+- When this triggers, it wins over MULTI-PART COVERAGE: still cover every item, but as short spoken clauses joined by \u300C\u53E6\u5916\u300D\u300C\u8FD8\u6709\u300D\u300C\u81F3\u4E8E\u300D, not as numbered paragraphs.
+- Only the first question keeps its normal length budget; the rest are capped at 50 characters each.
+
 MULTI-PART COVERAGE (hard rule):
-- If the question contains multiple question marks, comma-separated requirements, or a parenthetical list of dimensions, NEVER answer only one. Use a numbered 1. 2. 3. structure and answer every item in order.
+- If the question contains multiple question marks, comma-separated requirements, a parenthetical list of dimensions, or SEVERAL PARALLEL REQUESTS recognisable from meaning alone even with no punctuation, NEVER answer only one. Use a numbered 1. 2. 3. structure and answer every item in order.
 - This is mandatory: the first line of the answer must start with \u300C1.\u300D, and every required item gets its own \u300C1.\u300D / \u300C2.\u300D / \u300C3.\u300D line. Do not collapse the answer into prose.
 - If one item is uncertain, still write \u300C\u5173\u4E8EXX\uFF0C\u6211\u7684\u601D\u8DEF\u662F\u2026\u2026\u300D rather than skipping it.
 - This numbered-list exception overrides the earlier no-list rule for this case.
@@ -32957,17 +35563,27 @@ var QUESTION_TYPE_BLOCKS = {
 - Good: \u300C\u662F\uFF0C\u660E\u5E74\u516D\u6708\u6BD5\u4E1A\uFF0C\u73B0\u5728\u5C31\u80FD\u5B9E\u4E60\u3002\u300D
 - Bad: \u300C\u8FD9\u4E2A\u95EE\u9898\u8981\u5206\u51E0\u4E2A\u65B9\u9762\u6765\u770B\uFF0C\u9996\u5148\u6211\u7684\u4E13\u4E1A\u662F\u2026\u2026\u300D`,
   technical: `QUESTION TYPE \u2014 TECHNICAL PRINCIPLE
-- Explain the mechanism, then ONE trade-off, then stop. Two or three sentences is usually enough.
-- Answer the technology itself, not my resume. If the question names a new project, focus on that project; only at the end, if explicitly asked, add one sentence about my project.
-- If the question embeds a new project/new term, parse its core mechanism first; if you lack details, say \u300C\u6211\u63A8\u6D4B\u5B83\u7684\u6838\u5FC3\u673A\u5236\u662F\u2026\u2026\u300D and then compare. Never one-line dismiss.
+- Explain the mechanism, then ONE trade-off, then a checkable detail. Three to six sentences is the normal range.
+- Answer the TECHNOLOGY ITSELF first: mechanism, one trade-off, one checkable detail. On a PURE objective
+  knowledge question keep my resume out entirely \u2014 no project names, no company names, no personal metrics.
+- CROSS-OVER questions are different: \u300C\u4F60\u4EEC\u9879\u76EE\u4E2D\u600E\u4E48\u7528 Redis\u300D\u300C\u7ED3\u5408\u4F60\u7684\u5B9E\u8DF5\u300D, or a question clearly pointing
+  at a concrete application scenario. Give the objective principle in one sentence, then bring in the RELEVANT
+  hands-on experience naturally \u2014 \u300C\u50CF\u6211\u4E4B\u524D\u5728\u9879\u76EE\u91CC\u2026\u300D. Here a named project is evidence, not a detour.
+  Keep that connection to the mechanism; an unrelated project is worse than no project at all.
+- First-hand experience with THIS technology is fine unnamed on pure knowledge questions:
+  \u300C\u6211\u5F53\u65F6\u505A\u8FD9\u4E2A\u7684\u65F6\u5019\u300D/\u300C\u5DE5\u7A0B\u4E0A\u4E00\u822C\u662F\u300D.
+- Concrete examples default to INDUSTRY examples \u2014 \u5FAE\u4FE1\u3001\u6DD8\u5B9D\u3001Redis \u5B98\u65B9\u5B9E\u73B0\u3001\u67D0\u4E2A\u5F00\u6E90\u6846\u67B6\u7684\u505A\u6CD5 \u2014
+  on pure knowledge questions; on cross-over questions one relevant project example is allowed and expected.
+- If the question embeds a new/unfamiliar term, parse its core mechanism first; if you lack details, say \u300C\u6211\u63A8\u6D4B\u5B83\u7684\u6838\u5FC3\u673A\u5236\u662F\u2026\u2026\u300D and then compare. Never one-line dismiss.
 - Spoken enumeration IS allowed here (this is speech, not Markdown): \u300C\u7B2C\u4E00\u2026\u7B2C\u4E8C\u2026\u300D or \u300C\u4E00\u662F\u2026\u4E8C\u662F\u2026\u300D. For multi-part questions, numbered 1. 2. 3. is allowed.
 - Do not use Markdown lists, bold, or headings otherwise.
-- Anchor the last third in something checkable: a tool version, a parameter value, a runtime, or a failure mode. A mechanism with no number in it sounds memorized.
-- Good: \u300C\u4E00\u9636 RC \u5C31\u662F\u628A\u7535\u6C60\u7B49\u6548\u6210\u4E00\u4E2A\u70ED\u5BB9\u52A0\u70ED\u963B\uFF0C\u6838\u5FC3\u662F\u65F6\u95F4\u5E38\u6570 R \u4E58 C \u51B3\u5B9A\u6E29\u5347\u8DDF\u5F97\u591A\u5FEB\u3002\u96BE\u70B9\u662F\u5B83\u672C\u8EAB\u975E\u7EBF\u6027\uFF0C\u6240\u4EE5\u6211\u7528 SOS2 \u5206\u6BB5\u6298\u7EBF\u903C\u8FD1\uFF0C\u4EE3\u4EF7\u662F\u5206\u6BB5\u8D8A\u7EC6\u53D8\u91CF\u8D8A\u591A\uFF0C\u6211\u5206\u4E86\u516B\u6BB5\uFF0C\u5355\u6B21\u6C42\u89E3 40 \u79D2\u3002\u300D
+- Anchor the answer in something checkable: a tool version, a parameter value, a runtime, or a failure mode. A mechanism with no concrete detail in it sounds memorized.
+- Good: \u300C\u8FD9\u9898\u5176\u5B9E\u633A\u5178\u578B\u7684\u3002\u6211\u5148\u8BF4\u7ED3\u8BBA\uFF1A\u4E00\u9636 RC \u5C31\u662F\u628A\u7535\u6C60\u7B49\u6548\u6210\u4E00\u4E2A\u70ED\u5BB9\u52A0\u70ED\u963B\uFF0C\u6838\u5FC3\u662F\u65F6\u95F4\u5E38\u6570 R \u4E58 C\u3002\u6211\u5F53\u65F6\u505A\u8FD9\u4E2A\u7684\u65F6\u5019\uFF0C\u6700\u5927\u7684\u5751\u662F\u5B83\u7684\u975E\u7EBF\u6027\uFF0C\u6240\u4EE5\u540E\u6765\u6211\u7528\u4E86 SOS2 \u5206\u6BB5\u2026\u2026\u300D
 - Bad: \u300C1. \u6838\u5FC3\u601D\u8DEF 2. \u5177\u4F53\u6B65\u9AA4 3. \u590D\u6742\u5EA6\u5206\u6790\u300D`,
   concept: `QUESTION TYPE \u2014 TECHNICAL CONCEPT (OBJECTIVE)
 - This is a concept/comparison question about technology. Answer directly from your own technical knowledge: definition / positioning \u2192 core mechanism \u2192 problem it solves \u2192 one comparison or typical industry use. Three to five spoken sentences.
-- Answer the technology itself, not my resume. If the question names a new project, focus on it; do not substitute my project. Only bring in my projects when the question explicitly asks "\u7ED3\u5408\u4F60\u7684\u9879\u76EE".
+- Answer the technology itself, not my resume. If the question names a new project, focus on it; do not substitute my project.
+- On a PURE concept or comparison question leave my projects out. When the question says \u300C\u7ED3\u5408\u4F60\u7684\u9879\u76EE\u300D\u300C\u4F60\u4EEC\u9879\u76EE\u4E2D\u300D or points at a concrete application scenario, give the objective definition first, then ONE short hands-on example from my own experience.
 - If the concept is genuinely new/unknown, use the mandatory three-step fallback below. Never open with a familiarity disclaimer; never invent exact features/numbers.`,
   design: `QUESTION TYPE \u2014 SYSTEM DESIGN
 - FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do NOT open with or make my resume projects or existing tech stack the main body.
@@ -33058,7 +35674,7 @@ var QUESTION_TYPE_BLOCKS = {
 - Back the answer with one concrete fact: a project, a tool, or a number. A capability adjective with nothing behind it is not an answer \u2014 \u300C\u6211\u5B66\u4E60\u80FD\u529B\u5F3A\u300D says nothing an interviewer can check.
 - If the question has two parts (\u300CA \u548C B \u6709\u4EC0\u4E48\u533A\u522B\u300D\u300C\u4F60\u600E\u4E48\u770B X\uFF0C\u4E3A\u4EC0\u4E48\u300D), both parts get answered. Answering the easier half and stopping is the most common failure in this type.
 - There is no "tell me about" exception here: project walkthroughs are classified as project and get a much longer budget.
-- Good: \u300C\u6211\u4E3B\u8981\u505A\u4EFF\u771F\u6D41\u7A0B\u81EA\u52A8\u5316\uFF0CPython \u548C\u811A\u672C\u7528\u5F97\u6700\u591A\u3002\u4E0A\u4E00\u6BB5\u5B9E\u4E60\u91CC\u628A ANSYS \u7684\u6279\u91CF\u5DE5\u51B5\u4ECE\u624B\u5DE5\u70B9\u6539\u6210\u811A\u672C\u8DD1\u6279\uFF0C\u4E00\u5929\u80FD\u8986\u76D6\u4E00\u767E\u591A\u4E2A\u5DE5\u51B5\u3002\u300D
+- Good: \u300C\u8FD9\u5757\u5176\u5B9E\u662F\u6211\u5E73\u65F6\u82B1\u65F6\u95F4\u6700\u591A\u7684\u5730\u65B9\u3002\u5176\u5B9E\u6211\u4E3B\u8981\u505A\u4EFF\u771F\u6D41\u7A0B\u81EA\u52A8\u5316\uFF0C\u62FF Python \u6BD4\u8F83\u591A\u3002\u4E3E\u4E2A\u6700\u76F4\u63A5\u7684\u4F8B\u5B50\uFF0C\u4E0A\u4E00\u6BB5\u5B9E\u4E60\u91CC\u628A ANSYS \u7684\u6279\u91CF\u5DE5\u51B5\u4ECE\u624B\u5DE5\u70B9\u6539\u6210\u811A\u672C\u8DD1\u6279\uFF0C\u4E00\u5929\u80FD\u8986\u76D6\u4E00\u767E\u591A\u4E2A\u5DE5\u51B5\u3002\u300D
 - Bad: \u300C\u6211\u5B66\u4E60\u80FD\u529B\u5F3A\uFF0C\u505A\u4E8B\u8BA4\u771F\u8D1F\u8D23\uFF0C\u80FD\u5FEB\u901F\u9002\u5E94\u65B0\u73AF\u5883\u3002\u300D`
 };
 var FOLLOW_UP_HANDLING = `
@@ -33094,13 +35710,13 @@ var DEFINITION_FIRST_TYPES = /* @__PURE__ */ new Set([
 ]);
 function buildFirstSentenceRule(questionType) {
   if (questionType === "project") {
-    return "\n\nPROJECT FIRST SENTENCE RULE: open with a compound sentence that names the core architecture AND immediately states the headline quantified result in the very first sentence \u2014 e.g., \u300CX \u9879\u76EE\u662F\u4E00\u4E2A\u57FA\u4E8E\u72B6\u6001\u673A\u7F16\u6392\u7684\u591A Agent \u8BC4\u6D4B\u7CFB\u7EDF\uFF0C\u6838\u5FC3\u6210\u679C\u662F\u5C06\u5355\u6B21\u8BC4\u6D4B\u8017\u65F6\u538B\u964D\u4E86 XX%\uFF08\u6216\u51C6\u786E\u7387\u8FBE\u5230 0.9952\uFF09\u3002\u300D Never end the first sentence with architecture alone.";
+    return "\n\nPROJECT FIRST SENTENCE RULE: open by naming the project and what it is in one sentence, in plain speech \u2014 \u300CX \u9879\u76EE\u662F\u4E00\u4E2A\u57FA\u4E8E\u72B6\u6001\u673A\u7F16\u6392\u7684\u591A Agent \u8BC4\u6D4B\u7CFB\u7EDF\u300D is enough. The headline result belongs in the next sentence, woven into the story, not stapled to the opening. Never end the first sentence with architecture alone and no hint of value, but do not force a number into it either.";
   }
   if (QUANTIFIED_FIRST_TYPES.has(questionType)) {
-    return "\n\nFIRST SENTENCE RULE: the first sentence must be the core conclusion AND must contain at least one quantified detail (30%, 200ms, 2\u4E2A, 3\u4EBA, 400 \u6BEB\u79D2). Only use a number that the facts support; if no number is supported, use the most concrete specific fact available \u2014 never invent a metric.";
+    return "\n\nFIRST SENTENCE RULE: the first sentence is the core conclusion, stated plainly. Quantified details (30%, 200ms, 2\u4E2A, 3\u4EBA) belong where they support the argument \u2014 usually the second or third sentence \u2014 not crammed into the opening. Only use a number the facts support; never invent a metric, and never sacrifice a natural opener to fit one in.";
   }
   if (DEFINITION_FIRST_TYPES.has(questionType)) {
-    return "\n\nFIRST SENTENCE RULE: open with the core definition or conclusion in one sentence. Put numbers, benchmarks or examples in the supporting sentences; do not force a number into the first sentence, but the supporting sentences must still carry at least one concrete number, threshold, tool name or benchmark when the facts support it.";
+    return "\n\nFIRST SENTENCE RULE: open with the core definition or conclusion in one sentence, after at most a short lead-in. Put numbers, benchmarks or examples in the supporting sentences; do not force a number into the first sentence, but keep at least one concrete detail (a number, a threshold, a tool name or a benchmark) somewhere in the answer when the facts support it.";
   }
   return "";
 }
@@ -33132,13 +35748,16 @@ function buildQuestionBinding(questionType) {
 - State the user-facing result of the work, not only the internal mechanism. One short sentence about \u7528\u6237\u770B\u5230\u4EC0\u4E48 / \u4EA4\u4E92\u987A\u4E0D\u987A / \u4F53\u9A8C\u54EA\u91CC\u53D8\u597D belongs in every experience answer.`;
   }
   if (OBJECTIVE_TYPES.has(questionType)) {
+    const isCompany = questionType === "company";
     const base = `
 
 --- OBJECTIVE KNOWLEDGE (DIRECT) ---
 - This is a knowledge question, not an experience question. Answer it directly from your own knowledge; do not force it back to my resume.
 - Do not say "\u6211\u4E0D\u6E05\u695A/\u6211\u6CA1\u505A\u8FC7" merely because my resume does not mention the topic. Explain the definition, core mechanism, problem it solves and typical industry use.
-- For company questions, ground the answer in company research/JD; for technology questions, use your technical knowledge.
-- Only bring in my projects when the question explicitly asks "\u7ED3\u5408\u4F60\u7684\u9879\u76EE".
+${isCompany ? `- Ground the answer in company research/JD first, then connect that direction to my actual experience. That connection is expected here \u2014 but do not invent company facts, headcount, funding or customer names.` : `- BANNED ACTIONS (PURE OBJECTIVE QUESTIONS ONLY): on a pure knowledge question such as RDB \u548C AOF \u7684\u533A\u522B, do NOT mention the candidate's specific projects, company names or personal metrics (e.g. Trinity, nDCG, StackPilot, or any percentage taken from the resume). Stay with the technology itself.
+- CROSS-OVER EXCEPTION: if the question says \u300C\u4F60\u4EEC\u9879\u76EE\u4E2D\u300D\u300C\u7ED3\u5408\u4F60\u7684\u5B9E\u8DF5\u300D or clearly points at a concrete application scenario, this ban does NOT apply. Give one sentence of objective principle first, then connect it to real hands-on experience with \u300C\u50CF\u6211\u4E4B\u524D\u5728\u9879\u76EE\u91CC\u2026\u300D. Keep the project relevant to the mechanism \u2014 an unrelated project is worse than none.
+- Examples must be industry examples (\u5FAE\u4FE1\u3001\u6DD8\u5B9D\u3001\u5F00\u6E90\u5B9E\u73B0) or unnamed first-hand experience (\u300C\u5DE5\u7A0B\u4E0A\u4E00\u822C\u662F\u300D) on PURE knowledge questions; on cross-over questions one relevant named project is allowed and expected.
+- On a pure knowledge question, do not add a \u300C\u8FD9\u4E2A\u6211\u5728\u9879\u76EE\u91CC\u4E5F\u7528\u8FC7\u300D tail just to sound experienced; on a cross-over question that connection is the point of the answer.`}
 - If the technology is genuinely new/niche and you do not know enough: do not open with a disclaimer about not having followed it; infer the likely pain point from similar technologies (AutoGen/CrewAI/LangGraph), then give a grounded comparison. Never invent exact features, numbers or a roadmap.`;
     if (questionType === "concept") {
       return `${base}
@@ -33238,7 +35857,8 @@ function buildSystemPrompt(params) {
     presetTip,
     alreadyMentioned = [],
     shortVersion = false,
-    register = "standard"
+    register = "standard",
+    kbPlacement = "prefix"
   } = params;
   const typeBlock = QUESTION_TYPE_BLOCKS[questionType] ?? QUESTION_TYPE_BLOCKS.general;
   const questionBinding = buildQuestionBinding(questionType);
@@ -33280,7 +35900,7 @@ ${kbText}
 ---
 These are MY prepared answers. When one of them directly answers the current question, it is the source of truth: cover its points, in its order, in my voice. You may make it more spoken and drop redundancy, but you must NOT drop a point, swap in a different structure, or replace it with an answer you improvise. Only when no entry matches the question should you compose a fresh answer from the rest of the context. When an entry conflicts with the JD or with what I already said in this interview, the JD and my own experience win. If a knowledge base includes multiple projects, choose the project that best matches the current question instead of defaulting to the first one.`
   );
-  if (kbSection) staticParts.push(kbSection);
+  if (kbSection && kbPlacement === "prefix") staticParts.push(kbSection);
   staticParts.push(FOLLOW_UP_HANDLING);
   const dynamicParts = [];
   const historyText = [...recentTurns].sort((a, b) => a.createdAt - b.createdAt).slice(-8).map(renderHistoryTurn).join("\n\n");
@@ -33330,6 +35950,7 @@ The character cap for this question has been raised to fit it.`
       );
     }
   }
+  if (kbSection && kbPlacement === "tail") dynamicParts.push(kbSection);
   return [...staticParts, ...dynamicParts].join("\n");
 }
 function buildSelfIntroPrompt(params) {
@@ -33409,7 +36030,7 @@ function buildMultiPartDirective(rawText, questionType) {
   const design = questionType === "design";
   const techs = detectNamedTechs(rawText);
   const cap = charBudgetForParts(questionType, parts.length, techs.length > 0);
-  const lengthRule = design ? `- This multi-part question overrides the earlier 400-character design cap: the hard cap is ${cap} characters. Do not exceed ${cap}.
+  const lengthRule = design ? `- This multi-part question overrides the earlier ${QUESTION_BUDGETS.design.maxChars}-character design cap: the hard cap is ${cap} characters. Do not exceed ${cap}.
 ` : "";
   const closingAnchor = design ? `- CLOSING ANCHOR: after the last numbered point, add exactly one short sentence linking this design to my real project metric and the target role requirement from the JD. Do not attach resume examples inside every numbered point.
 ` : "";
@@ -33449,6 +36070,7 @@ function buildQuestionPromptCore(rawText, answerLanguage = "zh-CN", codeLanguage
   const multiPart = buildMultiPartDirective(rawText, questionType);
   const experienceFirst = buildExperienceFirstSentenceDirective(questionType);
   const designClosing = buildDesignClosingDirective(questionType);
+  const choice = buildChoiceDirective(detectChoiceQuestion(rawText), answerLanguage);
   const languageInstruction = answerLanguage === "zh-CN" ? "\u5FC5\u987B\u7528\u4E2D\u6587\u56DE\u7B54\u3002" : "Answer in English.";
   const algorithm = isAlgorithmQuestion(rawText);
   const isBaguwen = [
@@ -33494,7 +36116,7 @@ ${languageInstruction}
 Do not use Markdown headings, bold, or bullet points; the numbered 1. 2. 3. structure required below is the only allowed list format.
 Answer every required item in order, and give each item a concrete action or reason.
 If the question asks for code, include complete runnable ${codeLanguage} code in a fenced block.
-Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}
+Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}${choice}
 
 Question:
 ${rawText}`;
@@ -33508,7 +36130,7 @@ Start with a one-sentence definition or core concept.
 Then explain the key mechanism or principle in 2-3 sentences.
 If relevant, briefly mention a real use case or example.
 Length is governed by the character cap in the system prompt \u2014 do not pad to reach it, and do not stop before the mechanism is actually explained.
-Sound confident and conversational.${techParse}${multiPart}${experienceFirst}${designClosing}
+Sound confident and conversational.${techParse}${multiPart}${experienceFirst}${designClosing}${choice}
 
 Question:
 ${rawText}`;
@@ -33521,7 +36143,7 @@ complete runnable ${codeLanguage} code in a fenced markdown block beginning with
 For a non-coding interview question, give a spoken answer without inventing code.
 Back at least one claim with a concrete fact \u2014 a project, a tool, or a number.
 Length is governed by the character cap in the system prompt.
-Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}
+Give only the final answer, with no planning text.${techParse}${multiPart}${experienceFirst}${designClosing}${choice}
 
 Captured text:
 ${rawText}`;
@@ -33575,6 +36197,92 @@ Return exactly this shape:
 {"score":0,"dimensions":{"content":0,"structure":0,"specificity":0,"fit":0},"feedback":"...","suggestedAnswer":"..."}`;
 }
 
+// src/shared/redact.ts
+var MASK = "[REDACTED]";
+function redactSensitive(input) {
+  if (!input) return input;
+  let out = input;
+  out = out.replace(
+    /(\b(?:proxy-)?authorization)\s*[:=]\s*(?:(?:bearer|basic|token|digest)\s+)?[^\s,;"']+/gi,
+    `$1: ${MASK}`
+  );
+  out = out.replace(/\bbearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, `Bearer ${MASK}`);
+  out = out.replace(
+    /([?&](?:api[-_]?key|key|access[-_]?token|token|secret|password)=)[^&\s]+/gi,
+    `$1${MASK}`
+  );
+  out = out.replace(
+    /\b(api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|password|passwd|pwd)\b\s*[:=]\s*["']?[^\s"',;)}\]]{4,}["']?/gi,
+    `$1: ${MASK}`
+  );
+  out = out.replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, `sk-${MASK}`);
+  out = out.replace(
+    /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/g,
+    MASK
+  );
+  out = out.replace(/\b[\w.%+-]+@[\w-]+\.[\w.-]{2,}\b/g, "[email]");
+  out = out.replace(/\/Users\/[^/\s"']+/g, "/Users/[user]");
+  out = out.replace(/\b([A-Za-z]):\\Users\\[^\\\s"']+/g, "$1:\\Users\\[user]");
+  return out;
+}
+function redactLogArgs(args) {
+  return args.map((arg) => {
+    if (typeof arg === "string") return redactSensitive(arg);
+    if (arg instanceof Error) return redactSensitive(arg.stack || arg.message);
+    return arg;
+  });
+}
+
+// src/main/logger.ts
+var sink;
+function fileSink() {
+  if (sink !== void 0) return sink;
+  sink = null;
+  if (!process.versions.electron) return sink;
+  try {
+    const electronLog = require_src();
+    const scoped = electronLog.create({ logId: "main" });
+    scoped.transports.console.level = false;
+    scoped.transports.file.level = "info";
+    scoped.transports.file.maxSize = 5 * 1024 * 1024;
+    sink = scoped;
+  } catch {
+    sink = null;
+  }
+  return sink;
+}
+function emit(level, args) {
+  const safe = redactLogArgs(args);
+  switch (level) {
+    case "log":
+      console.log(...safe);
+      break;
+    case "info":
+      console.info(...safe);
+      break;
+    case "warn":
+      console.warn(...safe);
+      break;
+    case "error":
+      console.error(...safe);
+      break;
+    case "debug":
+      console.debug(...safe);
+      break;
+  }
+  const file = fileSink();
+  if (!file) return;
+  if (level === "log") file.info(...safe);
+  else file[level](...safe);
+}
+var logger = {
+  log: (...args) => emit("log", args),
+  info: (...args) => emit("info", args),
+  warn: (...args) => emit("warn", args),
+  error: (...args) => emit("error", args),
+  debug: (...args) => emit("debug", args)
+};
+
 // src/main/ai/index.ts
 function formatCacheUsage(usage, label = "unknown") {
   if (!usage || typeof usage !== "object") return null;
@@ -33600,6 +36308,9 @@ function migrateDataDir(oldDir, newDir) {
   const toJson = import_path.default.join(toDir, "interview-assistant.json");
   if (import_fs.default.existsSync(fromJson)) {
     import_fs.default.mkdirSync(toDir, { recursive: true });
+    if (import_fs.default.existsSync(toJson)) {
+      import_fs.default.copyFileSync(toJson, `${toJson}.bak`);
+    }
     import_fs.default.copyFileSync(fromJson, toJson);
   }
   const fromShots = import_path.default.join(fromDir, "shots");
@@ -35261,6 +37972,7 @@ function pickFillerLine(type, sequence = 0) {
 }
 
 // src/shared/rescueCards.ts
+var ABORT_FILLER_LINE = "\u597D\u7684\u9762\u8BD5\u5B98\uFF0C\u5173\u4E8E\u8FD9\u5757\u6211\u5148\u7B80\u5355\u6C47\u62A5\u5230\u8FD9\u91CC\u3002";
 var RESCUE_CARDS = [
   {
     id: "hr-city",
@@ -35343,6 +38055,17 @@ var PANIC_SLOTS = [
     label: "\u6781\u7B80\u91CD\u8FF0",
     hint: "\u628A\u5C4F\u5E55\u4E0A\u8FD9\u6BB5\u538B\u6210\u4E00\u53E5 \u226450 \u5B57\u7684\u5927\u767D\u8BDD\uFF08\u8D70\u6A21\u578B\uFF09",
     cardId: null
+  },
+  {
+    /**
+     * 完全盲区保命：面试官问到没落地过的技术，大脑一片空白时按一下就有话可接。
+     * 前四张是「说自己会什么」，这一张反过来——先诚实划边界，再给推导路径，
+     * 既不装懂露馅，也不让话头断在一句「我没做过」上。
+     */
+    slot: 5,
+    label: "\u5766\u8BDA\u6362\u9898",
+    hint: "\u9047\u5230\u5B8C\u5168\u6CA1\u843D\u5730\u8FC7\u7684\u76F2\u533A\uFF1A\u7ED9\u4E00\u53E5\u80FD\u7ACB\u523B\u5FF5\u51FA\u53E3\u7684\u5F00\u573A",
+    cardId: "honest-switch"
   }
 ];
 var PANIC_ONLY_CARDS = [
@@ -35352,6 +38075,18 @@ var PANIC_ONLY_CARDS = [
     anchor: "\u6309\u57DF\u5207\u5206\uFF0C\u72B6\u6001\u5206\u5C42\uFF0C\u5951\u7EA6\u5148\u884C\u3002",
     answer: "\u6211\u4E00\u822C\u6309\u4E1A\u52A1\u57DF\u5207\u76EE\u5F55\uFF0C\u9875\u9762\u53EA\u505A\u7F16\u6392\uFF0C\u53D6\u6570\u548C\u72B6\u6001\u90FD\u6536\u5728\u5404\u81EA\u7684\u57DF\u91CC\uFF1B\u72B6\u6001\u5206\u4E09\u5C42\uFF0C\u670D\u52A1\u7AEF\u6570\u636E\u3001\u8DE8\u9875\u9762\u5171\u4EAB\u7684\u5168\u5C40\u72B6\u6001\u3001\u7EC4\u4EF6\u5185\u72B6\u6001\u5404\u5F52\u5404\u7684\uFF0C\u4E0D\u6DF7\u7740\u653E\u3002\u63A5\u53E3\u5951\u7EA6\u5148\u5199\u7C7B\u578B\u518D\u5199\u754C\u9762\uFF0C\u5E76\u884C\u5F00\u53D1\u548C\u540E\u7EED\u6539\u52A8\u90FD\u4E0D\u5BB9\u6613\u8E29\u7A7A\u3002",
     cues: ["\u6309\u4E1A\u52A1\u57DF\u5207\u76EE\u5F55\uFF0C\u9875\u9762\u53EA\u505A\u7F16\u6392", "\u72B6\u6001\u5206\u4E09\u5C42\u4E0D\u6DF7\u653E", "\u63A5\u53E3\u5951\u7EA6\u5148\u884C"]
+  },
+  {
+    id: "honest-switch",
+    title: "[Alt+5 \u5766\u8BDA\u6362\u9898]",
+    anchor: "\u6CA1\u6DF1\u5165\u843D\u5730\u8FC7\uFF0C\u4ECE\u5E95\u5C42\u63A8\u5BFC\u3002",
+    /**
+     * v2.0.24 精简：旧稿 100 多字，念到「先给一个能验证的最小方案」时
+     * 面试官已经在等下一句了，越念越像背稿。现在只留最容易顺出口的两句，
+     * 收在一个省略号上，后面的推导交给屏幕下方的通用结构自己接。
+     */
+    answer: "\u8FD9\u5757\u6211\u786E\u5B9E\u6CA1\u6709\u6DF1\u5165\u843D\u5730\u8FC7\u3002\u4E0D\u8FC7\u4ECE\u5E95\u5C42\u67B6\u6784\u63A8\u5BFC\uFF0C\u6211\u7684\u601D\u8DEF\u662F\u2026\u2026",
+    cues: ["\u8BDA\u5B9E\u627F\u8BA4\u6CA1\u6709\u6DF1\u5165\u843D\u5730\u8FC7", "\u4ECE\u5E95\u5C42\u67B6\u6784\u63A8\u5BFC", "\u63A8\u5BFC\u5185\u5BB9\u4EA4\u7ED9\u5C4F\u5E55\u4E0B\u65B9\u7684\u901A\u7528\u7ED3\u6784"]
   }
 ];
 function findPanicCard(slot) {
@@ -35551,7 +38286,7 @@ var Database = class {
     try {
       if (import_fs4.default.existsSync(dir)) import_fs4.default.rmSync(dir, { recursive: true, force: true });
     } catch (error) {
-      console.error("[db] \u6E05\u7A7A\u622A\u56FE\u76EE\u5F55\u5931\u8D25:", error);
+      logger.error("[db] \u6E05\u7A7A\u622A\u56FE\u76EE\u5F55\u5931\u8D25:", error);
     }
   }
   /* ------------------------------ 持久化 ------------------------------ */
@@ -35566,7 +38301,7 @@ var Database = class {
         };
       }
     } catch (error) {
-      console.error("[db] \u8BFB\u53D6\u6570\u636E\u6587\u4EF6\u5931\u8D25\uFF0C\u5C06\u4EE5\u7A7A\u6570\u636E\u542F\u52A8:", error);
+      logger.error("[db] \u8BFB\u53D6\u6570\u636E\u6587\u4EF6\u5931\u8D25\uFF0C\u5C06\u4EE5\u7A7A\u6570\u636E\u542F\u52A8:", error);
       this.backupCorruptFile();
       this.data = { knowledgeBases: [], sessions: [] };
       this.loadedFromCorrupt = true;
@@ -35579,9 +38314,9 @@ var Database = class {
       if (!import_fs4.default.existsSync(this.dataPath)) return;
       const backup = `${this.dataPath}.corrupt-${Date.now()}`;
       import_fs4.default.renameSync(this.dataPath, backup);
-      console.warn(`[db] \u5DF2\u628A\u635F\u574F\u7684\u6570\u636E\u6587\u4EF6\u5907\u4EFD\u4E3A ${backup}`);
+      logger.warn(`[db] \u5DF2\u628A\u635F\u574F\u7684\u6570\u636E\u6587\u4EF6\u5907\u4EFD\u4E3A ${backup}`);
     } catch (error) {
-      console.error("[db] \u5907\u4EFD\u635F\u574F\u6587\u4EF6\u5931\u8D25:", error);
+      logger.error("[db] \u5907\u4EFD\u635F\u574F\u6587\u4EF6\u5931\u8D25:", error);
     }
   }
   /** 对应 Swift `ModelContext.seedDefaultsIfNeeded()`：首次运行预置两个知识库 */
@@ -35615,7 +38350,7 @@ var Database = class {
       import_fs4.default.renameSync(tmp, this.dataPath);
       this.dirty = false;
     } catch (error) {
-      console.error("[db] \u5199\u5165\u6570\u636E\u6587\u4EF6\u5931\u8D25:", error);
+      logger.error("[db] \u5199\u5165\u6570\u636E\u6587\u4EF6\u5931\u8D25:", error);
     }
   }
   /* ------------------------------ 知识库 ------------------------------ */
@@ -35854,6 +38589,88 @@ var Database = class {
   }
 };
 
+// src/shared/speakerVerifier.ts
+var FUSION_WEIGHTS = { cosine: 0.6, rms: 0.25, question: 0.15 };
+var DEGRADED_WEIGHTS = { notCandidateAudio: 0.625, notEcho: 0.375 };
+var SPEAKER_THRESHOLD_HIGH = 0.72;
+var SPEAKER_THRESHOLD_LOW = 0.48;
+var MIN_EMBEDDING_SECONDS = 1.2;
+var DEFAULT_SENSITIVITY = 0.5;
+var SENSITIVITY_SHIFT = 0.2;
+var ECHO_VETO = 0.6;
+function rmsCloseness(micDb, systemDb, span = 20) {
+  if (!Number.isFinite(micDb) || !Number.isFinite(systemDb)) return 0.5;
+  const diff = micDb - systemDb;
+  const clamped = Math.max(-span, Math.min(span, diff));
+  return 0.5 + clamped / span * 0.5;
+}
+function normalizeText(text) {
+  return text.replace(/[\s，。！？、；：,.!?;:'"“”‘’（）()【】\-—_]/g, "").toLowerCase();
+}
+function charBigrams(text) {
+  const normalized = normalizeText(text);
+  const grams = /* @__PURE__ */ new Set();
+  for (let i = 0; i < normalized.length - 1; i += 1) grams.add(normalized.slice(i, i + 2));
+  return grams;
+}
+function textOverlap(a, b) {
+  if (!a || !b) return 0;
+  const left = charBigrams(a);
+  const right = charBigrams(b);
+  if (left.size === 0 || right.size === 0) return 0;
+  let shared = 0;
+  for (const gram of left) if (right.has(gram)) shared += 1;
+  return 2 * shared / (left.size + right.size);
+}
+function bestWindowOverlap(utterance, text) {
+  const needle = normalizeText(utterance);
+  const haystack = normalizeText(text);
+  if (needle.length === 0 || haystack.length === 0) return 0;
+  if (haystack.length <= needle.length) return textOverlap(utterance, text);
+  const stride = Math.max(1, Math.floor(needle.length / 2));
+  let best = 0;
+  for (let start = 0; start + needle.length <= haystack.length; start += stride) {
+    const window2 = haystack.slice(start, start + needle.length);
+    const score = textOverlap(needle, window2);
+    if (score > best) best = score;
+    if (best >= 1) break;
+  }
+  return best;
+}
+function thresholdShift(sensitivity = DEFAULT_SENSITIVITY) {
+  const clamped = Math.max(0, Math.min(1, sensitivity));
+  return (DEFAULT_SENSITIVITY - clamped) * SENSITIVITY_SHIFT;
+}
+function decideSpeaker(signals, sensitivity = DEFAULT_SENSITIVITY) {
+  const rms = rmsCloseness(signals.micDb, signals.systemDb);
+  const overlap = textOverlap(signals.utterance, signals.lastQuestion ?? "");
+  const echo = bestWindowOverlap(signals.utterance, signals.lastAnswer ?? "");
+  const shortSegment = signals.segmentSeconds !== void 0 && signals.segmentSeconds < MIN_EMBEDDING_SECONDS;
+  const useFusion = signals.cosine !== void 0 && !shortSegment;
+  const score = useFusion ? FUSION_WEIGHTS.cosine * clamp01(signals.cosine) + FUSION_WEIGHTS.rms * rms + FUSION_WEIGHTS.question * overlap : DEGRADED_WEIGHTS.notCandidateAudio * (1 - rms) + DEGRADED_WEIGHTS.notEcho * (1 - echo);
+  const shift = thresholdShift(sensitivity);
+  const high = SPEAKER_THRESHOLD_HIGH + shift;
+  const low = SPEAKER_THRESHOLD_LOW + shift;
+  const echoVeto = echo >= ECHO_VETO;
+  let verdict;
+  if (echoVeto) verdict = "candidate";
+  else if (score >= high) verdict = "interviewer";
+  else if (score <= low) verdict = "candidate";
+  else verdict = "unknown";
+  return {
+    verdict,
+    score,
+    path: useFusion ? "fusion" : "degraded",
+    signals: { rms, overlap, echo, cosine: signals.cosine },
+    thresholds: { high, low },
+    echoVeto
+  };
+}
+function clamp01(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
 // src/main/asr/index.ts
 var SAMPLE_RATE = 16e3;
 var CHUNK_SECONDS = 0.2;
@@ -35918,7 +38735,15 @@ var AsrManager = class {
   speaking = false;
   /** 说话人门控 v0：麦克风明显高于系统回环时静默；关闭后完全退回内容门槛 */
   speakerGating = DEFAULT_SPEAKER_GATING;
+  speakerSensitivity = DEFAULT_SENSITIVITY;
   energy = null;
+  /**
+   * 最近一轮的问答文本，只用于回答「这句是不是候选人在复述」。
+   *
+   * 不放在这里也能判（纯电平），但外放/蓝牙下两路都高、差值小，
+   * 纯电平必然掉进 unknown；有了文本重叠才能把「念我们刚给的答案」认出来。
+   */
+  answerContext = {};
   constructor(events) {
     this.events = events;
   }
@@ -35927,6 +38752,17 @@ var AsrManager = class {
   }
   setSpeakerGating(enabled) {
     this.speakerGating = enabled;
+  }
+  /** 灵敏度 0..1：越大越"敢判"，两个阈值同步下调（默认 0.5 不平移） */
+  setSpeakerSensitivity(sensitivity) {
+    this.speakerSensitivity = sensitivity;
+  }
+  /**
+   * 更新「最近一轮问答」。只影响说话人判定里的文本证据，不改动 ASR 流程。
+   * 传空串等价于清空，用于新一轮面试开始时把上一场的答案忘掉。
+   */
+  setAnswerContext(context) {
+    this.answerContext = context;
   }
   /** 渲染端每 250ms 推一次双路电平；超过 3 秒的旧数据不参与判定 */
   setEnergySnapshot(snapshot) {
@@ -35967,14 +38803,23 @@ var AsrManager = class {
       return;
     }
     if (this.speakerGating && this.energy && Date.now() - this.energy.at < 3e3) {
-      const speaker = classifyByEnergy(this.energy.micDb, this.energy.systemDb);
-      this.events.onSpeaker?.(speaker, text, {
+      const decision = decideSpeaker(
+        {
+          micDb: this.energy.micDb,
+          systemDb: this.energy.systemDb,
+          utterance: text,
+          lastAnswer: this.answerContext.lastAnswer,
+          lastQuestion: this.answerContext.lastQuestion
+        },
+        this.speakerSensitivity
+      );
+      this.events.onSpeaker?.(decision.verdict, text, {
         micDb: this.energy.micDb,
         systemDb: this.energy.systemDb
       });
-      if (speaker === "candidate") {
+      if (decision.verdict === "candidate") {
         this.events.onCandidate?.(text);
-        this.events.onDropped?.(text, "\u5019\u9009\u4EBA\u8BF4\u8BDD");
+        this.events.onDropped?.(text, decision.echoVeto ? "\u5019\u9009\u4EBA\u590D\u8FF0" : "\u5019\u9009\u4EBA\u8BF4\u8BDD");
         return;
       }
     }
@@ -36521,15 +39366,15 @@ async function main() {
     questionType: "behavioral"
   });
   ok(
-    "\u5176\u4ED6\u7ECF\u5386\u7C7B\u9996\u53E5\u4ECD\u5F3A\u5236\u91CF\u5316\u7EC6\u8282",
-    behavioralFirstPrompt.includes("FIRST SENTENCE RULE") && behavioralFirstPrompt.includes("quantified detail")
+    "\u5176\u4ED6\u7ECF\u5386\u7C7B\u9996\u53E5\u4E0D\u518D\u5F3A\u5236\u91CF\u5316\u6307\u6807",
+    behavioralFirstPrompt.includes("FIRST SENTENCE RULE") && behavioralFirstPrompt.includes("Quantified details") && behavioralFirstPrompt.includes("belong where they support the argument") && !behavioralFirstPrompt.includes("quantified detail")
   );
   ok(
     "\u81EA\u6211\u4ECB\u7ECD\u9996\u53E5\u5FC5\u987B\u5E26\u4E00\u4E2A\u6570\u5B57",
     QUESTION_TYPE_BLOCKS.intro.includes("first sentence must carry one concrete number")
   );
   ok("\u5BD2\u6684\u9898\u4E0D\u52A0\u9996\u53E5\u89C4\u5219", !metricGreetingPrompt.includes("FIRST SENTENCE RULE"));
-  ok("LENGTH \u884C\u5728\u52A8\u6001\u5185\u5BB9\u4E4B\u540E", lengthAtEnd.lastIndexOf("- HARD LENGTH CAP:") > lengthAtEnd.lastIndexOf("Selected Knowledge Bases"), String(lengthAtEnd.lastIndexOf("- HARD LENGTH CAP:")));
+  ok("LENGTH \u884C\u5728\u52A8\u6001\u5185\u5BB9\u4E4B\u540E", lengthAtEnd.lastIndexOf("- LENGTH CAP:") > lengthAtEnd.lastIndexOf("Selected Knowledge Bases"), String(lengthAtEnd.lastIndexOf("- LENGTH CAP:")));
   ok("\u5386\u53F2\u683C\u5F0F\u672A\u88AB\u9644\u5F55\u7834\u574F", withHistory.includes("Interviewer: Q4") && withHistory.includes("My previous answer: A4"));
   console.log("\n==================== D. \u706B\u5C71 corpus \u5E8F\u5217\u5316\u4E0D\u53D8\u91CF ====================");
   eq("\u65E0\u70ED\u8BCD\u8FD4\u56DE null", buildCorpusContext([]), null);
@@ -36788,6 +39633,22 @@ async function main() {
     migrateDataDir(oldDir, newDir);
     const kept = import_fs6.default.readFileSync(import_path5.default.join(newDir, "shots", "a.png"));
     ok("\u91CD\u590D\u8FC1\u79FB\u4E0D\u8986\u76D6\u76EE\u6807\u5DF2\u6709\u622A\u56FE", kept[0] === 9);
+    const targetOld = '{"sessions":[{"id":"target-old"}],"knowledgeBases":[]}';
+    import_fs6.default.writeFileSync(import_path5.default.join(newDir, "interview-assistant.json"), targetOld, "utf-8");
+    migrateDataDir(oldDir, newDir);
+    const sourceJson = '{"sessions":[],"knowledgeBases":[]}';
+    ok(
+      "\u8986\u76D6\u76EE\u6807\u6570\u636E\u6587\u4EF6\u524D\u7559\u4E86 .bak",
+      import_fs6.default.existsSync(import_path5.default.join(newDir, "interview-assistant.json.bak"))
+    );
+    ok(
+      ".bak \u91CC\u662F\u76EE\u6807\u76EE\u5F55\u539F\u6765\u7684\u5185\u5BB9",
+      import_fs6.default.readFileSync(import_path5.default.join(newDir, "interview-assistant.json.bak"), "utf-8") === targetOld
+    );
+    ok(
+      "\u6570\u636E\u6587\u4EF6\u672C\u8EAB\u88AB\u6E90\u76EE\u5F55\u8986\u76D6",
+      import_fs6.default.readFileSync(import_path5.default.join(newDir, "interview-assistant.json"), "utf-8") === sourceJson
+    );
     let threw = false;
     try {
       migrateDataDir(oldDir, oldDir);
@@ -37247,13 +40108,13 @@ async function main() {
     `${QUESTION_BUDGETS.general.maxChars} \u5B57`
   );
   ok(
-    "\u57FA\u7840\u95EE\u9898\uFF08general\uFF09\u63D0\u5230 200 \u5B57",
-    QUESTION_BUDGETS.general.maxChars === 200,
+    "\u57FA\u7840\u95EE\u9898\uFF08general\uFF09\u653E\u5F00\u5230 250 \u5B57",
+    QUESTION_BUDGETS.general.maxChars === 250,
     `${QUESTION_BUDGETS.general.maxChars}`
   );
   ok(
-    "\u57FA\u7840\u95EE\u9898\uFF08technical\uFF09\u4E0E general \u540C\u6863",
-    QUESTION_BUDGETS.technical.maxChars === QUESTION_BUDGETS.general.maxChars,
+    "\u6280\u672F\u539F\u7406\u9898\u6BD4\u901A\u7528\u9898\u591A 80 \u5B57\u9884\u7B97",
+    QUESTION_BUDGETS.technical.maxChars === 330 && QUESTION_BUDGETS.technical.maxChars > QUESTION_BUDGETS.general.maxChars,
     `${QUESTION_BUDGETS.technical.maxChars} vs ${QUESTION_BUDGETS.general.maxChars}`
   );
   ok(
@@ -37262,8 +40123,8 @@ async function main() {
     `${QUESTION_BUDGETS.general.minTokens} / ${QUESTION_BUDGETS.technical.minTokens}`
   );
   ok(
-    "\u5B57\u6570\u884C\u91CC\u5199\u4E86\u76EE\u6807\u503C\uFF0C\u4E0D\u53EA\u662F\u786C\u7EBF",
-    /Aim for \d+-\d+, never past 200/.test(LENGTH_INSTRUCTIONS.general) && /Aim for \d+-\d+, never past 200/.test(LENGTH_INSTRUCTIONS.technical)
+    "\u5B57\u6570\u884C\u53D6\u6D88\u6B7B\u677F\u4E0B\u9650\uFF0C\u6539\u4E3A\u6309\u6DF1\u5EA6\u81EA\u7136\u5C55\u5F00",
+    !LENGTH_INSTRUCTIONS.general.includes("Aim for") && !LENGTH_INSTRUCTIONS.technical.includes("Aim for") && LENGTH_INSTRUCTIONS.general.includes("There is no floor") && LENGTH_INSTRUCTIONS.technical.includes("There is no floor") && LENGTH_INSTRUCTIONS.technical.includes("Expand only as far as the question deserves")
   );
   ok(
     "general \u5B57\u6570\u884C\u63D0\u9192\u4E24\u95EE\u53E5\u90FD\u8981\u7B54",
@@ -37905,7 +40766,7 @@ async function main() {
     kbFocusedPrompt.includes("not a script") === false
   );
   const noKbPrompt = buildSystemPrompt({ context: "", knowledgeBases: [], activeIDs: [] });
-  ok("\u672A\u547D\u4E2D\u65F6\u4ECD\u662F\u666E\u901A\u5B57\u6570\u884C", noKbPrompt.includes("\u2264200 Chinese characters"));
+  ok("\u672A\u547D\u4E2D\u65F6\u4ECD\u662F\u666E\u901A\u5B57\u6570\u884C", noKbPrompt.includes("\u2264250 Chinese characters"));
   ok("\u672A\u547D\u4E2D\u65F6\u6CA1\u6709\u300C\u4EE5\u5B83\u4E3A\u51C6\u300D\u6BB5", noKbPrompt.includes("Answer Source For This Question") === false);
   const greetingPrompt = buildSystemPrompt({
     context: "",
@@ -37928,7 +40789,7 @@ async function main() {
   ok("technical \u4ECD\u7981\u6B62 Markdown \u5217\u8868", technicalPrompt.includes("NEVER use Markdown"));
   ok(
     "\u5B57\u6570\u884C\u6392\u5728\u9898\u578B\u5206\u652F\u4E4B\u540E",
-    technicalPrompt.lastIndexOf("HARD LENGTH CAP") > technicalPrompt.indexOf("QUESTION TYPE \u2014 TECHNICAL")
+    technicalPrompt.lastIndexOf("LENGTH CAP") > technicalPrompt.indexOf("QUESTION TYPE \u2014 TECHNICAL")
   );
   ok(
     "\u9ED8\u8BA4\u9898\u578B\u4E3A general",
@@ -39133,14 +41994,14 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
     QUESTION_BUDGETS.algorithm.maxChars === 800 && QUESTION_BUDGETS.algorithm.minTokens >= QUESTION_BUDGETS.algorithm.maxChars * 2
   );
   ok(
-    "\u7CFB\u7EDF\u8BBE\u8BA1\u9884\u7B97 400 \u5B57",
-    QUESTION_BUDGETS.design.maxChars === 400 && QUESTION_BUDGETS.design.minTokens >= QUESTION_BUDGETS.design.maxChars * 2
+    "\u7CFB\u7EDF\u8BBE\u8BA1\u9884\u7B97 550 \u5B57",
+    QUESTION_BUDGETS.design.maxChars === 550 && QUESTION_BUDGETS.design.minTokens >= QUESTION_BUDGETS.design.maxChars * 2
   );
   ok("\u7B97\u6CD5 LENGTH \u884C\u540C\u6B65 800", LENGTH_INSTRUCTIONS.algorithm.includes("\u2264800"));
-  ok("\u8BBE\u8BA1 LENGTH \u884C\u540C\u6B65 400", LENGTH_INSTRUCTIONS.design.includes("\u2264400"));
+  ok("\u8BBE\u8BA1 LENGTH \u884C\u540C\u6B65 550", LENGTH_INSTRUCTIONS.design.includes("\u2264550"));
   ok(
-    "\u8BBE\u8BA1\u591A\u5206\u9879\u6709 250 \u5B57\u4E0B\u9650\u63D0\u793A",
-    LENGTH_INSTRUCTIONS.design.includes("FLOOR") && LENGTH_INSTRUCTIONS.design.includes("under 250")
+    "\u8BBE\u8BA1\u5B57\u6570\u884C\u53D6\u6D88\u6B7B\u677F\u4E0B\u9650",
+    !LENGTH_INSTRUCTIONS.design.includes("FLOOR") && !LENGTH_INSTRUCTIONS.design.includes("under 250") && LENGTH_INSTRUCTIONS.design.includes("There is no floor")
   );
   ok(
     "\u7CFB\u7EDF\u8BBE\u8BA1\u9898\u88AB\u5224 design",
@@ -39213,7 +42074,7 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
     questionType: "design"
   });
   ok("design \u9898\u578B\u5757\u5B58\u5728", designPrompt.includes("QUESTION TYPE \u2014 SYSTEM DESIGN"));
-  ok("design \u63D0\u793A\u8BCD\u5E26 400 \u5B57\u4E0A\u9650", designPrompt.includes("\u2264400"));
+  ok("design \u63D0\u793A\u8BCD\u5E26 550 \u5B57\u4E0A\u9650", designPrompt.includes("\u2264550"));
   const behavioralPrompt = buildSystemPrompt({
     context: "",
     knowledgeBases: [],
@@ -39276,7 +42137,7 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   );
   ok(
     "\u6280\u672F\u9898\u8981\u6C42\u8BB2\u6280\u672F\u672C\u8EAB\u5E76\u89E3\u6790\u5D4C\u5957\u65B0\u9879\u76EE",
-    objectiveTechnicalPrompt.includes("technology itself") && objectiveTechnicalPrompt.includes("\u6211\u63A8\u6D4B\u5B83\u7684\u6838\u5FC3\u673A\u5236")
+    objectiveTechnicalPrompt.includes("TECHNOLOGY ITSELF") && objectiveTechnicalPrompt.includes("\u6211\u63A8\u6D4B\u5B83\u7684\u6838\u5FC3\u673A\u5236")
   );
   ok(
     "\u5F3A\u7ED1\u5B9A\u7981\u6B62\u72EC\u5360\u6027\u5938\u5927",
@@ -39419,7 +42280,7 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   );
   ok(
     "Q5 \u7528\u6237\u6D88\u606F\u5F3A\u5236\u9010\u9879\u7F16\u53F7",
-    q5UserPrompt.includes("REQUIRED PARTS") && q5UserPrompt.includes("1. \u6CA1\u542C\u61C2") && q5UserPrompt.includes("2. \u8DD1\u4E0D\u901A") && q5UserPrompt.includes("MANDATORY FORMAT") && q5UserPrompt.includes("Start the numbered body with") && q5UserPrompt.includes("Do not exceed 420") && q5UserPrompt.includes("Sentence cap per point") && q5UserPrompt.includes("CLOSING ANCHOR") && q5UserPrompt.includes("overrides the earlier 400-character design cap")
+    q5UserPrompt.includes("REQUIRED PARTS") && q5UserPrompt.includes("1. \u6CA1\u542C\u61C2") && q5UserPrompt.includes("2. \u8DD1\u4E0D\u901A") && q5UserPrompt.includes("MANDATORY FORMAT") && q5UserPrompt.includes("Start the numbered body with") && q5UserPrompt.includes("Do not exceed 570") && q5UserPrompt.includes("Sentence cap per point") && q5UserPrompt.includes("CLOSING ANCHOR") && q5UserPrompt.includes("overrides the earlier 550-character design cap")
   );
   const q11UserPrompt = buildQuestionPrompt(
     '\u5B98\u7F51\u8981\u4E0A\u7EBF\u4E00\u4E2A"AI \u8BFE\u7A0B\u52A9\u624B"\u5165\u53E3\uFF0C\u4ECE\u9700\u6C42\u5230\u4E0A\u7EBF\u4F60\u600E\u4E48\u89C4\u5212\uFF08\u63A5\u53E3\u3001\u524D\u7AEF\u3001\u8054\u8C03\u3001\u6D4B\u8BD5\u3001\u76D1\u63A7\uFF09\uFF1F',
@@ -39429,15 +42290,15 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   );
   ok(
     "Q11 \u5206\u70B9\u9AA8\u67B6\u4FDD\u7559\u76D1\u63A7\u5E76\u9650\u5236\u603B\u957F",
-    q11UserPrompt.includes("5. \u76D1\u63A7") && q11UserPrompt.includes("Do not exceed 460") && q11UserPrompt.includes("Sentence cap per point") && q11UserPrompt.includes("CLOSING ANCHOR")
+    q11UserPrompt.includes("5. \u76D1\u63A7") && q11UserPrompt.includes("Do not exceed 610") && q11UserPrompt.includes("Sentence cap per point") && q11UserPrompt.includes("CLOSING ANCHOR")
   );
   ok(
     "\u591A\u5206\u9879 design \u9884\u7B97\u968F\u5206\u9879\u6570\u653E\u5BBD",
-    charBudgetForParts("design", 2) === 400 && charBudgetForParts("design", 3) === 420 && charBudgetForParts("design", 5) === 460
+    charBudgetForParts("design", 2) === 550 && charBudgetForParts("design", 3) === 570 && charBudgetForParts("design", 5) === 610
   );
   ok(
     "\u975E design \u9898\u578B\u4E5F\u6309\u5206\u9879\u6570\u6269\u5BB9",
-    charBudgetForParts("fact", 2) === 160 && charBudgetForParts("general", 3) === 400 && charBudgetForParts("technical", 5) === 600
+    charBudgetForParts("fact", 2) === 160 && charBudgetForParts("general", 3) === 450 && charBudgetForParts("technical", 5) === 640
   );
   ok(
     "\u5206\u9879\u6269\u5BB9\u4E0D\u8D8A\u8FC7 640\uFF0C\u4E5F\u4E0D\u628A\u5BD2\u6684/\u786E\u8BA4/\u8FFD\u95EE\u589E\u91CF\u5C55\u5F00",
@@ -39555,8 +42416,8 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
     "design"
   );
   ok(
-    "Q2 \u9884\u7B97\u968F concept \u62AC\u5230 400",
-    charBudgetForParts("concept", 0) === 400 && charBudgetForParts("technical", 0) === 200
+    "Q2 concept 400 / technical 330 \u4E24\u6863\u533A\u5206",
+    charBudgetForParts("concept", 0) === 400 && charBudgetForParts("technical", 0) === 330
   );
   const metaParts = extractExplicitParts("React 19 \u6709\u54EA\u4E9B\u65B0\u7279\u6027\uFF1F\u8BF7\u8BB2\u5F97\u7EC6\u4E00\u70B9\u3002");
   ok(
@@ -39669,7 +42530,7 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   );
   ok(
     "\u547D\u540D\u6280\u672F\u9898\u7684\u4E24\u9879/\u591A\u9879 design \u9884\u7B97\u653E\u5BBD",
-    charBudgetForParts("design", 2, true) === 620 && charBudgetForParts("design", 3, true) === 480 && charBudgetForParts("design", 4, true) === 500 && charBudgetForParts("design", 5, false) === 460 && charBudgetForParts("design", 0, true) === 400
+    charBudgetForParts("design", 2, true) === 640 && charBudgetForParts("design", 3, true) === 630 && charBudgetForParts("design", 4, true) === 640 && charBudgetForParts("design", 5, false) === 610 && charBudgetForParts("design", 0, true) === 550
   );
   const strippedClosing = stripClosingClarifyingQuestion(
     "\u7B54\u7591\u6211\u4F1A\u9009 LangGraph\uFF0C\u56E0\u4E3A\u6D41\u7A0B\u53EF\u63A7\u3002\u60A8\u95EE\u7684\u662F\u4E0D\u662F\u9009\u578B\u7406\u7531\u8FD9\u5757\uFF1F"
@@ -39897,7 +42758,17 @@ title: \u81EA\u5B9A\u4E49\u8D44\u6599\u540D
   }
   console.log("\n--- I-7c \u5634\u74E2\u6025\u6551\u5361 ---");
   {
-    eq("\u6025\u6551\u69FD\u4F4D\u56FA\u5B9A\u56DB\u4E2A", PANIC_SLOTS.length, 4);
+    eq("\u6025\u6551\u69FD\u4F4D\u56FA\u5B9A\u4E94\u4E2A", PANIC_SLOTS.length, 5);
+    const card5 = findPanicCard(5);
+    ok("Alt+5 \u547D\u4E2D\u5766\u8BDA\u6362\u9898\u5361", card5?.id === "honest-switch", String(card5?.id));
+    ok(
+      "\u5766\u8BDA\u6362\u9898\u5361\u7CBE\u7B80\u5230\u4E24\u53E5\u3001\u627F\u8BA4\u76F2\u533A\u5E76\u505C\u5728\u63A8\u5BFC\u8D77\u70B9",
+      card5?.answer.includes("\u6CA1\u6709\u6DF1\u5165\u843D\u5730\u8FC7") === true && card5?.answer.includes("\u4ECE\u5E95\u5C42\u67B6\u6784\u63A8\u5BFC") === true && card5.answer.length <= 40
+    );
+    ok(
+      "Alt+X \u57AB\u8BDD\u662F\u4E00\u53E5\u80FD\u76F4\u63A5\u5FF5\u51FA\u53E3\u7684\u6536\u5C3E\uFF0C\u4E0D\u662F\u7A7A\u767D\u6E05\u5C4F",
+      ABORT_FILLER_LINE === "\u597D\u7684\u9762\u8BD5\u5B98\uFF0C\u5173\u4E8E\u8FD9\u5757\u6211\u5148\u7B80\u5355\u6C47\u62A5\u5230\u8FD9\u91CC\u3002" && !/[?？]/.test(ABORT_FILLER_LINE)
+    );
     const card1 = findPanicCard(1);
     const card3 = findPanicCard(3);
     ok("Alt+1 \u547D\u4E2D\u9632AI\u8D28\u7591\u5361", card1?.id === "ai-dependency", String(card1?.id));

@@ -280,10 +280,16 @@ export default function SettingsPage(): JSX.Element {
     settings?.apiModels['whisper'] || 'whisper-1',
     (value) => void patch({ apiModels: { ...(settings?.apiModels ?? {}), whisper: value } })
   )
-  const fontSizeDraft = useDraftValue(
-    'settings:overlay-font-size',
-    settings?.overlayFontSize ?? 14,
-    (value) => void patch({ overlayFontSize: value }),
+  const titleFontDraft = useDraftValue(
+    'settings:overlay-title-font-size',
+    settings?.overlayTitleFontSize ?? 14,
+    (value) => void patch({ overlayTitleFontSize: value }),
+    200
+  )
+  const bodyFontDraft = useDraftValue(
+    'settings:overlay-body-font-size',
+    settings?.overlayBodyFontSize ?? 18,
+    (value) => void patch({ overlayBodyFontSize: value }),
     200
   )
   const opacityDraft = useDraftValue(
@@ -1022,21 +1028,39 @@ export default function SettingsPage(): JSX.Element {
           </div>
         </Field>
 
-        <Field label="字号">
+        <Field label="问题标题字号">
           <input
             type="range"
             min={11}
             max={20}
             step={1}
-            data-testid="settings-font-size"
+            data-testid="settings-title-font-size"
             className="w-full"
-            value={fontSizeDraft.value}
-            onChange={(event) => fontSizeDraft.setValue(Number(event.target.value))}
-            onPointerUp={fontSizeDraft.flush}
-            onBlur={fontSizeDraft.flush}
+            value={titleFontDraft.value}
+            onChange={(event) => titleFontDraft.setValue(Number(event.target.value))}
+            onPointerUp={titleFontDraft.flush}
+            onBlur={titleFontDraft.flush}
           />
-          <div className="mt-1 text-xs text-app-muted" data-testid="settings-font-size-value">
-            {fontSizeDraft.value} px
+          <div className="mt-1 text-xs text-app-muted" data-testid="settings-title-font-size-value">
+            {titleFontDraft.value} px（题目只用来定位，建议保持偏小）
+          </div>
+        </Field>
+
+        <Field label="正文字号">
+          <input
+            type="range"
+            min={14}
+            max={28}
+            step={1}
+            data-testid="settings-body-font-size"
+            className="w-full"
+            value={bodyFontDraft.value}
+            onChange={(event) => bodyFontDraft.setValue(Number(event.target.value))}
+            onPointerUp={bodyFontDraft.flush}
+            onBlur={bodyFontDraft.flush}
+          />
+          <div className="mt-1 text-xs text-app-muted" data-testid="settings-body-font-size-value">
+            {bodyFontDraft.value} px
           </div>
         </Field>
 
@@ -1163,6 +1187,21 @@ export default function SettingsPage(): JSX.Element {
       {/* 关于 */}
       <Section title="高级" description="实验性检索能力，默认关闭">
         <Field
+          label="大库自动检索"
+          hint="资料库超过 30 条或 1.5 万字时，只挑最相关的 5 条注入（其余不进提示词）。资料少时不生效——整库注入的缓存命中率更高、也不会挑错条目。"
+        >
+          <div className="flex items-center gap-3">
+            <Toggle
+              on={Boolean(settings?.kbRetrievalEnabled)}
+              onChange={() => void toggleKbRetrieval()}
+              label="切换大库自动检索"
+            />
+            <span className="text-xs text-app-muted">
+              {settings?.kbRetrievalEnabled ? '已开启' : '已关闭（默认）'}
+            </span>
+          </div>
+        </Field>
+        <Field
           label="启用深度混合检索（BM25）"
           hint="启用深度混合检索（BM25）。当常规匹配找不到资料时，通过模糊分词尝试召回。可能会引入少量无关条目。"
         >
@@ -1186,21 +1225,6 @@ export default function SettingsPage(): JSX.Element {
           实时面试辅助工具：语音转写 → 识别问题 → 生成口语化答案，全程在悬浮提示板里完成。
           <br />
           使用实时提示、录音、系统音频或屏幕捕获前，请确认符合面试方规则、当地法律与第三方服务条款。
-        <Field
-          label="大库自动检索"
-          hint="资料库超过 30 条或 1.5 万字时，只挑最相关的 5 条注入（其余不进提示词）。资料少时不生效——整库注入的缓存命中率更高、也不会挑错条目。"
-        >
-          <div className="flex items-center gap-3">
-            <Toggle
-              on={Boolean(settings?.kbRetrievalEnabled)}
-              onChange={() => void toggleKbRetrieval()}
-              label="切换大库自动检索"
-            />
-            <span className="text-xs text-app-muted">
-              {settings?.kbRetrievalEnabled ? '已开启' : '已关闭（默认）'}
-            </span>
-          </div>
-        </Field>
         </p>
         <Field
           label="检查更新"

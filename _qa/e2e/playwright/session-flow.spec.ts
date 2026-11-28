@@ -136,9 +136,9 @@ test('提问 → 命中知识库 → 答案由 Stub 返回 → 落库并渲染�
   expect(turn.answer).toContain('死锁')
 
   // 悬浮窗渲染出这一轮（靠主进程的 data:changed 广播刷新，不是自己轮询）
-  await expect(overlay.locator('[data-testid="overlay-turn"]')).toHaveCount(1)
-  await expect(overlay.locator('[data-testid="overlay-turn"]')).toContainText(question)
-  await expect(overlay.locator('[data-testid="overlay-turn"]')).toContainText('循环等待')
+  await expect(overlay.locator('[data-testid="overlay-live"]')).toHaveCount(1)
+  await expect(overlay.locator('[data-testid="overlay-live"]')).toContainText(question)
+  await expect(overlay.locator('[data-testid="overlay-live"]')).toContainText('循环等待')
 })
 
 test('点截图按钮：走被 Hook 的 desktopCapturer，把图片问答送进同一条 AI 链路', async () => {
@@ -159,8 +159,8 @@ test('点截图按钮：走被 Hook 的 desktopCapturer，把图片问答送进�
   expect(body).toContain('image_url')
   expect(body).toContain('data:image/png;base64,')
 
-  await expect(overlay.locator('[data-testid="overlay-turn"]')).toHaveCount(1)
-  await expect(overlay.locator('[data-testid="overlay-turn"]')).toContainText('循环等待')
+  await expect(overlay.locator('[data-testid="overlay-live"]')).toHaveCount(1)
+  await expect(overlay.locator('[data-testid="overlay-live"]')).toContainText('循环等待')
 
   await expect
     .poll(() => dbOrNull()?.sessions[0]?.turns.length ?? 0, { timeout: 10_000 })

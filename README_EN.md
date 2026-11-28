@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.18-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.27-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6">
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-47848F">
   <img alt="react" src="https://img.shields.io/badge/React-18-61DAFB">
@@ -126,8 +126,78 @@ The overlay is shown with `showInactive()`: clicking it does not push the interv
 | `Alt+Shift+R` | Regenerate from another angle (overwrites the previous answer, keeps it on record) |
 | `Alt+Shift+D` | Expand technical detail |
 | `Alt+Shift+M` / `S` / `X` | Microphone / system audio / mute |
+| `Alt+1` ~ `Alt+3` / `Alt+5` | Static rescue cards: AI-dependency doubt / filler / frontend architecture / honest switch |
+| `Alt+4` | Compress the current answer into 50 characters |
+| `Alt+X` | Silent abort: stop generation and keep one safe closing line on the overlay |
+| `Alt+E` | Correct the last spoken answer and regenerate the current question |
 
 The overlay page has a "Hide the panel while screen sharing" switch (off by default). When enabled, both the main window and the overlay set content protection (on Windows this maps to `WDA_EXCLUDEFROMCAPTURE`). It works against OS-level capture in Zoom, Teams, Tencent Meeting and similar; a phone camera pointed at the screen is out of scope.
+
+## New in 2.0.27 (chat flow + two font sizes)
+
+- **History is back**: earlier Q&A stays above, new answers grow downward, old content scrolls out naturally.
+- **No ghost text**: one data source, each turn rendered exactly once, no absolute stacking.
+- **Current turn highlighted, history dimmed**: the last block uses an accent border and bright text;
+  history answers sit at 60% opacity.
+- **Auto-scroll to bottom**, paused while you scroll up, resumed when you scroll back down.
+- **Two independent font sizes**: Settings → Overlay, question title (14px) and answer body (18px).
+
+## New in 2.0.26 (teleprompter-grade typography)
+
+- **One continuous paragraph**: answers are no longer chopped into 25-character cards; the whole
+  answer lives in a single paragraph and wraps naturally to the panel width.
+- **Headline first sentence**: the opening sentence is rendered 8px larger and bold.
+- **Line height 1.9** so adjacent lines do not blur together on the translucent dark panel.
+- **Higher-contrast pills** for numbers and English terms.
+- **No ghost text**: the overlay renders only the current turn; history no longer enters the DOM.
+
+## New in 2.0.25 (new question takes over immediately)
+
+- **No queue, no hotkey**: when the interviewer asks the next question mid-answer, the panel switches
+  to the new question and starts generating right away. `Alt+Shift+T` is gone, and the amber
+  "queued follow-up" pill no longer appears.
+- **The previous request is aborted, not wasted**: `beginAskRequest()` cancels the in-flight stream
+  the moment a new one starts, so only one request ever runs.
+- **`Alt+X` still force-stops**: aborts generation and leaves one safe closing line.
+- Unit tests 1055 / 1055 (legacy) + 258 / 258 (Vitest), e2e 33 / 33.
+
+## New in 2.0.24 (robustness / ASR tolerance / no giveaways)
+
+- **Cross-over questions no longer sound like recitation**: a pure knowledge question
+  ("RDB vs AOF") still sticks to the technology and leaves the resume out; when the question says
+  "how did you use Redis in your project" or "based on your experience", the answer gives one
+  sentence of objective mechanism first, then brings in the hands-on experience naturally.
+- **Rapid-fire detection no longer needs punctuation**: sentence boundaries and intent are
+  reconstructed from meaning, so "introduce yourself and then walk me through your project"
+  still triggers triage even with no question mark or comma at all.
+- **No catchphrase loop**: 「其实」 / 「说白了」 at most once per answer, never the same
+  opener in two consecutive answers.
+- **`Alt+X` is now a silent abort**: generation stops, but instead of a blank panel the overlay
+  keeps one safe closing line — 「好的面试官，关于这块我先简单汇报到这里。」.
+  The `Alt+5` rescue line is cut to 34 characters.
+- **Softer length caps**: technical 280 → 330, system design 450 → 550. The cap is a soft
+  reference; an unfinished thought closes naturally instead of being cut mid-sentence.
+- **The overlay can no longer be dragged into a blank slab**: the panel is capped at 900×480 and the
+  persisted size is validated on startup; **double-click the resize grip** to restore the default size.
+  Body width is now driven by the window's real pixel size instead of `vw`, so text fills the panel
+  instead of hugging the left edge.
+- Unit tests 1055 / 1055 (legacy) + 258 / 258 (Vitest), e2e 32 / 32; KV static prefix unchanged.
+
+## New in 2.0.23 (natural speech / resume unbinding / panic buttons)
+
+> Note: the "ignore the resume entirely" rule below was relaxed in 2.0.24 — pure knowledge questions still ignore it, cross-over questions may draw on it. See the section above.
+
+- **No more outline-like answers**: caps raised to 280 / 250 / 450 characters for technical / general /
+  system-design questions, the length floor is gone, spoken transitions and mid-answer rhetorical
+  questions are allowed, and the first sentence no longer has to carry a metric.
+- **Knowledge questions no longer drag in the resume**: `technical` / `concept` questions ignore the
+  resume entirely; project names such as Trinity and metrics such as nDCG are explicitly banned.
+  Only project / behavioral / intro / fit answers draw on the resume.
+- **Rapid-fire triage**: when three or more questions arrive at once, the first gets the highlight and
+  every remaining one is capped at two sentences / 50 characters.
+- **`Alt+X` clear screen**: aborts generation and blanks the overlay so a half-read answer never stays on screen.
+- **`Alt+5` honest switch**: a rescue line for topics you have never shipped.
+- Unit tests 1054 / 1054 (legacy) + 233 / 233 (Vitest), e2e 30 / 30. See CHANGELOG for the live-model runs.
 
 ## New in 2.0.18 (in-app updates)
 
@@ -262,11 +332,11 @@ Built-in interview material and one-click self-intro:
 
 ### Install
 
-The packaged installer is `dist/InterviewAssistant-2.0.18-win-x64.exe`; the portable build is `dist/InterviewAssistant-2.0.18-portable.exe`. `dist/` is not tracked, so build it locally.
+The packaged installer is `dist/InterviewAssistant-2.0.27-win-x64.exe`; the portable build is `dist/InterviewAssistant-2.0.27-portable.exe`. `dist/` is not tracked, so build it locally.
 
 The binary is unsigned (a personal project), so Windows SmartScreen may warn once: "More info" → "Run anyway".
 
-Silent install: `InterviewAssistant-2.0.18-win-x64.exe /S`, run it from PowerShell or CMD. Git Bash converts `/S` into a path and drops you into the installer wizard instead.
+Silent install: `InterviewAssistant-2.0.27-win-x64.exe /S`, run it from PowerShell or CMD. Git Bash converts `/S` into a path and drops you into the installer wizard instead.
 
 ### From source
 
