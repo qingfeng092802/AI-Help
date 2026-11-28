@@ -1,0 +1,21 @@
+环境: electron=45.1.0 chrome=156.0.8078.49 platform=win32
+
+[对照1] 什么都不播，采 3 秒
+  结果: {"ok":true,"sampleRate":48000,"frames":21,"avg440":0,"avg1000":0,"max440":0,"max1000":0,"maxAll":0}
+
+[对照2] 只在 externalWin 播 440Hz，采 3 秒
+  结果: {"ok":true,"sampleRate":48000,"frames":21,"avg440":165,"avg1000":1,"max440":185,"max1000":23,"maxAll":185}
+
+[对照3] externalWin 播 440Hz + selfWin（模拟本应用）播 1000Hz，采 3 秒
+  结果: {"ok":true,"sampleRate":48000,"frames":22,"avg440":148,"avg1000":140,"max440":177,"max1000":167,"maxAll":177}
+
+[对照4] 只 selfWin 播 1000Hz，采 3 秒
+  结果: {"ok":true,"sampleRate":48000,"frames":22,"avg440":2,"avg1000":149,"max440":38,"max1000":167,"maxAll":167}
+
+================ 判读 ================
+loopback 通路是否可用（外部声 440Hz 被录到）: 是  (avg440=165)
+外部声在混合场景中是否仍可见            : 是  (avg440=148)
+本应用自己的声音是否被录进去            : 是 —— 存在自我回灌
+  混合场景 avg1000=140  仅自己播时 avg1000=149  静音时 avg1000=0
+
+结论: 确认存在回灌：本进程音频被 loopback 录到 → 需要在应用层规避（例如播放时暂停送 ASR / 提示音走非 loopback 设备 / 采集侧做 1000Hz 类回声抑制）。

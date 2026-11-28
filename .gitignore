@@ -41,3 +41,28 @@ _qa/tmp-*
 # 真实 API 评测临时目录（含加密凭证与答案原文，绝不入库）
 .tmp-eval/
 _qa/kv-cache-poc-prompt.cjs
+
+# 历史跑测数据（每次实测都会重新生成，属本地产物；要归档请写进 _qa/*.md 报告）
+_qa/data/hot-*.json
+_qa/data/hot-*.md
+_qa/data/hot-*.txt
+_qa/data/public-course-*
+_qa/data/open-source-*
+_qa/data/agent-bank-*
+_qa/data/fe-hr-*
+_qa/data/first-sentence-*
+_qa/data/project-first-sentence-*
+_qa/data/real-resume-*
+_qa/data/super-agent-*
+_qa/data/concept-first-sentence.txt
+_qa/data/q10-*
+
+# 分析产物（对比报告、A/B 留档、参考仓库克隆、临时目录）
+_qa/ab/
+_qa/fe10/
+_ref_*/
+deliverables/
+tmp/
+
+# legacy 单测的 esbuild 产物（由 _qa/unit/run.cjs 生成）
+_qa/unit/tests.cjs
