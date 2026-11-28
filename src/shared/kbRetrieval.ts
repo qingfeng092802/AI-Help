@@ -177,8 +177,14 @@ export function planKbInjection(params: {
   activeIDs: string[]
   question: string
   mustInclude?: Pick<KbMatch, 'kbId' | 'entryId'> | null
+  /**
+   * 是否允许检索化。缺省 true 是为了让既有调用方与测试保持原语义；
+   * 线上由设置项 `kbRetrievalEnabled`（默认 false）决定。
+   * 关掉时直接返回整库进前缀，与 R6 之前的行为逐字一致。
+   */
+  enabled?: boolean
 }): RetrievalPlan {
-  const { knowledgeBases, activeIDs, question, mustInclude } = params
+  const { knowledgeBases, activeIDs, question, mustInclude, enabled = true } = params
   const active = new Set(activeIDs)
   const activeKbs = knowledgeBases.filter((kb) => active.has(kb.id))
 
@@ -200,6 +206,8 @@ export function planKbInjection(params: {
     totalEntries,
     totalChars
   }
+
+  if (!enabled) return baseline
 
   if (totalEntries < RETRIEVAL_MIN_ENTRIES && totalChars < RETRIEVAL_MIN_CHARS) {
     return baseline

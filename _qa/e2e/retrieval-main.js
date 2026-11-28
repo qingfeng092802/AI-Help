@@ -88,6 +88,9 @@ try {
 }
 
 settings.dataDir = tmpData
+// 由脚本外部控制检索开关，用来验证「关掉时行为与 R6 之前一致」
+if (process.env.IA_KB_RETRIEVAL === '1') settings.kbRetrievalEnabled = true
+else if (process.env.IA_KB_RETRIEVAL === '0') settings.kbRetrievalEnabled = false
 fs.writeFileSync(path.join(tmpUserData, 'settings.json'), JSON.stringify(settings, null, 2), 'utf-8')
 for (const name of ['secrets.json', 'Local State']) {
   try {

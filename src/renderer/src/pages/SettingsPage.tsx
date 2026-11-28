@@ -126,6 +126,18 @@ export default function SettingsPage(): JSX.Element {
     showToast(next ? '已开启 BM25 深度混合检索（实验性）' : '已关闭 BM25 深度混合检索', 'success')
   }
 
+  const toggleKbRetrieval = async (): Promise<void> => {
+    const next = !settings?.kbRetrievalEnabled
+    const updated = await window.api.settings.patch({ kbRetrievalEnabled: next })
+    if (updated) applySettings(updated)
+    showToast(
+      next
+        ? '已开启大库检索：只用最相关的几条资料（小库不受影响）'
+        : '已关闭大库检索：整库注入（小库更省且更准）',
+      'success'
+    )
+  }
+
   const [apiKeyInput, setApiKeyInput] = useState('')
   const [searchKeyInput, setSearchKeyInput] = useState('')
   const [volcanoAppId, setVolcanoAppId] = useState('')
@@ -1174,6 +1186,21 @@ export default function SettingsPage(): JSX.Element {
           实时面试辅助工具：语音转写 → 识别问题 → 生成口语化答案，全程在悬浮提示板里完成。
           <br />
           使用实时提示、录音、系统音频或屏幕捕获前，请确认符合面试方规则、当地法律与第三方服务条款。
+        <Field
+          label="大库自动检索"
+          hint="资料库超过 30 条或 1.5 万字时，只挑最相关的 5 条注入（其余不进提示词）。资料少时不生效——整库注入的缓存命中率更高、也不会挑错条目。"
+        >
+          <div className="flex items-center gap-3">
+            <Toggle
+              on={Boolean(settings?.kbRetrievalEnabled)}
+              onChange={() => void toggleKbRetrieval()}
+              label="切换大库自动检索"
+            />
+            <span className="text-xs text-app-muted">
+              {settings?.kbRetrievalEnabled ? '已开启' : '已关闭（默认）'}
+            </span>
+          </div>
+        </Field>
         </p>
         <Field
           label="检查更新"

@@ -170,6 +170,13 @@ function configureSession(): void {
    * 这正是替代原版 ScreenCaptureKit 系统音频的关键：
    *   audio: 'loopback'  → 拿到系统正在播放的声音
    * 渲染进程随后只保留音频轨、丢弃视频轨。
+   *
+   * ⚠️ 实测结论（2026-11-28，`_qa/e2e/r14-loopback-poc.js`）：
+   * `audio: 'loopback'` 录的是**整块声卡**，**包含本应用自己播放的声音**，
+   * 且没有参数能排除本进程（原版 macOS 有 `excludesCurrentProcessAudio`）。
+   * 目前本项目不播放任何音频，所以没问题；但**将来若加 TTS / 提示音 / 语音播报**，
+   * 声音会被自己的 ASR 录回去。届时必须先处理，手段见
+   * `_qa/r14-loopback-poc-2026-11-28.md` 第六节（暂停送 ASR / 换输出设备 / AEC）。
    */
   session.defaultSession.setDisplayMediaRequestHandler(
     (request, callback) => {

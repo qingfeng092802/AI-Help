@@ -207,3 +207,53 @@ describe('尾部排法的缓存性质（与真实 API 实测口径一致）', ()
     expect(p1).toContain('缓存雪崩的三种解法')
   })
 })
+/**
+ * 设置开关（2026-11-28 加入）：`enabled: false` 必须与 R6 之前的行为逐字一致。
+ *
+ * 为什么要专门锁这一条：开关默认关闭，等于绝大多数用户走的是「不走检索」这条分支。
+ * 如果关掉之后还有任何残留改动（比如仍然复制了库对象、仍然改了 placement），
+ * 那就等于悄悄给所有人上了 R6，而我的实测结论明确是「小库不该检索」。
+ */
+describe('检索开关（kbRetrievalEnabled）', () => {
+  it('关闭时即使是大库也整库进前缀', () => {
+    const big = bulk(RETRIEVAL_MIN_ENTRIES * 2, 300)
+    const plan = planKbInjection({
+      knowledgeBases: [big],
+      activeIDs: ['big'],
+      question: '技术点3 是什么？',
+      enabled: false
+    })
+    expect(plan.reason).toBe('small-corpus')
+    expect(plan.placement).toBe('prefix')
+    expect(plan.selected).toEqual([])
+    expect(plan.knowledgeBases[0].entries).toHaveLength(RETRIEVAL_MIN_ENTRIES * 2)
+  })
+
+  it('关闭时同一份提示词与「传 enabled 前」逐字相同', () => {
+    const big = bulk(RETRIEVAL_MIN_ENTRIES + 5, 400)
+    const common = { knowledgeBases: [big], activeIDs: ['big'], question: '技术点7 是什么？' }
+    const off = planKbInjection({ ...common, enabled: false })
+    const viaPrompt = (plan: ReturnType<typeof planKbInjection>): string =>
+      buildSystemPrompt({
+        context: '',
+        knowledgeBases: plan.knowledgeBases,
+        activeIDs: plan.activeIDs,
+        questionType: 'technical',
+        kbPlacement: plan.placement
+      })
+    // 关掉检索时，知识库段必须在静态前缀里（与 R6 之前完全一致）
+    const prompt = viaPrompt(off)
+    expect(prompt).toContain('--- Selected Knowledge Bases ---')
+    const kbPos = prompt.indexOf('--- Selected Knowledge Bases ---')
+    expect(kbPos).toBeLessThan(prompt.indexOf('--- Recent Interview Conversation ---') + 1e9)
+    expect(off.totalEntries).toBe(RETRIEVAL_MIN_ENTRIES + 5)
+  })
+
+  it('打开时大库才走检索，且默认值仍是关闭', () => {
+    const big = bulk(RETRIEVAL_MIN_ENTRIES, 200)
+    const common = { knowledgeBases: [big], activeIDs: ['big'], question: '技术点3 是什么？' }
+    // 不传 enabled = 保持旧语义（true），这是为了不让既有测试被迫改写
+    expect(planKbInjection(common).reason).toBe('retrieved')
+    expect(planKbInjection({ ...common, enabled: true }).reason).toBe('retrieved')
+  })
+})

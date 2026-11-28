@@ -148,7 +148,13 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
             }
           })
         } else {
-          // 主进程已配置好 loopback 音频，这里不会弹选择器
+          /**
+           * 主进程已配置好 loopback 音频，这里不会弹选择器。
+           *
+           * ⚠️ 这路音频是整块声卡回环，**包含本应用自己播放的声音**
+           * （实测见 `_qa/r14-loopback-poc-2026-11-28.md`）。本项目目前不播放
+           * 任何音频所以无影响；将来若加 TTS/提示音，先处理自我回灌再上。
+           */
           const displayStream = await navigator.mediaDevices.getDisplayMedia({
             video: true,
             audio: true

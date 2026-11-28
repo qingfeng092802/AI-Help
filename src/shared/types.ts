@@ -243,6 +243,16 @@ export interface AppSettings {
   /** 实验性：精确匹配未命中时用 BM25 兜底（默认关闭） */
   enableBM25: boolean
   /**
+   * 大库自动检索：库体量（条目数或总字数）越过阈值时只注入最相关的几条。
+   *
+   * 默认关闭。为什么不是默认开：小库下整库进静态前缀的 KV 缓存命中率是 98.4%
+   * （2026-11-27 实测），比检索化的 71.7% 更省；而且整库时模型看到的是全部资料，
+   * 不存在「检索选错条目」的风险。只有库大到整库装不进提示词预算（30 条 × 1500 字
+   * 就会顶到 60000 字符上限）时，检索才真正划算——那种规模下用户自己会感知到
+   * 「资料没被用上」，可以主动打开这个开关。
+   */
+  kbRetrievalEnabled: boolean
+  /**
    * 提示板兼容模式：关闭透明窗口，改用普通不透明窗口。
    *
    * 透明窗口在 Windows 上走的是分层窗口 + 透明像素命中测试这条特殊路径，
@@ -258,7 +268,12 @@ export interface AppSettings {
    * 重启又会变回置顶，看起来就像「这个开关没保存」。
    */
   overlayPinned: boolean
+  /** @deprecated v2.0.27 起改用 overlayBodyFontSize / overlayTitleFontSize，仅作旧配置兜底 */
   overlayFontSize: number
+  /** 提示板「问题标题」字号（px）。默认 14：题目只用来定位，不抢正文风头 */
+  overlayTitleFontSize: number
+  /** 提示板「正文」字号（px）。默认 18：提词器场景要能一眼看清 */
+  overlayBodyFontSize: number
   overlayOpacity: number
   /** 提示板展开态的宽高，用户拖动手柄缩放后记住，下次启动恢复 */
   overlayWidth: number

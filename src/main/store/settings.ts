@@ -29,10 +29,14 @@ export function defaultSettings(): AppSettings {
     speakerGating: DEFAULT_SPEAKER_GATING,
     // 实验性：BM25 兜底检索。默认值来自 shared/kbLimits，与测试同一事实源
     enableBM25: DEFAULT_ENABLE_BM25,
+    // 大库自动检索：默认关闭，理由见 types.ts 里该字段的注释（小库整库更省且更准）
+    kbRetrievalEnabled: false,
     overlayOpaque: false,
     // 置顶是默认行为（原版也是），但用户可以关掉，关掉之后必须记住
     overlayPinned: true,
     overlayFontSize: 14,
+    overlayTitleFontSize: 14,
+    overlayBodyFontSize: 18,
     // 提示板要能看穿后面的画面：默认 72%，滑杆可调到 100%（全不透明）
     overlayOpacity: 0.72,
     // 默认与 OVERLAY_EXPANDED 一致；用户拖动手柄改过之后以用户值为准

@@ -1692,12 +1692,17 @@ function registerAiHandlers(): void {
          * 知识库注入规划（R6 最小版）：小库整库进前缀（缓存全命中、最省），
          * 大库只送相关的 5 条并挪到动态段末尾（否则每题都从库那一段开始失配）。
          * 判定口径与「是否命中」解耦：命中结论仍由上面的 `findKbMatch` 给。
+         *
+         * 开关由设置项 `kbRetrievalEnabled` 决定，**默认关闭**：小库下整库进前缀的
+         * KV 缓存命中率 98.4% 高于检索化的 71.7%，且不存在「选错条目」的风险。
+         * 详见 `_qa/kv-cache-poc` 实测与 types.ts 里该字段的注释。
          */
         const kbPlan = planKbInjection({
           knowledgeBases: database.listKnowledgeBases(),
           activeIDs: activeKBIds,
           question: matchQuery,
-          mustInclude: kbMatch ? { kbId: kbMatch.kbId, entryId: kbMatch.entryId } : null
+          mustInclude: kbMatch ? { kbId: kbMatch.kbId, entryId: kbMatch.entryId } : null,
+          enabled: settings.get('kbRetrievalEnabled')
         })
         if (kbPlan.reason === 'retrieved') {
           writeDiagLog(
@@ -2121,10 +2126,32 @@ function registerAiHandlers(): void {
         }
 
         const session = database.listSessions().find((item) => item.id === sessionId)
-        const systemPrompt = buildStructuredTechnicalSystemPrompt({
-          context: buildSessionContext(sessionId),
+
+        /**
+         * 截图问答同样走检索规划，否则大库用户在两条链路里会得到不一致的资料量。
+         *
+         * 差异只在 `mustInclude`：这条链路没有 `findKbMatch` 的命中结论
+         * （question 是可选的，常常只有图），所以只按题面词做相关性排序。
+         * 提示词本身仍用截图专用的 `buildStructuredTechnicalSystemPrompt`。
+         */
+        const shotPlan = planKbInjection({
           knowledgeBases: database.listKnowledgeBases(),
           activeIDs: session?.activeKBIds ?? [],
+          question: question?.trim() ?? '',
+          mustInclude: null,
+          enabled: settings.get('kbRetrievalEnabled')
+        })
+        if (shotPlan.reason === 'retrieved') {
+          writeDiagLog(
+            `[kb_retrieval] source=screenshot top=${shotPlan.selected.length}/${shotPlan.totalEntries} ` +
+              `chars=${shotPlan.totalChars}`
+          )
+        }
+
+        const systemPrompt = buildStructuredTechnicalSystemPrompt({
+          context: buildSessionContext(sessionId),
+          knowledgeBases: shotPlan.knowledgeBases,
+          activeIDs: shotPlan.activeIDs,
           kbLimits: DEFAULT_KB_LIMITS,
           onKbTruncated: notifyKbTruncated
         })
