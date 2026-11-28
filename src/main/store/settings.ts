@@ -4,6 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import type { AppSettings } from '../../shared/types'
 import { DEFAULT_SPEAKER_GATING } from '../../shared/speakerGate'
+import { DEFAULT_ANSWER_FILTER_LEVEL } from '../../shared/answerIntent'
 import { DEFAULT_ENABLE_BM25 } from '../../shared/kbLimits'
 
 /** 默认设置。dataDir 在 app ready 后才能求值，故用函数生成。 */
@@ -27,6 +28,8 @@ export function defaultSettings(): AppSettings {
     hiddenFromScreenCapture: false,
     // 实验性：部分环境系统回环电平读不到会误拦截，默认关闭
     speakerGating: DEFAULT_SPEAKER_GATING,
+    // 自答内容过滤：只按字面证据丢「我在回答」，不依赖电平，因此默认开 standard
+    answerFilterLevel: DEFAULT_ANSWER_FILTER_LEVEL,
     // 实验性：BM25 兜底检索。默认值来自 shared/kbLimits，与测试同一事实源
     enableBM25: DEFAULT_ENABLE_BM25,
     // 大库自动检索：默认关闭，理由见 types.ts 里该字段的注释（小库整库更省且更准）

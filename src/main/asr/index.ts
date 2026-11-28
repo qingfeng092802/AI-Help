@@ -2,6 +2,11 @@ import { buildWhisperPrompt } from '../../shared/hotwords'
 import { classifyUtterance } from '../../shared/utterances'
 import { DEFAULT_SPEAKER_GATING, type EnergySpeaker } from '../../shared/speakerGate'
 import { DEFAULT_SENSITIVITY, decideSpeaker } from '../../shared/speakerVerifier'
+import {
+  DEFAULT_ANSWER_FILTER_LEVEL,
+  shouldDropAsAnswer,
+  type AnswerFilterLevel
+} from '../../shared/answerIntent'
 import type {
   ASRProvider,
   AsrStatusEvent,
@@ -117,6 +122,12 @@ export class AsrManager {
   /** 说话人门控 v0：麦克风明显高于系统回环时静默；关闭后完全退回内容门槛 */
   private speakerGating = DEFAULT_SPEAKER_GATING
   private speakerSensitivity = DEFAULT_SENSITIVITY
+  /**
+   * 自答内容过滤档位。与 `speakerGating` 完全独立：那个靠电平/声纹判「谁在说」，
+   * 这个只看文本判「说的是什么」。电平在笔记本内置麦、外放、蓝牙下会失灵，
+   * 字面证据不会 —— 所以两层是并联的，任一判成 candidate 就丢。
+   */
+  private answerFilterLevel: AnswerFilterLevel = DEFAULT_ANSWER_FILTER_LEVEL
   private energy: { micDb: number; systemDb: number; at: number } | null = null
   /**
    * 最近一轮的问答文本，只用于回答「这句是不是候选人在复述」。
@@ -141,6 +152,14 @@ export class AsrManager {
   /** 灵敏度 0..1：越大越"敢判"，两个阈值同步下调（默认 0.5 不平移） */
   setSpeakerSensitivity(sensitivity: number): void {
     this.speakerSensitivity = sensitivity
+  }
+
+  /**
+   * 自答内容过滤档位（off / relaxed / standard / strict）。
+   * 与 `setSpeakerGating` 互不影响：关掉电平门控后，内容过滤仍然生效。
+   */
+  setAnswerFilterLevel(level: AnswerFilterLevel): void {
+    this.answerFilterLevel = level
   }
 
   /**
@@ -201,6 +220,7 @@ export class AsrManager {
      * 现在把最近一轮的问答文本一起交给判定：与上一轮答案高度重合就是回声，
      * 属于硬证据，优先于分数。没有文本线索时行为与 v0 完全一致。
      */
+    let speakerVerdict: 'candidate' | 'interviewer' | 'unknown' = 'unknown'
     if (this.speakerGating && this.energy && Date.now() - this.energy.at < 3000) {
       const decision = decideSpeaker(
         {
@@ -216,9 +236,35 @@ export class AsrManager {
         micDb: this.energy.micDb,
         systemDb: this.energy.systemDb
       })
+      speakerVerdict = decision.verdict
       if (decision.verdict === 'candidate') {
         this.events.onCandidate?.(text)
         this.events.onDropped?.(text, decision.echoVeto ? '候选人复述' : '候选人说话')
+        return
+      }
+    }
+
+    /**
+     * 内容层（第二道闸）：只按字面证据判「这句是候选人在答」。
+     *
+     * 为什么必须独立于上面那道：`speakerGating` 默认关闭，且它的输入是双路电平，
+     * 笔记本内置麦（麦克风与扬声器共用一路）、外放、部分蓝牙设备下读数会失真；
+     * 声纹也承认自己会漏。而「我负责…」「然后我们用了 Redis」这类第一人称叙述
+     * 是**与设备无关**的硬证据，任何采集条件下都成立。
+     *
+     * 声纹判成 interviewer 时门槛自动加 1.5（`INTERVIEWER_LABEL_BONUS`），
+     * 内容层要拿出更硬的答案特征才敢推翻它 —— 声纹仍然是一等公民。
+     */
+    if (this.answerFilterLevel !== 'off') {
+      const intent = shouldDropAsAnswer({
+        text,
+        currentAnswer: this.answerContext.lastAnswer,
+        speaker: speakerVerdict,
+        level: this.answerFilterLevel
+      })
+      if (intent.drop) {
+        this.events.onCandidate?.(text)
+        this.events.onDropped?.(text, '候选人在回答')
         return
       }
     }

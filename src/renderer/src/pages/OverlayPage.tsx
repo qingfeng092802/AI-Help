@@ -1,6 +1,14 @@
 import { Field, Section, Toggle } from '../components/SettingsSection'
 import { useAppStore } from '../lib/store'
 
+/** 档位的中文名，用于开关后的提示文案 */
+const ANSWER_FILTER_LABELS: Record<string, string> = {
+  off: '关闭',
+  relaxed: '宽松',
+  standard: '标准',
+  strict: '严格'
+}
+
 /**
  * 提示板（悬浮板）专用页。
  *
@@ -35,6 +43,23 @@ export default function OverlayPage(): JSX.Element {
     await window.api.overlay.setSpeakerGating(next)
     await reloadSettings()
     showToast(next ? '已开启说话人判定' : '已关闭说话人判定', 'success')
+  }
+
+  /**
+   * 自答内容过滤档位（off / relaxed / standard / strict）。
+   *
+   * 与上面的电平门控是两条独立防线：凡是出现「我在回答却被当成新问题再答一遍」
+   * 的情况，都先动这里——它不依赖麦克风电平，笔记本内置麦和外放环境一样有效。
+   */
+  const changeAnswerFilter = async (level: string): Promise<void> => {
+    const applied = await window.api.asr.setAnswerFilterLevel(level)
+    await reloadSettings()
+    showToast(
+      applied === 'off'
+        ? '已关闭自答过滤'
+        : `自答过滤：${ANSWER_FILTER_LABELS[applied] ?? applied}`,
+      'success'
+    )
   }
 
   const toggleOpaque = async (): Promise<void> => {
@@ -132,6 +157,29 @@ export default function OverlayPage(): JSX.Element {
               {settings.speakerGating
                 ? '已开启（自己的话不触发）'
                 : '已关闭（所有转写都按问题处理）'}
+            </span>
+          </div>
+        </Field>
+        <Field
+          label="过滤「自己的回答」"
+          hint="按字面证据（「我负责…」「然后我们用了…」、复述屏幕上的建议）判断这句是你在回答，不触发模型。不依赖麦克风电平，笔记本内置麦 / 外放环境下同样有效。标准档只丢证据明确的句子；严格档更积极；宽松档最保守。"
+        >
+          <div className="flex items-center gap-3">
+            <select
+              className="rounded-md border border-app-border bg-app-panel px-2 py-1 text-sm"
+              value={settings.answerFilterLevel}
+              onChange={(event) => void changeAnswerFilter(event.target.value)}
+              aria-label="自答内容过滤档位"
+            >
+              <option value="off">关闭</option>
+              <option value="relaxed">宽松</option>
+              <option value="standard">标准（推荐）</option>
+              <option value="strict">严格</option>
+            </select>
+            <span className="text-xs text-app-muted">
+              {settings.answerFilterLevel === 'off'
+                ? '所有转写都按问题处理'
+                : '自己的话不触发回答'}
             </span>
           </div>
         </Field>

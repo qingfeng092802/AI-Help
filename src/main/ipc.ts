@@ -16,6 +16,7 @@ import {
 } from '../shared/export'
 import { modelSupportsVision, PROVIDERS } from '../shared/providers'
 import { redactSensitive } from '../shared/redact'
+import { normalizeLevel, type AnswerFilterLevel } from '../shared/answerIntent'
 import { isAllowedExternalUrl, isLoopbackHost } from '../shared/url'
 import { ASK_COMMAND_LABELS, type AskCommand } from '../shared/askCommands'
 import {
@@ -362,6 +363,7 @@ export function initServices(): void {
     }
   })
   asr.setSpeakerGating(settings.get('speakerGating'))
+  asr.setAnswerFilterLevel(settings.get('answerFilterLevel'))
 
   /**
    * 提示板窗口被重建前（切兼容模式 / 收起成圆环）必须先停掉识别。
@@ -3390,6 +3392,16 @@ function registerAppHandlers(): void {
     const next = Boolean(enabled)
     asr.setSpeakerGating(next)
     settings.patch({ speakerGating: next })
+    return next
+  })
+
+  /**
+   * 自答内容过滤档位。档位非法时 `normalizeLevel` 会退回默认，不会把坏值写进设置。
+   */
+  ipcMain.handle('asr:setAnswerFilterLevel', (_event, level: AnswerFilterLevel) => {
+    const next = normalizeLevel(level)
+    asr.setAnswerFilterLevel(next)
+    settings.patch({ answerFilterLevel: next })
     return next
   })
 

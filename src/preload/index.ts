@@ -172,7 +172,9 @@ const api = {
     pushAudio: (buffer: ArrayBuffer) => ipcRenderer.send('asr:pushAudio', buffer),
     /** 双路电平（v0），只用于说话人判定 */
     pushEnergy: (payload: { micDb: number; systemDb: number }) =>
-      ipcRenderer.send('asr:pushEnergy', payload)
+      ipcRenderer.send('asr:pushEnergy', payload),
+    /** 自答内容过滤档位：off | relaxed | standard | strict */
+    setAnswerFilterLevel: (level: string) => invoke('asr:setAnswerFilterLevel', level)
   },
 
   /* ------------------------------ 截图 ------------------------------ */

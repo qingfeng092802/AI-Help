@@ -4,6 +4,7 @@
  */
 
 import type { MockDimensions } from './mock'
+import type { AnswerFilterLevel } from './answerIntent'
 
 /* ============================ 面试会话 ============================ */
 
@@ -240,6 +241,19 @@ export interface AppSettings {
   hiddenFromScreenCapture: boolean
   /** 戴耳机场景下按双路能量忽略候选人自己的声音（v0，默认关闭） */
   speakerGating: boolean
+  /**
+   * 自答内容过滤档位：按字面证据（第一人称叙述 / 讲故事连接词 / 复述屏幕建议）
+   * 丢弃「候选人在自己回答」的转写。
+   *
+   * 与 `speakerGating` **并联且独立**：那个靠双路电平与声纹判「谁在说」，
+   * 这个只看文本判「说的是什么」。笔记本内置麦、外放、蓝牙下电平会失灵，
+   * 但「我负责…」「然后我们用了…」这种字面证据不会失灵——这正是原版
+   * 声纹之外还要叠内容过滤的原因（声纹承认自己会漏）。
+   *
+   * 默认 `standard`：只丢答案证据明显压过问题证据的句子，
+   * 中性片段（「你上一个项目」，可能是被 ASR 切开的半句问题）一律放过。
+   */
+  answerFilterLevel: AnswerFilterLevel
   /** 实验性：精确匹配未命中时用 BM25 兜底（默认关闭） */
   enableBM25: boolean
   /**
