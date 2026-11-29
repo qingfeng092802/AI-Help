@@ -73,3 +73,11 @@ _qa/e2e/playwright/.artifacts/
 # 内容保护 PoC 的真机截图（每次跑都会重新生成，属本地产物；
 # 结论与数字已归档在 _qa/e2e/content-protection-report.txt）
 _qa/e2e/shots/
+
+# 竞品提示词调研的资料下载（第三方代码，不入库）
+_qa/ref-prompts/
+
+# Prompt 评测产物：每次跑批都会重新生成，入库只会制造噪音
+# （基线 baselines/*.json 与报告 reports/*.md 都是产物；要留档的结论请写进 md 文档）
+tests/prompt-eval/reports/
+tests/prompt-eval/baselines/

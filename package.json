@@ -23,6 +23,8 @@
     "test:unit": "node _qa/tools/node_modules/vitest/vitest.mjs run -c _qa/tools/vitest.config.ts",
     "test:legacy": "node _qa/unit/run.cjs",
     "test": "npm run test:unit && npm run test:legacy",
+    "eval:prompt:mock": "node tests/prompt-eval/run-eval.mjs --mode=mock --runs=2 --tag=mock-smoke",
+    "eval:prompt:live": "node tests/prompt-eval/run-eval.mjs --mode=live --runs=2",
     "check:release-notes": "node scripts/check-release-notes.js"
   },
   "dependencies": {
