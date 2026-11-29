@@ -1219,8 +1219,9 @@ export default function SettingsPage(): JSX.Element {
       </Section>
 
       <Section title="关于">
+        {/* 这一页可能被共享出去（有些面试官要求共享整个屏幕），所以不写产品名。 */}
         <p className="text-xs leading-relaxed text-app-muted">
-          InterviewAssistant · v{version || '—'}
+          Notes · v{version || '—'}
           <br />
           实时面试辅助工具：语音转写 → 识别问题 → 生成口语化答案，全程在悬浮提示板里完成。
           <br />

@@ -248,7 +248,7 @@ app.whenReady().then(() => {
       detail:
         '本次启动已经把控制权交给已经打开的那个实例。\n\n' +
         '如果你看到的界面不是最新版（例如顶栏按钮点击没有反应），说明计算机里还留着一个旧版本的进程。\n' +
-        '请按 Ctrl+Shift+Esc 打开任务管理器，在「详细信息」中结束所有 Interview Assistant 进程，然后重新启动。',
+        '请按 Ctrl+Shift+Esc 打开任务管理器，在「详细信息」中结束所有 Notes 进程，然后重新启动。',
       buttons: ['好']
     })
     app.exit(0)

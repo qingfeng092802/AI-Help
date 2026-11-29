@@ -25,7 +25,10 @@ export function defaultSettings(): AppSettings {
     screenshotRegion: null,
     // 默认避开常见软件的占用；留空字符串表示不注册
     asrShortcuts: { microphone: 'Alt+Shift+M', system: 'Alt+Shift+S', mute: 'Alt+Shift+X' },
-    hiddenFromScreenCapture: false,
+    // 默认开启：本产品的前提是「共享屏幕时提示板不能被看到」，默认关闭等于
+    // 让用户裸奔——忘了开的代价（当场穿帮）远大于想录提词板的不便（手动关一下）。
+    // 相关防泄露细节见 shared/contentProtection 与 overlay/OverlayApp 的 tooltip 注释。
+    hiddenFromScreenCapture: true,
     // 实验性：部分环境系统回环电平读不到会误拦截，默认关闭
     speakerGating: DEFAULT_SPEAKER_GATING,
     // 自答内容过滤：只按字面证据丢「我在回答」，不依赖电平，因此默认开 standard

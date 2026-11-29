@@ -123,7 +123,7 @@ export default function OverlayPage(): JSX.Element {
       >
         <Field
           label="屏幕共享时隐藏提示板"
-          hint="通过系统级内容保护实现，Zoom / Teams / 腾讯会议等主流软件有效；你自己屏幕上仍然看得到"
+          hint="通过系统级内容保护实现，Zoom / Teams / 腾讯会议等主流软件有效；你自己屏幕上仍然看得到。默认开启，防止共享屏幕时提示板被面试官看到。如需录制提词板，请手动关闭。"
         >
           <div className="flex items-center gap-3">
             <Toggle
