@@ -232,7 +232,9 @@ async function createTray(): Promise<boolean> {
   if (image.isEmpty()) return false
 
   tray = new Tray(image)
-  tray.setToolTip('面试助手（Interview Assistant）')
+  // 托盘提示同样是可见文本：屏幕共享时鼠标划过任务栏托盘区就会浮出来。
+  // 用中性词，别在这里写「面试助手」。
+  tray.setToolTip('Notes')
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '显示主窗口', click: () => createMainWindow() },

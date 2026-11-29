@@ -59,7 +59,7 @@ async function seedKnowledgeBase(): Promise<string> {
 test('点「开始面试」后：会话落库、提示板出现并进入「当前面试」状态', async () => {
   const { main, overlay } = app
 
-  // 开房前提示板应该明确说「还没有进行中的面试」
+  // 开房前提示板要明确处于「没有会话」的引导态（文案刻意中性，见 OverlayApp 空状态注释）
   await expect(overlay.locator('[data-testid="overlay-no-session"]')).toBeVisible()
   await expect(overlay.locator('[data-testid="overlay-empty-title"]')).toContainText('等待开始')
 

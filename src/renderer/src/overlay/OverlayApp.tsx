@@ -1509,7 +1509,13 @@ export default function OverlayApp(): JSX.Element {
                 data-testid={`overlay-source-${button.key}`}
                 data-active={capture.source === button.key}
                 aria-label={button.label}
-                title={button.label}
+                /* 刻意不设 title=「{button.label}」。
+                   原生 tooltip 是独立顶层窗口，setContentProtection 只作用于提示板
+                   自身窗口，管不到它——鼠标一划过就会把「麦克风 · 识别我说话」
+                   「系统音频 · 识别电脑播放的声音（面试官）」直接画在屏幕共享画面里。
+                   原版同样处理：PrompterWindow.xaml 设 ToolTipService.IsEnabled=False，
+                   PrompterWindow.xaml.cs 把 ToolTipOpeningEvent 全部 Handled=true。
+                   要补说明就用应用内自绘浮层（跟着窗口一起被排除）。 */
                 onClick={() => void switchSource(button.key)}
                 className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
                   capture.source === button.key
@@ -1612,14 +1618,14 @@ export default function OverlayApp(): JSX.Element {
                 }`}
               >
                 <div className="mb-2 leading-relaxed">
-                  还没有进行中的面试，语音识别与截图暂不可用。
+                  去主窗口开一场面试后，这里才有内容。
                 </div>
                 <button
                   type="button"
                   onClick={() => void window.api.app.showMainWindow()}
                   className="rounded-md border border-app-border/30 px-2 py-1 text-[11px] text-app-text transition-colors hover:bg-app-border/15"
                 >
-                  去主窗口开始面试 ↗
+                  打开主窗口 ↗
                 </button>
               </div>
             )}
@@ -1748,7 +1754,10 @@ export default function OverlayApp(): JSX.Element {
                 key={spec.slot}
                 type="button"
                 data-testid={`overlay-panic-${spec.slot}`}
-                title={spec.hint}
+                /* 不设 title={spec.hint}：hint 会写出「被问「是不是全靠 AI 写的」」
+                   这种整句，原生 tooltip 是独立顶层窗口、不受内容保护约束，
+                   屏幕共享时悬停即泄露。文案仍可从 PANIC_SLOTS 读，只是不上屏。 */
+                aria-label={spec.hint}
                 onClick={() => void triggerPanic(spec.slot)}
               >
                 <span className="overlay-panic-key">Alt+{spec.slot}</span>
@@ -1765,7 +1774,7 @@ export default function OverlayApp(): JSX.Element {
             type="button"
             data-testid="overlay-resize"
             aria-label="拖动调整提示板大小，双击恢复默认尺寸"
-            title="拖动调整大小 · 双击恢复默认尺寸"
+            /* 同样不设原生 title：悬停气泡是独立窗口，会被共享出去。 */
             onPointerDown={onResizePointerDown}
             className="no-drag overlay-resize-grip"
           >

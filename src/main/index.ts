@@ -243,7 +243,7 @@ app.whenReady().then(() => {
   if (handedOffToRunningInstance) {
     dialog.showMessageBoxSync({
       type: 'info',
-      title: '面试助手',
+      title: 'Notes',
       message: '程序已经在运行了',
       detail:
         '本次启动已经把控制权交给已经打开的那个实例。\n\n' +
