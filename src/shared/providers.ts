@@ -56,7 +56,7 @@ export const PROVIDERS: Record<AIProvider, ProviderMeta> = {
     defaultURL: 'https://api.deepseek.com',
     defaultModel: 'deepseek-flash',
     models: ['deepseek-flash', 'deepseek-v4-pro'],
-    help: 'DeepSeek 使用 OpenAI 兼容调用。API 地址填写 https://api.deepseek.com，并填入 DeepSeek API Key。deepseek-flash 支持识图；deepseek-v4-pro 为纯文本模型。',
+    help: 'DeepSeek 使用 OpenAI 兼容调用。默认填 https://api.deepseek.com；用超算互联网等中转/套餐平台时改填它给的地址（如 https://api.scnet.cn/api/llm/v1），模型名按平台给的写全。flash 家族支持识图，v4-pro 为纯文本。',
     requiresKey: true,
     /**
      * 该服务商**存在**支持图片输入的模型（deepseek-flash，DeepSeek-V4.1-Flash-1017）。
@@ -96,7 +96,15 @@ export const PROVIDERS: Record<AIProvider, ProviderMeta> = {
  */
 export function modelSupportsVision(provider: AIProvider, model: string): boolean {
   if (provider === 'deepseek') {
-    return /^deepseek-(flash|v4-flash)/i.test(String(model ?? '').trim())
+    /**
+     * flash 家族支持图片，pro 系列不支持。
+     *
+     * 中间必须容忍版本号：聚合平台（超算互联网等）暴露出来的名字是
+     * `DeepSeek-V4.1-Flash-1017-Event` 这种，把 `v4-flash` 写死会把它判成纯文本，
+     * 截图问答就会莫名报「当前模型不支持识图」。`[\d.]*` 覆盖 `v4.1` / `v4.2` 等。
+     * `-Event` 之类的后缀不需要单独处理——正则只锚前缀。
+     */
+    return /^deepseek-(flash|v4[\d.]*-flash)/i.test(String(model ?? '').trim())
   }
   return PROVIDERS[provider].supportsVision
 }

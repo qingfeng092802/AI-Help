@@ -511,18 +511,31 @@ export default function SettingsPage(): JSX.Element {
           <p className="mt-2 text-[11px] text-app-muted">{meta.help}</p>
         </Field>
 
-        <Field label="当前模型">
-          <select
+        <Field
+          label="当前模型"
+          hint="可以直接输入。下拉里只是常见模型，聚合平台（超算互联网等）的模型名往往带后缀，例如 DeepSeek-V4.1-Flash-1017-Event。"
+        >
+          {/*
+            这里必须允许自由输入，不能是纯 select。
+            聚合平台（超算互联网 / 各家中转站）的模型名由服务端随时增删，
+            且常带 `-Event` 这类客户端猜不出来的后缀；
+            写死成 select 等于把「换模型」变成「改代码发版」。
+            用 datalist 而不是 combobox：浏览器原生支持、无额外依赖、
+            输入框仍可编辑，点条目时又能自动补全。
+          */}
+          <input
             className="input"
+            list="api-model-options"
             value={apiModelDraft.value}
             onChange={(event) => apiModelDraft.setValue(event.target.value)}
-          >
+            onBlur={apiModelDraft.flush}
+            placeholder={meta.defaultModel}
+          />
+          <datalist id="api-model-options">
             {meta.models.map((model) => (
-              <option key={model} value={model}>
-                {model}
-              </option>
+              <option key={model} value={model} />
             ))}
-          </select>
+          </datalist>
         </Field>
 
         <Field label="API 地址">
