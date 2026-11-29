@@ -105,7 +105,9 @@ describe('模块四 · 人味测试：说说你对前端性能优化的理解', 
     expect(technicalPrompt).not.toContain('quantified detail')
     expect(technicalPrompt).toContain('do not force a number into the first sentence')
     expect(QUESTION_TYPE_BLOCKS.technical).toContain('这题其实挺典型的')
-    expect(QUESTION_TYPE_BLOCKS.technical).toContain('SOS2 分段')
+    // v2.0.27：范例换成虚拟 DOM，因为八股块的结构改成了
+    // 「大白话本质 → 不用它会出什么事故 → 底层机制 → 项目里怎么落地」
+    expect(QUESTION_TYPE_BLOCKS.technical).toContain('Diff 算法')
     expect(QUESTION_TYPE_BLOCKS.general).toContain('这块其实是我平时花时间最多的地方')
   })
 

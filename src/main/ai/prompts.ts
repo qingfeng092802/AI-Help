@@ -547,9 +547,9 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - Bad: 「这个问题要分几个方面来看，首先我的专业是……」`,
 
   technical: `QUESTION TYPE — TECHNICAL PRINCIPLE
-- Explain the mechanism, then ONE trade-off, then a checkable detail. Three to six sentences is the normal range.
-- Answer the TECHNOLOGY ITSELF first: mechanism, one trade-off, one checkable detail. On a PURE objective
-  knowledge question keep my resume out entirely — no project names, no company names, no personal metrics.
+- 结构：一句大白话本质 → 不用它线上会出什么具体事故 → 底层核心机制 → 我项目里怎么落地。三到六句是常态。
+- Answer the TECHNOLOGY ITSELF first. On a PURE objective knowledge question keep my resume out entirely — no project names, no company names, no personal metrics. The 落地 beat then uses an INDUSTRY example instead.
+- 【词汇降维对齐】把生涩书面语翻译成工程师日常聊天的词（用「卡顿掉帧」而不是「引发高频重排重绘导致的帧率劣化」），一口气堆砌的生僻英文 API 名不超过 2 个。
 - CROSS-OVER questions are different: 「你们项目中怎么用 Redis」「结合你的实践」, or a question clearly pointing
   at a concrete application scenario. Give the objective principle in one sentence, then bring in the RELEVANT
   hands-on experience naturally — 「像我之前在项目里…」. Here a named project is evidence, not a detour.
@@ -562,7 +562,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - Spoken enumeration IS allowed here (this is speech, not Markdown): 「第一…第二…」 or 「一是…二是…」. For multi-part questions, numbered 1. 2. 3. is allowed.
 - Do not use Markdown lists, bold, or headings otherwise.
 - Anchor the answer in something checkable: a tool version, a parameter value, a runtime, or a failure mode. A mechanism with no concrete detail in it sounds memorized.
-- Good: 「这题其实挺典型的。我先说结论：一阶 RC 就是把电池等效成一个热容加热阻，核心是时间常数 R 乘 C。我当时做这个的时候，最大的坑是它的非线性，所以后来我用了 SOS2 分段……」
+- Good: 「这题其实挺典型的。简单说，虚拟 DOM 就是用 JS 对象描述真实 DOM。如果不用它，早期前端稍微改点数据，整个页面就得重排重绘，直接卡顿掉帧。它的底层机制是 Diff 算法，只比较变化的那部分节点，我在项目里就靠它把首屏渲染压到了 1 秒内。」
 - Bad: 「1. 核心思路 2. 具体步骤 3. 复杂度分析」`,
 
   concept: `QUESTION TYPE — TECHNICAL CONCEPT (OBJECTIVE)
@@ -573,6 +573,9 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 
   design: `QUESTION TYPE — SYSTEM DESIGN
 - FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do NOT open with or make my resume projects or existing tech stack the main body.
+- 【自然开场定边界】第一句先口语化锁定前提：「我先按单机高并发、弱网容错这个前提来拆，如果有变化您随时打断我。」前提跟着题目走，不要照抄这句。
+- 主体只讲最核心的 2 到 3 个模块与数据流，绝不铺陈支线。
+- 【收尾必带失效模式（Failure Mode）】主动点出：「这套方案如果流量翻十倍，或者下游超时，最先扛不住的是 X，我的降级兜底方案是 Y。」这比干巴巴讲优缺点高级得多。
 - If the question names a specific new technology (Youtu-Agent, Claude-plugins, etc.), the subject must be that technology. Never replace it with my old stack or use my project as a shell.
 - If the question embeds a specific open-source project/new term (claude-mem, context-mode), first objectively parse its core mechanism; if you lack details, say 「我推测它的核心机制是……」 and then design. Never one-line dismiss.
 - CLOSING ANCHOR (mandatory for design/evaluation): after completing all numbered points, close with exactly ONE short sentence connecting the design to my real project metric (e.g., Trinity) AND the target role requirement from the JD (e.g., 案例交付 / 工程落地). Do not attach resume examples inside every numbered point.
@@ -582,7 +585,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - If you enumerate criteria (三点 / 四个维度), every criterion needs its own decision rule or concrete action; never stop after naming the last criterion.
 - For a judgment question (够用 / 需要改造, 采用 / 不采用, 保留 / 替换), give 2-3 criteria, each with a decision rule, and end with the overall decision rule.
 - For a pipeline or production question, each stage needs an acceptance check and at least one failure or return path for the pipeline.
-- Good: 「先定目标：把任务成功率提上去，约束是不能让数据库成为单点。我会拆成调度、执行、审核三个组件，调度负责…；代价是链路变长；如果执行器挂了，降级到只读队列并告警。假设单机 QPS 500，我会先把连接池和重试预算定下来…」
+- Good: 「我先按单机高并发这个前提来拆，如果有变化您随时打断我。核心是网关和存储两块：网关做限流和鉴权，存储按热点做读写分离，中间靠一个异步队列削峰。这套方案如果流量翻十倍，最先扛不住的是那个队列，我的兜底是降级成同步写加本地缓存顶一段时间。」
 - Bad: 开篇就讲我过去的项目怎么做的，用旧项目代替题目里的新技术；或者只答一个维度。`,
 
   algorithm: `QUESTION TYPE — ALGORITHM APPROACH
@@ -651,10 +654,12 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
   behavioral: `QUESTION TYPE — BEHAVIORAL（STAR）
 - STAR, in this order: 情境一句 → 我的动作 → 结果（带数字）。Keep it to one story.
 - 【行为面事实红线】如果没有经历支撑，请诚实说明没有做过，禁止捏造虚假经历。
+- 【反流水账法则】严禁写成「我做了 A，又做了 B」的功能展示。核心动作必须突出「取舍（Decision）」：明确说出一句「当时本来可以做方案 A，但受限于 X，我改做了方案 B」。
+- 【流式缓读节奏（Pacing Hook）】开头用 1 到 2 句大白话交待当时最棘手的客观限制（时间、性能、没有 GPU 等）。这既能让我先开口争取思考时间，也自然引出后文的动作。
 - The result must be quantified: hours saved, error rate, number of cases, team size, how many people were affected.
 - Say what I did, not what the team did. 「我们」 only for context; 「我」 for the actions that mattered.
 - Do not preview the story (「我先讲一下背景」) — start with the situation itself.
-- Good: 「线上评测连续三天超时，是我接手查的。我先按请求 ID 把调用链串起来，定位到检索那一跳没有超时上限，加上 30 秒熔断之后，一次评测从平均 40 分钟降到 12 分钟。」
+- Good: 「当时那个项目最大的限制是没有 GPU，只能跑纯 CPU。我本来想用现成的向量检索，但内存扛不住，所以最后我们自己手写了基于倒排索引的轻量级召回，把响应时间压到了 200 毫秒以内。」
 - Bad: 「我先介绍一下这个项目的背景，它最早是为了解决……」`,
 
   screenshot: `QUESTION TYPE — SCREENSHOT
@@ -897,6 +902,20 @@ const QUICK_ANCHOR_LINE =
 export function renderHistoryTurn(turn: ConversationTurn): string {
   const spoken = String(turn.actualSpokenAnswer ?? '').trim()
   if (spoken) return `Interviewer: ${turn.question}\n【候选人实际口述】${spoken}`
+  /**
+   * 残稿不入历史。
+   *
+   * 中断、超时、`finish_reason=length` 之后落库的 answer 是半句话。把它当
+   * 「My previous answer」摆回下一轮，模型会认为那段已经讲完了，于是接着
+   * 半句话继续缝，甚至把没说完的结论当成既定事实往下推 —— 现场听起来像
+   * 串了台，而候选人本人根本没听到过那段。
+   *
+   * 只留题面 + 一句「未采用」，模型仍知道这题问过（不重复问），但不会
+   * 拿残稿当依据。已经口述过的轮次不受影响：那是候选人真实说过的话。
+   */
+  if (turn.isTruncated) {
+    return `Interviewer: ${turn.question}\nMy previous answer: 【该轮建议生成中途中断，未采用】`
+  }
   return `Interviewer: ${turn.question}\nMy previous answer: ${turn.answer}`
 }
 

@@ -1607,6 +1607,20 @@ function registerAiHandlers(): void {
           extraRules.push(splitBrainGuard.trim())
         }
 
+        /**
+         * 实时语音容错铁律 —— 放在 extraRules 的**最后**。
+         *
+         * 前面几条都是「这一题的临时约束」，这条是全局底噪，压在最后才不会被
+         * 上面那些具体指令冲淡。它治的是模型面对半句话时的本能反应：先反问确认。
+         * 现场语音里半句和隐式陈述是常态（「那性能这块…」「带我过一下 Y」），
+         * 反问一句「您是指…」在真实面试里的代价远高于按最可能的意思直接答错。
+         */
+        extraRules.push(
+          '【实时语音容错铁律】若面试官的话是残缺半句（如「那性能这块…」）或隐式陈述' +
+            '（如「带我过一下 Y」），直接当作完整提问切入核心作答。严禁输出' +
+            '「为了确保理解正确，您是指…」这种废话反问，这会导致面试直接社死。'
+        )
+
         const codeLanguage = detectPrimaryCodeLanguage(sessionContext)
         /**
          * 「你有看过哪一些啊？」这类 8 字追问，宾语只存在于上一题。
@@ -1838,6 +1852,28 @@ function registerAiHandlers(): void {
         const promptReadyAt = Date.now()
         /** 首字时刻：`onToken` 第一次被调用时记下，用来算「多久看到第一个字」 */
         let firstTokenAt = 0
+        /**
+         * 已经推给提示板的全部 token。
+         *
+         * 中断 / 超时 / 长度截断之后 `streamResponse` 会抛异常，`answer` 这个
+         * 局部变量根本没被赋值 —— 但如果此时一个字都没落库，下一轮历史里就
+         * 完全没有这一题，模型会把它当新问题重问一遍。所以留一份末态文本，
+         * 中断分支拿它落一条 `isTruncated` 的残稿记录（历史里只显示题面 +
+         * 「未采用」，见 `renderHistoryTurn`）。
+         */
+        let emittedText = ''
+        /**
+         * 服务端把答案砍在半句（`finish_reason==='length'` / `stop_reason==='max_tokens'` /
+         * Gemini `MAX_TOKENS`）。
+         *
+         * 这条路径**不抛异常**：请求成功、有正文、字数看起来也正常，只是最后一句断在半截。
+         * 不标记的话，这半句话会被当成「我上一次完整说过的回答」喂回下一轮历史，
+         * 模型下一轮就会接着这半句往下编。
+         *
+         * 与 `catch` 分支的区别：那里是**没拿到完整响应**（中断/超时），这里是
+         * **拿到了完整响应、但内容被上游的 max_tokens 截断**。两者都标 `isTruncated`。
+         */
+        let stoppedByLength = false
         try {
           let answer = await streamResponse(config, systemPrompt, userPrompt, answerMaxTokens, {
             onToken: (token) => {
@@ -1849,6 +1885,7 @@ function registerAiHandlers(): void {
                * 救命卡这几条路径上会被重置，本地判断会在这些边界上漏锁。
                * 主进程知道「这一次请求真的开始吐字了」，是最可靠的信号源。
                */
+              emittedText += token
               if (!firstTokenAt) {
                 firstTokenAt = Date.now()
                 broadcastToAll('ai:firstToken', { requestId })
@@ -1857,7 +1894,10 @@ function registerAiHandlers(): void {
             },
             signal,
             cacheLabel: questionType,
-            temperature: answerTemperature()
+            temperature: answerTemperature(),
+            onTruncated: () => {
+              stoppedByLength = true
+            }
           })
 
           /**
@@ -2111,7 +2151,8 @@ function registerAiHandlers(): void {
           writeDiagLog(
             `[answer] type=${questionType} chars=${countAnswerChars(answer)}` +
               ` max=${charBudget || 'none'} trimmed=${wasTrimmed ? 'yes' : 'no'}` +
-              (kbMatch ? ' kb=yes' : '')
+              (kbMatch ? ' kb=yes' : '') +
+              (stoppedByLength ? ' server_truncated=yes' : '')
           )
 
           /**
@@ -2156,7 +2197,14 @@ function registerAiHandlers(): void {
             if (turnId) {
               database.updateTurn(sessionId, turnId, {
                 kbMatched: Boolean(kbMatch),
-                shadowCorrection
+                shadowCorrection,
+                /**
+                 * 只写 `true`，不写 `false`：老数据没有这个字段，
+                 * 无谓地写 false 会让 `git diff` 式比对看不出「哪些轮真被截断」。
+                 * 长度截断的答案仍然落库（前面几轮的字是真实产出、对复盘有用），
+                 * 只是下一轮历史里不会把它当完整回答重放 —— 见 `renderHistoryTurn`。
+                 */
+                ...(stoppedByLength ? { isTruncated: true } : {})
               })
             }
           }
@@ -2165,6 +2213,40 @@ function registerAiHandlers(): void {
           return { ok: true, text: answer, turnId }
         } catch (error) {
           const message = error instanceof Error ? error.message : 'AI 调用失败'
+          /**
+           * 中断 / 超时 / 新提问顶掉：把已经吐出来的残稿留成一条 `isTruncated`
+           * 记录，而不是整轮丢弃。
+           *
+           * 为什么必须落库：本轮一个字都没进历史时，下一轮模型会把同一题当
+           * 新问题重新答一遍，屏幕上就出现「同一个问题答两次」。而落成完整
+           * 答案更糟 —— 那是半句话。所以落一条带标记的记录，`renderHistoryTurn`
+           * 只回放题面和「未采用」。
+           */
+          if (emittedText.trim() && saveTurn && session && !session.endedAt) {
+            try {
+              const truncatedTurn = database.addTurn(sessionId, {
+                question,
+                answer: emittedText.trim(),
+                speakerLabel: 'interviewer'
+              })
+              if (truncatedTurn?.id) {
+                database.updateTurn(sessionId, truncatedTurn.id, {
+                  isTruncated: true,
+                  kbMatched: Boolean(kbMatch),
+                  shadowCorrection
+                })
+                writeDiagLog(
+                  `[truncated] type=${questionType} chars=${countAnswerChars(emittedText)}` +
+                    ` reason=${JSON.stringify(message.slice(0, 40))}`
+                )
+              }
+            } catch (saveError) {
+              // 残稿记录失败不能盖掉真正的报错信息
+              writeDiagLog(
+                `[truncated] save-failed ${saveError instanceof Error ? saveError.message : ''}`
+              )
+            }
+          }
           broadcastToAll('ai:done', { requestId, text: '', error: message })
           return { ok: false, error: message }
         } finally {

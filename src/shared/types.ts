@@ -71,6 +71,17 @@ export interface ConversationTurn {
   suggestedAnswer: string
   score: number
   /**
+   * 这一轮的回答是不是**中途断掉**的残稿。
+   *
+   * 三种来源：用户按 Alt+X 静默中止、请求超时/被新提问顶掉、
+   * 或服务端 `finish_reason === 'length'` 把答案砍在半句。
+   *
+   * 残稿绝不能当成「我上一次说过的完整回答」喂回下一轮历史：
+   * 模型会以为上一轮已经讲完了，接着半句话往下缝，现场读起来像串了台。
+   * 历史渲染里只留题面 + 一句「未采用」，见 `renderHistoryTurn`。
+   */
+  isTruncated?: boolean
+  /**
    * 模拟面试的四维打分（内容 / 结构 / 具体 / 匹配，各 0–25）。
    * 正式面试的 turn 不带评分，为 null；旧数据里没有这个字段也是 null。
    */

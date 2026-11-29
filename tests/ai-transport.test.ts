@@ -354,3 +354,183 @@ describe('视觉失败降级（R10）', () => {
     expect(calls).toBe(2)
   })
 })
+
+/**
+ * 服务端截断（`finish_reason=length`）—— v2.0.27 补的最后一块。
+ *
+ * 这条路径最容易被漏：请求成功、状态码 200、有正文，只是最后一句断在半截。
+ * 不标记的话，半句话会被当成「我上一次完整说过的回答」喂回下一轮历史。
+ */
+describe('服务端截断', () => {
+  /** 最后一个 chunk 带 `finish_reason: 'length'` */
+  const OPENAI_TRUNCATED_SSE =
+    'data: {"choices":[{"delta":{"content":"第一句。"}}]}\n\n' +
+    'data: {"choices":[{"delta":{"content":"第二句被砍在半"},"finish_reason":"length"}]}\n\n' +
+    'data: [DONE]\n\n'
+
+  it('finish_reason=length → onTruncated 触发，正文照常返回', async () => {
+    setTransport(replyWith(OPENAI_TRUNCATED_SSE))
+    let truncations = 0
+    const text = await streamResponse(config(), 'S', 'Q', 100, {
+      onToken: () => {},
+      onTruncated: () => {
+        truncations += 1
+      }
+    })
+    expect(text).toBe('第一句。第二句被砍在半')
+    expect(truncations).toBe(1)
+  })
+
+  it('正常 stop → onTruncated 不触发', async () => {
+    setTransport(replyWith(OPENAI_SSE))
+    let truncations = 0
+    await streamResponse(config(), 'S', 'Q', 100, {
+      onToken: () => {},
+      onTruncated: () => {
+        truncations += 1
+      }
+    })
+    expect(truncations).toBe(0)
+  })
+
+  it('没传 onTruncated 也不会崩', async () => {
+    setTransport(replyWith(OPENAI_TRUNCATED_SSE))
+    await expect(
+      streamResponse(config(), 'S', 'Q', 100, { onToken: () => {} })
+    ).resolves.toBe('第一句。第二句被砍在半')
+  })
+
+  it('Claude stop_reason=max_tokens → 触发', async () => {
+    const sse =
+      'data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}\n\n' +
+      'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"半句"}}\n\n' +
+      'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":7}}\n\n'
+    setTransport(replyWith(sse))
+    let truncations = 0
+    const text = await streamResponse(config({ provider: 'claude' }), 'S', 'Q', 100, {
+      onToken: () => {},
+      onTruncated: () => {
+        truncations += 1
+      }
+    })
+    expect(text).toBe('半句')
+    expect(truncations).toBe(1)
+  })
+
+  it('Claude stop_reason=end_turn → 不触发', async () => {
+    const sse =
+      'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"完整"}}\n\n' +
+      'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}\n\n'
+    setTransport(replyWith(sse))
+    let truncations = 0
+    await streamResponse(config({ provider: 'claude' }), 'S', 'Q', 100, {
+      onToken: () => {},
+      onTruncated: () => {
+        truncations += 1
+      }
+    })
+    expect(truncations).toBe(0)
+  })
+
+  it('Gemini MAX_TOKENS → 触发；STOP → 不触发', async () => {
+    setTransport(
+      replyWith(
+        'data: {"candidates":[{"content":{"parts":[{"text":"半"}]},"finishReason":"MAX_TOKENS"}]}\n\n'
+      )
+    )
+    let truncated = 0
+    await streamResponse(config({ provider: 'gemini' }), 'S', 'Q', 100, {
+      onToken: () => {},
+      onTruncated: () => {
+        truncated += 1
+      }
+    })
+    expect(truncated).toBe(1)
+
+    setTransport(
+      replyWith('data: {"candidates":[{"content":{"parts":[{"text":"完整"}]},"finishReason":"STOP"}]}\n\n')
+    )
+    let normal = 0
+    await streamResponse(config({ provider: 'gemini' }), 'S', 'Q', 100, {
+      onToken: () => {},
+      onTruncated: () => {
+        normal += 1
+      }
+    })
+    expect(normal).toBe(0)
+  })
+
+  it('带图第一次被截断、降级重试完整成功 → 只报一次且不报（最终那次是完整的）', async () => {
+    const image = { base64: 'QUJD', mimeType: 'image/png' }
+    let calls = 0
+    setTransport(async () => {
+      calls += 1
+      // 第一次：带图，吐了一半说明模型不认图（正文有内容 → 不会触发降级）,
+      // 所以这里改成第一次直接 400，第二次成功且完整。
+      if (calls === 1) {
+        return new Response(JSON.stringify({ error: { message: 'model does not support image input' } }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' }
+        })
+      }
+      return new Response(OPENAI_SSE, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    })
+    let truncations = 0
+    await streamResponse(config(), 'S', 'Q', 100, {
+      onToken: () => {},
+      onTruncated: () => {
+        truncations += 1
+      }
+    }, image)
+    expect(calls).toBe(2)
+    expect(truncations).toBe(0)
+  })
+
+  it('第一次成功但被截断、第二次也截断 → 只报一次（不重复计数）', async () => {
+    let calls = 0
+    setTransport(async () => {
+      calls += 1
+      if (calls === 1) {
+        return new Response(JSON.stringify({ error: { message: 'model does not support image input' } }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' }
+        })
+      }
+      return new Response(OPENAI_TRUNCATED_SSE, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' }
+      })
+    })
+    let truncations = 0
+    await streamResponse(config(), 'S', 'Q', 100, {
+      onToken: () => {},
+      onTruncated: () => {
+        truncations += 1
+      }
+    }, { base64: 'QUJD', mimeType: 'image/png' })
+    expect(calls).toBe(2)
+    expect(truncations).toBe(1)
+  })
+
+  it('被取消时不报截断（取消优先）', async () => {
+    const controller = new AbortController()
+    setTransport(async () => {
+      controller.abort()
+      return new Response(OPENAI_TRUNCATED_SSE, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' }
+      })
+    })
+    let truncations = 0
+    await expect(
+      streamResponse(config(), 'S', 'Q', 100, {
+        onToken: () => {},
+        signal: controller.signal,
+        onTruncated: () => {
+          truncations += 1
+        }
+      })
+    ).rejects.toThrow()
+    expect(truncations).toBe(0)
+  })
+})

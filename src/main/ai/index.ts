@@ -211,6 +211,15 @@ interface StreamOptions {
   onUsage?: (usage: TokenUsage) => void
   /** 覆盖 120s 默认超时；**仅供单测**把超时路径跑快，生产不要传 */
   timeoutMs?: number
+  /**
+   * 服务端把答案砍在半句时回调（OpenAI 系 `finish_reason==='length'`、
+   * Gemini `finishReason==='MAX_TOKENS'`）。
+   *
+   * 这类截断**不会抛异常**，请求看起来完全成功，但拿到的是残稿。
+   * 交回调用方是为了让它把这一轮标记成「未说完」，别当成完整回答喂进下一轮历史。
+   * 只报事实，不决定怎么处理。
+   */
+  onTruncated?: () => void
 }
 
 /**
@@ -293,11 +302,14 @@ async function streamOpenAICompatible(options: StreamOptions): Promise<string> {
 
   let full = ''
   let usage: unknown = null
+  let truncated = false
   await consumeSSE(response, (payload) => {
     if (payload === '[DONE]') return
     try {
       const json = JSON.parse(payload)
       if (json?.usage) usage = json.usage
+      // 截断只出现一次、且通常在最后一个带内容的 chunk 上，重复置位无副作用
+      if (json?.choices?.[0]?.finish_reason === 'length') truncated = true
       const token = json?.choices?.[0]?.delta?.content
       if (typeof token === 'string' && token) {
         full += token
@@ -315,6 +327,7 @@ async function streamOpenAICompatible(options: StreamOptions): Promise<string> {
 
   const text = full.trim()
   if (!text) throw new AIError('AI 返回为空，请检查模型名称、API Key 或 API 地址。')
+  if (truncated && options.onTruncated) options.onTruncated()
   return text
 }
 
@@ -357,6 +370,8 @@ async function streamClaude(options: StreamOptions): Promise<string> {
   if (!response.ok) throw new AIError(await readError(response, 'Claude API 请求失败'), response.status)
 
   let full = ''
+  /** 服务端是否把答案砍在半句（`stop_reason === 'max_tokens'`） */
+  let truncated = false
   /**
    * Anthropic 的用量分两处到达，缺一不可：
    *   · `message_start` 带输入侧（input / cache_read / cache_creation），
@@ -377,6 +392,8 @@ async function streamClaude(options: StreamOptions): Promise<string> {
       } else if (json?.type === 'message_delta') {
         const deltaUsage = asRecord(json?.usage)
         if (deltaUsage) usageRaw = { ...(usageRaw ?? {}), ...deltaUsage }
+        // Anthropic 把停止原因放在 message_delta 的 delta 里：'max_tokens' 即被 max_tokens 砍断
+        if (json?.delta?.stop_reason === 'max_tokens') truncated = true
       }
       if (json?.type === 'content_block_delta' && typeof json?.delta?.text === 'string') {
         full += json.delta.text
@@ -393,6 +410,7 @@ async function streamClaude(options: StreamOptions): Promise<string> {
 
   const text = full.trim()
   if (!text) throw new AIError('Claude 返回为空，请检查模型名称或 API Key。')
+  if (truncated && options.onTruncated) options.onTruncated()
   return text
 }
 
@@ -426,6 +444,8 @@ async function streamGemini(options: StreamOptions): Promise<string> {
   if (!response.ok) throw new AIError(await readError(response, 'Gemini API 请求失败'), response.status)
 
   let full = ''
+  /** 服务端是否把答案砍在半句（`finishReason === 'MAX_TOKENS'`） */
+  let truncated = false
   /** Gemini 的用量在 `usageMetadata` 里，每个 chunk 都可能带，取最后一个即为累计值 */
   let usageRaw: Record<string, unknown> | null = null
   await consumeSSE(response, (payload) => {
@@ -434,6 +454,8 @@ async function streamGemini(options: StreamOptions): Promise<string> {
       if (json?.usageMetadata && typeof json.usageMetadata === 'object') {
         usageRaw = json.usageMetadata as Record<string, unknown>
       }
+      // MAX_TOKENS 是 Gemini 的截断信号，正常结束是 STOP
+      if (json?.candidates?.[0]?.finishReason === 'MAX_TOKENS') truncated = true
       // 一个候选的文本可能被拆进多个 parts，只取 parts[0] 会**静默丢字**；
       // 这里把该候选的所有 part 文本拼起来。
       const parts = json?.candidates?.[0]?.content?.parts
@@ -456,6 +478,7 @@ async function streamGemini(options: StreamOptions): Promise<string> {
 
   const result = full.trim()
   if (!result) throw new AIError('Gemini 返回为空，请检查模型名称或 API Key。')
+  if (truncated && options.onTruncated) options.onTruncated()
   return result
 }
 
@@ -480,6 +503,8 @@ export interface StreamCallbacks {
   onUsage?: (usage: TokenUsage) => void
   /** 覆盖 120s 默认超时；**仅供单测**，生产不要传 */
   timeoutMs?: number
+  /** 服务端把答案砍在半句时回调；见 `StreamCallbacks.onTruncated` */
+  onTruncated?: () => void
 }
 
 /**
@@ -497,6 +522,13 @@ export async function streamResponse(
   validateCredentials(config)
   /** 本次请求是否已经吐出过 token —— 决定「带图失败能不能整体重来」 */
   let emitted = false
+  /**
+   * 本轮是否被服务端截断。
+   *
+   * 这里只记录、不转发：带图失败会重跑一次，第一次的截断标记必须跟着被丢掉，
+   * 否则「第一次被截断、第二次完整成功」会被误标成残稿。统一在 run() 结束后按最终那次的结果转发。
+   */
+  let truncated = false
   const options: StreamOptions = {
     config,
     systemPrompt,
@@ -511,10 +543,16 @@ export async function streamResponse(
     cacheLabel: callbacks.cacheLabel,
     temperature: callbacks.temperature,
     onUsage: callbacks.onUsage,
-    timeoutMs: callbacks.timeoutMs
+    timeoutMs: callbacks.timeoutMs,
+    onTruncated: () => {
+      truncated = true
+    }
   }
 
   const run = async (imageInput?: ImageInput): Promise<string> => {
+    // 每次尝试独立记账：上层 provider 会在自己的循环里重新置位，
+    // 这里清零是为了让「第一次截断、第二次完整」不会被上一次的标记污染。
+    truncated = false
     const runOptions: StreamOptions = { ...options, image: imageInput }
     switch (config.provider) {
       case 'claude':
@@ -562,6 +600,12 @@ export async function streamResponse(
    * 比「多个请求并发」本身更糟。所以只要信号已中止，一律按取消处理。
    */
   if (callbacks.signal?.aborted) throw describeAbortError(callbacks.signal)
+
+  /**
+   * 截断是**成功返回**的一种，所以放在最后、且只报一次。
+   * 被取消的请求走不到这里（上面已经抛了），不会既算取消又算截断。
+   */
+  if (truncated && callbacks.onTruncated) callbacks.onTruncated()
 
   return text
 }
