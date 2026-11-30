@@ -106,3 +106,60 @@ test('简历分析：结果区渲染并校验证据出处', async () => {
   await panel.scrollIntoViewIfNeeded()
   await main.screenshot({ path: '_qa/e2e/shots/ui-resume-analysis.png' })
 })
+test('简历分析：追问可一键存进知识库，并对同标题查重', async () => {
+  const main = app.main
+  await main.locator('[data-testid="nav-setup"]').click()
+  await expect(main.locator('[data-testid="page-root"]')).toHaveAttribute('data-page', 'setup')
+
+  await main.locator('[data-testid="setup-resume"]').fill(RESUME)
+  stub.setAnswer(JSON.stringify(ANALYSIS))
+  await main.locator('[data-testid="setup-analyze-resume"]').click()
+  await expect(main.locator('[data-testid="setup-resume-analysis"]')).toBeVisible({ timeout: 20000 })
+
+  // 1. 清掉出厂内置的资料库，再建两个自己的（临时 userData，不碰真实数据）
+  const ids = await main.evaluate(async () => {
+    const existing = await window.api.kb.list()
+    for (const kb of existing) await window.api.kb.remove(kb.id)
+    const first = await window.api.kb.create('后端八股', '')
+    const second = await window.api.kb.create('前端八股', '')
+    return [first.id, second.id]
+  })
+  await expect(main.getByText('已勾选 0 / 2')).toBeVisible({ timeout: 10000 })
+
+  // 3. 第二个库先塞一条同标题的条目，用来验查重
+  const probeOneTitle = ANALYSIS.probes[1].question
+  await main.evaluate(
+    async ([kbId, title]) => {
+      await window.api.kb.addEntry(kbId, { title, content: '手工先塞一条', source: '测试' })
+    },
+    [ids[0], probeOneTitle] as const
+  )
+
+  // 4. 多个库时先展开选择，选哪个存哪个
+  await main.locator('[data-testid="resume-probe-save-0"]').click()
+  await expect(main.locator(`[data-testid="resume-probe-kb-0-${ids[0]}"]`)).toBeVisible()
+  await main.locator(`[data-testid="resume-probe-kb-0-${ids[1]}"]`).click()
+  await expect(main.locator('[data-testid="resume-probe-saved-0"]')).toContainText('已存进「前端八股」')
+
+  const saved = await main.evaluate(
+    async (kbId) => (await window.api.kb.list()).find((kb) => kb.id === kbId)?.entries ?? [],
+    ids[1]
+  )
+  expect(saved).toHaveLength(1)
+  expect(saved[0].title).toBe(ANALYSIS.probes[0].question)
+  expect(saved[0].content).toContain('简历原句：主导图表组件库重写')
+  expect(saved[0].content).toContain('答不好会暴露：')
+
+  // 5. 同标题已经在库里 → 不重复写，提示已存在
+  await main.locator('[data-testid="resume-probe-save-1"]').click()
+  await main.locator(`[data-testid="resume-probe-kb-1-${ids[0]}"]`).click()
+  await expect(main.locator('[data-testid="toast"]')).toContainText('已经有这条追问了')
+  const dup = await main.evaluate(
+    async (kbId) => (await window.api.kb.list()).find((kb) => kb.id === kbId)?.entries.length ?? 0,
+    ids[0]
+  )
+  expect(dup).toBe(1)
+
+  await main.locator('[data-testid="setup-resume-analysis"]').scrollIntoViewIfNeeded()
+  await main.screenshot({ path: '_qa/e2e/shots/ui-resume-probe-kb.png' })
+})

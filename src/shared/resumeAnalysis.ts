@@ -55,6 +55,37 @@ export interface ResumeAnalysis {
   probes: ResumeProbe[]
 }
 
+/**
+ * 追问在知识库里的标题上限。
+ *
+ * 知识库靠标题和别名做匹配，标题太长会把一句完整的话做成「半句话」，
+ * 反而更难被 ASR 听到的问法命中。60 字足够装下一条追问的主要信息。
+ */
+export const PROBE_KB_TITLE_MAX = 60
+
+export interface ProbeKbEntry {
+  title: string
+  content: string
+}
+
+/**
+ * 把一条追问折成知识库条目。
+ *
+ * 标题只用追问本身（知识库按标题匹配）；原句和风险放进正文，因为用户点开
+ * 条目要能想起「这条是怎么来的」——只留一句问句，过两天自己都看不懂。
+ */
+export function probeToKbEntry(probe: ResumeProbe): ProbeKbEntry {
+  const question = String(probe?.question ?? '').trim()
+  return {
+    title: question.slice(0, PROBE_KB_TITLE_MAX),
+    content: [
+      `面试官可能追问：${question}`,
+      probe?.anchor?.trim() ? `\n简历原句：${probe.anchor.trim()}` : '',
+      probe?.risk?.trim() ? `\n答不好会暴露：${probe.risk.trim()}` : ''
+    ].join('')
+  }
+}
+
 /** 去掉空白与标点后比较，避免模型多写一个句号就判成「编造」 */
 function normalizeForMatch(text: string): string {
   return String(text ?? '')

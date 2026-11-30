@@ -18,6 +18,7 @@ export default function Toast(): JSX.Element | null {
       <button
         type="button"
         onClick={clearToast}
+        data-testid="toast"
         className={`pointer-events-auto max-w-[560px] animate-fade-in rounded-2xl border px-4 py-3 text-sm shadow-lg backdrop-blur ${tone}`}
       >
         {toast.message}

@@ -3,9 +3,11 @@ import {
   ANALYSIS_GAP_MAX,
   ANALYSIS_PROBE_MAX,
   ANALYSIS_STRENGTH_MAX,
+  PROBE_KB_TITLE_MAX,
   RESUME_MIN_CHARS,
   evidenceFoundInResume,
   parseResumeAnalysis,
+  probeToKbEntry,
   resumeTooShort
 } from '../src/shared/resumeAnalysis'
 
@@ -158,5 +160,37 @@ describe('resumeTooShort', () => {
   it('空白与标点不计入长度', () => {
     const padded = `\n\n${'。 '.repeat(RESUME_MIN_CHARS)}\n\n`
     expect(resumeTooShort(padded)).toBe(true)
+  })
+})
+
+describe('probeToKbEntry', () => {
+  it('标题只取追问，原句与风险进正文', () => {
+    const entry = probeToKbEntry({
+      anchor: '主导图表组件库重写，从 ECharts 封装改为自研 Canvas 渲染',
+      question: '为什么放弃 ECharts 自研？',
+      risk: '说不出数据量级和渲染策略'
+    })
+    expect(entry.title).toBe('为什么放弃 ECharts 自研？')
+    expect(entry.content).toContain('面试官可能追问：为什么放弃 ECharts 自研？')
+    expect(entry.content).toContain('简历原句：主导图表组件库重写')
+    expect(entry.content).toContain('答不好会暴露：说不出数据量级和渲染策略')
+  })
+
+  it('标题超 60 字截断，但正文仍是完整问句', () => {
+    const question = '这'.repeat(PROBE_KB_TITLE_MAX + 20)
+    const entry = probeToKbEntry({ anchor: '', question, risk: '' })
+    expect(entry.title).toHaveLength(PROBE_KB_TITLE_MAX)
+    expect(entry.content).toContain(question)
+  })
+
+  it('没有原句时正文不出现空的「简历原句：」行', () => {
+    const entry = probeToKbEntry({ anchor: '   ', question: '为什么选 Vite', risk: '' })
+    expect(entry.content).not.toContain('简历原句')
+    expect(entry.content).not.toContain('答不好会暴露')
+  })
+
+  it('问句首尾空白被去掉（否则查重会漏）', () => {
+    const entry = probeToKbEntry({ anchor: '', question: '  你怎么做降采样  ', risk: '' })
+    expect(entry.title).toBe('你怎么做降采样')
   })
 })

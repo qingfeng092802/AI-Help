@@ -4,7 +4,13 @@ import { selectActiveSession } from '@shared/sessions'
 import { buildInterviewContext } from '../lib/context'
 import Markdown from '../components/Markdown'
 import { mergeHotwordLines } from '@shared/prepPlan'
-import { evidenceFoundInResume, RESUME_PDF_MAX_BYTES, type ResumeAnalysis } from '@shared/resumeAnalysis'
+import {
+  evidenceFoundInResume,
+  probeToKbEntry,
+  RESUME_PDF_MAX_BYTES,
+  type ResumeAnalysis,
+  type ResumeProbe
+} from '@shared/resumeAnalysis'
 import type { PresetSummary } from '@shared/presets'
 
 interface KnowledgeRowProps {
@@ -94,6 +100,15 @@ export default function SetupPage(): JSX.Element {
     truncated: boolean
   } | null>(null)
   const resumeFileRef = useRef<HTMLInputElement>(null)
+  /**
+   * 追问存进知识库的两个状态。
+   *
+   * `probeKbPick` 是「正在选目标知识库的那条追问的下标」——只有一个知识库时
+   * 不展开选择，直接存（多一次点击纯属多余）。`savedProbes` 记下已经存过的追问
+   * 下标和目标库名，存完按钮就地变成「已存进「xxx」」，不用整块重新分析。
+   */
+  const [probeKbPick, setProbeKbPick] = useState<number | null>(null)
+  const [savedProbes, setSavedProbes] = useState<Record<number, string>>({})
 
   useEffect(() => {
     let alive = true
@@ -275,6 +290,48 @@ export default function SetupPage(): JSX.Element {
       showToast(error instanceof Error ? error.message : '简历分析失败', 'error')
     } finally {
       setAnalyzingResume(false)
+    }
+  }
+
+  /**
+   * 把一条追问存进知识库。
+   *
+   * 为什么值得存：分析出的追问是「这一次」的结论，存成条目后面试中 ASR 听到
+   * 相似问法就能命中——否则用户得自己背下来，进面试就忘了。
+   * 标题只用追问本身（截 60 字），因为知识库靠标题/别名做匹配；原句和风险
+   * 放进正文，用户点开能看到「这条是怎么来的」。
+   * 存之前按标题查重：同一份简历反复分析，追问措辞会变但意思常常一样，
+   * 重复条目会把一次命中拆成几条半命中，反而更难检索。
+   */
+  const saveProbeToKb = async (
+    index: number,
+    probe: ResumeProbe,
+    kbId: string
+  ): Promise<void> => {
+    const kb = knowledgeBases.find((item) => item.id === kbId)
+    if (!kb) {
+      showToast('没找到这个知识库，请刷新后重试', 'error')
+      return
+    }
+    const { title, content } = probeToKbEntry(probe)
+    if (!title) {
+      showToast('这条追问没有文字，存不了', 'error')
+      return
+    }
+    if (kb.entries.some((entry) => entry.title.trim() === title)) {
+      setProbeKbPick(null)
+      setSavedProbes((prev) => ({ ...prev, [index]: kb.name }))
+      showToast(`「${kb.name}」里已经有这条追问了`)
+      return
+    }
+    try {
+      await window.api.kb.addEntry(kbId, { title, content, source: '简历分析' })
+      await useAppStore.getState().reloadKnowledgeBases()
+      setProbeKbPick(null)
+      setSavedProbes((prev) => ({ ...prev, [index]: kb.name }))
+      showToast(`已存进「${kb.name}」，面试时能搜到`, 'success')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '存进知识库失败', 'error')
     }
   }
 
@@ -473,7 +530,7 @@ export default function SetupPage(): JSX.Element {
             </p>
           )}
           <p className="mt-1.5 text-[11px] leading-relaxed text-app-muted">
-            分析只读这份简历与上面的 JD，结论不写进知识库。它找的是「会被追问答不上来」的地方，不是夸你。
+            分析只读这份简历与上面的 JD，结果不会自动写进知识库。它找的是「会被追问答不上来」的地方，不是夸你。要留着用的追问，点它下面的「存进知识库」自己挑。
           </p>
         </div>
       </section>
@@ -524,6 +581,51 @@ export default function SetupPage(): JSX.Element {
                         答不好会暴露：{probe.risk}
                       </p>
                     )}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      {savedProbes[index] ? (
+                        <span
+                          className="text-[11px] text-emerald-500/85"
+                          data-testid={`resume-probe-saved-${index}`}
+                        >
+                          已存进「{savedProbes[index]}」
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid={`resume-probe-save-${index}`}
+                          onClick={() => {
+                            if (knowledgeBases.length === 0) {
+                              showToast('还没有知识库。先去「知识库」页建一个，面试时 AI 才能搜到。')
+                              return
+                            }
+                            if (knowledgeBases.length === 1) {
+                              void saveProbeToKb(index, probe, knowledgeBases[0].id)
+                              return
+                            }
+                            setProbeKbPick((prev) => (prev === index ? null : index))
+                          }}
+                          className="rounded-lg px-2 py-0.5 text-[11px] text-app-muted transition hover:bg-app-border/15 hover:text-app-text"
+                        >
+                          存进知识库
+                        </button>
+                      )}
+                      {probeKbPick === index && !savedProbes[index] && (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] text-app-muted">存到：</span>
+                          {knowledgeBases.map((kb) => (
+                            <button
+                              key={kb.id}
+                              type="button"
+                              data-testid={`resume-probe-kb-${index}-${kb.id}`}
+                              onClick={() => void saveProbeToKb(index, probe, kb.id)}
+                              className="rounded-full border border-app-border/40 px-2 py-0.5 text-[11px] text-app-muted transition hover:border-accent/50 hover:text-app-text"
+                            >
+                              {kb.name}
+                            </button>
+                          ))}
+                        </span>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
