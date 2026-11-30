@@ -97,7 +97,7 @@ const p = (s = '') => L.push(s)
 
 p('# AI 应用开发工程师 · 45 题真实跑测报告')
 p()
-p(`> 生成时间：2026-11-30 · 被测版本 \`v2.0.29\`（未提交的 P1–P9 修复已 build 进 \`out/\`）`)
+p(`> 生成时间：2026-11-30 · 被测版本 \`${process.env.IA_REPORT_VERSION || 'v2.0.30'}\`（2.0.30 已发版，静态前缀 SHA-256 与 2.0.29 一致）`)
 p(`> 数据文件：\`_qa/interview-run/ai-app/answers.json\`（45 条原始回答）· \`scores.json\`（45 条评分）`)
 p()
 p('---')
