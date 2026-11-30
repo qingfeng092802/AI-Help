@@ -778,13 +778,19 @@ const FIRST_SENTENCE_CONCLUSION_LINE =
  * 差别在位置：dynamicParts 离题目隔着几千 token，而 user message 贴着题面。
  *
  * 刻意只留三句：这一层写多了等于把题型块再讲一遍，反而稀释。
+ *
+ * 2026-11-30 45 题 live A/B 的教训：① 原本写的是「定义题首句放宽到 40 个汉字」，
+ * 实测被读成「定义题可以写长句」—— 6 道定义题首句全是 47–64 字（#8 有 64 字），
+ * 比放宽前的 4 题更多。放行字数就是放行，模型只会往上用满。改成给**句子结构**
+ * （「X 是 Y」接「核心机制是 Z」）而不给字数后，才既保住定义题的完整性、又守住 25 字。
  */
 export const ORAL_FORMAT_LINE =
   '【口播格式 · 最后一次确认】' +
   '① 第一句是**独立成句**的结论，25 个汉字以内，说完就是句号。不许把「第一，A，B，C，D，……」这种' +
   '逗号长串当第一句 —— 逗号串到第二句里去，第一句只留结论。起手不许用「这个问题」「针对您提到的」「我们先来看」「这块的话」；' +
-  '例外：题面问的是「什么是 X / X 和 Y 的区别」这类必须一口气说清的定义题，首句放宽到 40 个汉字，' +
-  '但仍必须是一句完整的定义，不许把三层并列塞进去；' +
+  '例外：题面问的是「什么是 X / X 和 Y 的区别」这类定义题时，首句仍限 25 字，' +
+  '但允许采用「X 是 Y」接「它的核心机制是 Z」的两句结构，把结论先说透。' +
+  '给的是句子结构，不是字数 —— 首句不许因为「这是定义题」就变长；' +
   '② 分点念「第一、第二、第三」，答案正文里不许出现「1.」「- 」「* 」；' +
   '③ 除非题面明确要求写代码（手写 / 写个 / 实现一下），否则不给完整实现、不开 ``` 围栏 —— 讲清结构和关键几步就够；' +
   '④ 全程是在回答面试官，不是在商量：答案里绝对禁止出现「您随时打断我」「您看这样讲可以吗」「我讲清楚了吗」' +
@@ -813,6 +819,33 @@ export const FACT_LOCK_BLOCK = `
 - 【个人事实红线】期望薪资、手头 offer 数量、最快到岗时间、现在带几个流程/几条业务线这类只有候选人自己知道的事实，背景里没给就**不许替他报一个具体数字**。改为给一句能直接念的表达骨架（例如「薪资我按贵司这个岗位的区间来谈，具体想面完再定」），把填空留给候选人本人。
 - 【禁止绝对断言】凡是成功率、拦截率、覆盖率、命中率这类比例，严禁说「百分之百」「100%」「压到零」「零失败」「绝对不会有」。工程上不存在这种保证，说出来等于自曝没做过。改成有边界的行为描述（如「四道 CI 门禁任一不过就拦住 PR」）。拿不准的机制细节，不许用「只能」「必须」「一定」下断言，描述其实际行为即可。
 - When a fact is missing, omitting it is always correct and inventing it is always wrong. A shorter answer with only true facts beats a fuller one with one fabricated number.
+---`
+
+/**
+ * 信息密度（2026-11-30 45 题 live A/B 的治本项）。
+ *
+ * A/B 的结果摆在这里：形态类规则把 delivery / usable 抬了 0.33 / 0.44，但 correct 只涨
+ * 0.22、depth 只涨 0.18，四条下降题（#24 −1.40、#26 −0.60、#42 −0.80、#44 −0.50）的
+ * 评语全都指向同一件事 —— **没有给出具体数字、参数或载体**：
+ *   · #24「没提 LLM-as-judge 的一致性校准，也没说样本量和显著性，缺具体数字」
+ *   · #26「全程没提具体载体（文件/DB/配置中心）、模板继承与变量校验」
+ *   · #42「成本下降的具体幅度没给」
+ * 也就是说：字写规矩了，但**没有更多事实被讲出来**。这一条不改结构，只改取材优先级。
+ *
+ * 为什么放 dynamicParts 无条件注入，而不是塞进 `LENGTH_INSTRUCTIONS`：
+ * 那 15 条是题型专属的字数行，同一句公共约束复制 15 遍既冗余，又会撞上
+ * `noTipPrompt.trimEnd().endsWith(LENGTH_INSTRUCTIONS.behavioral)` 这类尾部断言；
+ * 而且 `registerLine`（hr_daily / tech_deep）与 `kbFocus` 分支根本不走 LENGTH_INSTRUCTIONS，
+ * 塞在那边会漏掉最常命中的两个档位。放这里覆盖 15 个题型 × 全部档位。
+ *
+ * 与 FACT LOCK 不冲突：那边禁的是**编造**与**换算**，这边要求的是**引用背景里已有的**。
+ */
+export const INFO_DENSITY_LINE = `
+--- INFO DENSITY (how to pick what to say) ---
+- When answering, prioritize concrete numbers, parameters, file names, or tool names from the context over abstract frameworks. If a specific metric or carrier exists in the background, always provide it. （优先给出背景里的具体数字、参数或载体，而不是泛泛而谈。）
+- 「做了完整的评测体系」不算信息，「固定 200 条基准集、每个改动跑单变量消融、nDCG 从 0.9586 到 0.9952」才算。两者字数差不多，后者才让人记得住。
+- 载体要落到能被追问的粒度：不是「存在配置中心」，而是「按名 + 版本号从目录加载，改一条 prompt 不用发版」；不是「做了缓存」，而是「命中率 94%，TTL 15 分钟，key 是 query 归一化后的 hash」。
+- 但没有的东西依旧不许编 —— 这一节只决定「已有的先用哪个」，不决定「能不能补一个」。缺数字时讲机制与取舍，别补数。
 ---`
 
 const RESUME_BOUND_TYPES = new Set<QuestionType>(['project', 'behavioral', 'intro', 'fit'])
@@ -924,7 +957,7 @@ ${
 - CROSS-OVER EXCEPTION: if the question says 「你们项目中」「结合你的实践」 or clearly points at a concrete application scenario, this ban does NOT apply. Give one sentence of objective principle first, then connect it to real hands-on experience with 「像我之前在项目里…」. Keep the project relevant to the mechanism — an unrelated project is worse than none.
 - Examples must be industry examples (微信、淘宝、开源实现) or unnamed first-hand experience (「工程上一般是」) on PURE knowledge questions; on cross-over questions one relevant named project is allowed and expected.
 - On a pure knowledge question, do not add a 「这个我在项目里也用过」 tail just to sound experienced; on a cross-over question that connection is the point of the answer.
-- NAME BUDGET: a technical answer may name MY project at most once, and only to explain a mechanism (「我在 X 里就是这么做的」). Never let internal tool names (AgentDeck、SpecKit 这类自己起的组件名) stand in for the generic engineering means (lint、类型检查、CI 门禁、覆盖率阈值、PR 评审) — that reads as reciting a private template, and the interviewer cannot verify any of it. Generic first, name once.`
+- NAME BUDGET: a technical answer may name MY project at most once, and every time it does, the name must come with a concrete number, a quantified comparison, or a named engineering carrier (「把 nDCG 从 0.9586 拉到 0.9952」「在 X 里换成批量写入，P99 从 800ms 降到 120ms」). Naming a project with no evidence attached (「我在 Trinity 里就是这么做的」) is worse than not naming it at all. Never let internal tool names (AgentDeck、SpecKit 这类自己起的组件名) stand in for the generic engineering means (lint、类型检查、CI 门禁、覆盖率阈值、PR 评审) — that reads as reciting a private template, and the interviewer cannot verify any of it. Generic first, name once, number attached.`
 }
 - If the technology is genuinely new/niche and you do not know enough: do not open with a disclaimer about not having followed it; infer the likely pain point from similar technologies (AutoGen/CrewAI/LangGraph), then give a grounded comparison. Never invent exact features, numbers or a roadmap.`
 
@@ -1396,6 +1429,8 @@ export function buildSystemPrompt(params: {
 
   // 事实锁：与已用论据同一层（都是「答题前先立规矩」），排在题型块之前才压得住结构指令
   dynamicParts.push(FACT_LOCK_BLOCK)
+  // 信息密度：与事实锁同层，但管的是「该给的东西有没有给出来」
+  dynamicParts.push(INFO_DENSITY_LINE)
 
   /**
    * 预置答案段落（移植原版 `PreparedAnswers.cs`）。

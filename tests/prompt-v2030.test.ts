@@ -5,6 +5,7 @@ import {
   buildSystemPrompt,
   FACT_LOCK_BLOCK,
   FOLLOW_UP_HANDLING,
+  INFO_DENSITY_LINE,
   ORAL_FORMAT_LINE,
   QUESTION_TYPE_BLOCKS,
   ROLE_AND_FORMAT
@@ -276,9 +277,9 @@ describe('静态前缀未被污染（P1–P9 全部落在动态段）', () => {
  * 这次改的六个点全部来自 45 题 live 跑测的失分统计：
  *   M-1 结构讲不完就被字数切断（#10/#38 均 5.5）→ STRUCTURE BEATS BUDGET
  *   M-2 绝对化断言（#40「百分之百」/#28「压到零」）→ 禁止绝对断言
- *   M-3 内部工具名顶替通用手段（#40）→ NAME BUDGET
+ *   M-3 内部工具名顶替通用手段（#40）→ NAME BUDGET（2.0.31 起强制带证据）
  *   M-4 列举题只答一点（#7/#15/#44）→ ENUMERATION FLOOR
- *   M-5 定义类首句超 45 字（#16/#18/#25/#27）→ 首句放宽到 40 字
+ *   M-5 定义类首句超 45 字（#16/#18/#25/#27）→ 首句仍 25 字，改给「X 是 Y」+「核心机制是 Z」结构
  *   M-6 对考官说话的元话语（#29）→ 口播格式第 ④ 条
  */
 describe('45 题实测修复：结构优先 / 绝对断言 / 项目名预算 / 列举下限 / 首句口径 / 元话语', () => {
@@ -325,10 +326,12 @@ describe('45 题实测修复：结构优先 / 绝对断言 / 项目名预算 / �
     expect(FACT_LOCK_BLOCK).toContain('七成多的会话命中九成以上')
   })
 
-  it('M-3 OBJECTIVE 绑定：项目名预算，禁止内部工具名顶替通用手段', () => {
+  it('M-3 OBJECTIVE 绑定：项目名必须带证据，禁止内部工具名顶替通用手段', () => {
     const prompt = build('technical')
     expect(prompt).toContain('NAME BUDGET')
     expect(prompt).toContain('at most once')
+    expect(prompt).toContain('must come with a concrete number')
+    expect(prompt).toContain('Naming a project with no evidence attached')
     expect(prompt).toContain('AgentDeck、SpecKit')
     expect(prompt).toContain('lint、类型检查、CI 门禁')
   })
@@ -338,10 +341,12 @@ describe('45 题实测修复：结构优先 / 绝对断言 / 项目名预算 / �
     expect(QUESTION_TYPE_BLOCKS.concept).toContain('at least THREE items')
   })
 
-  it('M-5 口播首句：定义类题目放宽到 40 字，其余仍 25 字', () => {
+  it('M-5 口播首句：定义题给句子结构而不是字数，25 字上限不动', () => {
     expect(ORAL_FORMAT_LINE).toContain('25 个汉字以内')
-    expect(ORAL_FORMAT_LINE).toContain('首句放宽到 40 个汉字')
-    expect(ORAL_FORMAT_LINE).toContain('一句完整的定义')
+    expect(ORAL_FORMAT_LINE).toContain('首句仍限 25 字')
+    expect(ORAL_FORMAT_LINE).toContain('它的核心机制是 Z')
+    // 2.0.31 起不再有「放宽到 40 个汉字」的口子 —— 45 题 A/B 证明放行字数只会被用满
+    expect(ORAL_FORMAT_LINE).not.toContain('放宽到 40')
   })
 
   it('M-6 口播格式：禁止对考官发问句，反问题除外', () => {
@@ -351,17 +356,37 @@ describe('45 题实测修复：结构优先 / 绝对断言 / 项目名预算 / �
     expect(ORAL_FORMAT_LINE).toContain('题面明确邀请反问')
   })
 
-  it('以上七条全部落在动态段：静态前缀仍不含任何一个新标记', () => {
+  it('2.0.31 信息密度：无条件进动态段，且不自相矛盾', () => {
+    const prompt = build('technical')
+    expect(prompt).toContain('INFO DENSITY')
+    expect(INFO_DENSITY_LINE).toContain('prioritize concrete numbers')
+    expect(INFO_DENSITY_LINE).toContain('优先给出背景里的具体数字')
+    // 只决定「已有的先用哪个」，不许变成「缺的可以补一个」
+    expect(INFO_DENSITY_LINE).toContain('缺数字时讲机制与取舍，别补数')
+    // 覆盖 hr_daily / tech_deep 这类不走 LENGTH_INSTRUCTIONS 的档位
+    const hrDaily = buildSystemPrompt({
+      context: CONTEXT,
+      knowledgeBases: [],
+      activeIDs: [],
+      questionType: 'behavioral',
+      register: 'hr_daily'
+    })
+    expect(hrDaily).toContain('INFO DENSITY')
+  })
+
+  it('以上全部落在动态段：静态前缀仍不含任何一个新标记', () => {
     const prefix = prefixOf(build('concept'))
     for (const marker of [
       'STRUCTURE BEATS BUDGET',
       '【禁止绝对断言】',
       'NAME BUDGET',
       'ENUMERATION FLOOR',
-      '首句放宽到 40 个汉字',
+      '首句仍限 25 字',
+      'INFO DENSITY',
       '您随时打断我'
     ]) {
       expect(prefix).not.toContain(marker)
     }
   })
 })
+
