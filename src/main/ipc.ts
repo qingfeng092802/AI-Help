@@ -124,6 +124,7 @@ import {
   DEFAULT_KB_LIMITS,
   detectPrimaryCodeLanguage,
   knowledgeBaseTextWithStats,
+  ORAL_FORMAT_LINE,
   type KbTruncationInfo
 } from './ai/prompts'
 import { AsrManager, testAsrConnection } from './asr'
@@ -1630,6 +1631,14 @@ function registerAiHandlers(): void {
             '（如「带我过一下 Y」），直接当作完整提问切入核心作答。严禁输出' +
             '「为了确保理解正确，您是指…」这种废话反问，这会导致面试直接社死。'
         )
+
+        /**
+         * 口播格式压在**最末** —— 2026-11-30 第二轮 64 题 live 实测：
+         * system 侧已经写了首句 25 字、禁 Markdown 序号、禁代码围栏，仍然 7 题写「1.」、
+         * 3 题开 ``` 围栏（#58 一千七百多字）、15 题首句超 45 字。
+         * user message 贴着题面、服从度最高，所以把这三条放在整个 extraRules 的末尾当最后一道闸。
+         */
+        extraRules.push(ORAL_FORMAT_LINE)
 
         const codeLanguage = detectPrimaryCodeLanguage(sessionContext)
         /**

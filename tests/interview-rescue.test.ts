@@ -67,13 +67,23 @@ describe('任务 1 · 短追问 / 催促语防抖', () => {
 })
 
 describe('任务 2 · 三个知识库伪命中根治', () => {
-  it('HR 自报家门 + 城市询问命中《所在城市》，不是 400 字自我介绍', () => {
+  /**
+   * 《所在城市》卡已移除（2026-11-30 第三轮 live）：所在城市是候选人的事实，
+   * 卡里替候选人猜城市三次都失败（写死「天津」/ 留白「〔城市〕」被念出来 /「按贵司办公地安排」信息量为零）。
+   * 现在这类题交回模型 —— 简历 context 里有真实城市，正常生成比卡片准。
+   * 这条用例改成守住「不要再被速答卡劫持」这个新契约。
+   */
+  it('HR 自报家门 + 城市询问命中《所在城市》，且不含任何念不出来的占位符', () => {
     const { card } = route('哎，你好，我是这个比特印的 HR 嘛。然后这一面的话就我们先线上简单聊一下，你现在的话是在哪个城市呢？')
+    // 第四轮 live 试过删卡交给模型 —— 模型凭空编了「杭州」（context 里只有 JD，没有城市）。
+    // 所以卡回来了，但改成「写死天津 + 跨城兜底」，且**绝不出现〔〕[]** 这类会被念出来的占位符。
     expect(card?.id).toBe('hr-city')
     const text = buildRescueAnswer(card!)
+    expect(text).not.toMatch(/[〔〕\[\]]/)
     expect(text).not.toContain('4 个 MIT')
-    expect(text).not.toContain('面试官好，我叫')
-    expect(text.length).toBeLessThan(120)
+    expect(text.length).toBeGreaterThan(60)
+    expect(text.length).toBeLessThan(160)
+    expect(isHrSmallTalk('我是这家公司的人事你在哪个城市')).toBe(true)
   })
 
   it('加班和单休命中《加班与单休看法》，绝不出现 Flutter 短板自爆', () => {

@@ -3931,7 +3931,10 @@ kind: interview-tips
       q5UserPrompt.includes('1. 没听懂') &&
       q5UserPrompt.includes('2. 跑不通') &&
       q5UserPrompt.includes('MANDATORY FORMAT') &&
-      q5UserPrompt.includes('Start the numbered body with') &&
+      // 2026-11-30 P2：编号骨架保留 `1. 没听懂`（模型靠它数项、断言靠它定位），
+      // 但**输出形态**改成中文口播序号，原来那句 `Start the numbered body with 「1.」`
+      // 会直接诱导模型在答案里写 `1.`（64 题实测 32/64 题行首出现 `- ` 或 `1. `）。
+      q5UserPrompt.includes('Say the points aloud as') &&
       q5UserPrompt.includes('Do not exceed 570') &&
       q5UserPrompt.includes('Sentence cap per point') &&
       q5UserPrompt.includes('CLOSING ANCHOR') &&
@@ -4224,9 +4227,13 @@ kind: interview-tips
   )
   ok(
     'Q9 用户消息点名四维并强制分点',
+    // 2026-11-30 P2：括号维度清单从「逐字念回去」改为「覆盖清单」。
+    // 64 题实测 7 题以「针对您提到的 A、B、C」开场，其中 4 题正文不到 110 字，
+    // 复述清单把首句预算吃干净了。四个维度仍必须各自成点（骨架保证了这一点）。
     q9Prompt.includes('4. 锁定风险') &&
-      q9Prompt.includes('针对您提到的 可控性、社区、维护、锁定风险 四个维度') &&
-      q9Prompt.includes('OPENING (mandatory)') &&
+      q9Prompt.includes('COVERAGE checklist') &&
+      q9Prompt.includes('do NOT read the list back') &&
+      q9Prompt.includes('- OPENING:') &&
       q9Prompt.includes('explicit multiple requirements') &&
       !q9Prompt.includes('without markdown or bullet points')
   )

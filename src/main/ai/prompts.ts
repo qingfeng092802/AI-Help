@@ -18,6 +18,7 @@ import {
 import { budgetWithKbMatch, effectiveEntryTitle } from '../../shared/kbMatch'
 import { formatEvidenceDirective } from '../../shared/evidenceLedger'
 import { calcBigramOverlap, isAmbiguousFollowUp } from '../../shared/utterances'
+import { ASK_BACK_PATTERN } from '../../shared/intentRouter'
 import { KB_ENTRY_CHAR_LIMIT, KB_MAX_ENTRIES_PER_REQUEST } from '../../shared/kbLimits'
 
 /**
@@ -601,6 +602,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - If the question embeds a new/unfamiliar term, parse its core mechanism first; if you lack details, say 「我推测它的核心机制是……」 and then compare. Never one-line dismiss.
 - 口播枚举允许（这是说话不是 Markdown）：「第一…第二…」/「一是…二是…」；多分项时 1. 2. 3. 允许。其余情况不加 Markdown 列表、加粗或标题。
 - Anchor the answer in something checkable: a tool version, a parameter value, a runtime, or a failure mode.
+- 【不许贴岗位】答完技术原理、排查步骤或落地方式就停。严禁在末尾追加「这正好对上贵司岗位要求」「这也是 JD 里强调的能力」「我来贵司就能直接用上」这类表忠心的尾句。技术题只负责证明我懂这门技术，证明「我想来」是 fit / intro 题的事，混进来反而显得在补分。
 - Good: 「这题其实挺典型的。简单说，虚拟 DOM 就是用 JS 对象描述真实 DOM。如果不用它，早期前端稍微改点数据，整个页面就得重排重绘，直接卡顿掉帧。它的底层机制是 Diff 算法，只比较变化的那部分节点，我在项目里就靠它把首屏渲染压到了 1 秒内。」
 - Bad: 「1. 核心思路 2. 具体步骤 3. 复杂度分析」`,
 
@@ -608,7 +610,8 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - This is a concept/comparison question about technology. Answer directly from your own technical knowledge: definition / positioning → core mechanism → problem it solves → one comparison or typical industry use. Three to five spoken sentences.
 - Answer the technology itself, not my resume. If the question names a new project, focus on it; do not substitute my project.
 - On a PURE concept or comparison question leave my projects out. When the question says 「结合你的项目」「你们项目中」 or points at a concrete application scenario, give the objective definition first, then ONE short hands-on example from my own experience.
-- If the concept is genuinely new/unknown, use the mandatory three-step fallback below. Never open with a familiarity disclaimer; never invent exact features/numbers.`,
+- If the concept is genuinely new/unknown, use the mandatory three-step fallback below. Never open with a familiarity disclaimer; never invent exact features/numbers.
+- ENUMERATION FLOOR: when the question itself asks for a list (哪些 / 各自 / 区别 / 有哪些坑), name at least THREE items before you stop, each with one mechanism clause. Answering one item and then generalising reads as 「只做过一个」. If you honestly only have two, say so and add what you would check next instead of padding.`,
 
   design: `QUESTION TYPE — SYSTEM DESIGN
 - FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do NOT open with or make my resume projects or existing tech stack the main body.
@@ -617,7 +620,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - 【收尾必带失效模式（Failure Mode）】主动点出：「这套方案如果流量翻十倍，或者下游超时，最先扛不住的是 X，我的降级兜底方案是 Y。」这比干巴巴讲优缺点高级得多。
 - If the question names a specific new technology (Youtu-Agent, Claude-plugins, etc.), the subject must be that technology. Never replace it with my old stack or use my project as a shell.
 - If the question embeds a specific open-source project/new term (claude-mem, context-mode), first objectively parse its core mechanism; if you lack details, say 「我推测它的核心机制是……」 and then design. Never one-line dismiss.
-- CLOSING ANCHOR (mandatory for design/evaluation): after completing all numbered points, close with exactly ONE short sentence connecting the design to my real project metric (e.g., Trinity) AND the target role requirement from the JD (e.g., 案例交付 / 工程落地). Do not attach resume examples inside every numbered point.
+- CLOSING ANCHOR (mandatory for design/evaluation): after completing all numbered points, close with exactly ONE short sentence about how this design would actually land in MY real project — which metric it moves, or which part it would break first. Do NOT append a role/JD flattery line (「正好对上贵司要求」「这也是 JD 强调的」): the design answer proves the engineering, the fit question proves the fit. Do not attach resume examples inside every numbered point.
 - If a number, parameter, threshold or configuration is not in my resume, mark it explicitly as an assumption: 「假设采用…」/「通常我会设置为…」. Never present it as a past fact.
 - No headings or bullets; numbered 1. 2. 3. is allowed for multi-part questions. If the question has two or more distinct requirements, the answer MUST start with 「1.」 and enumerate every item; do not collapse into prose. A complete fenced code block is allowed when it clarifies the design, and must not be cut in the middle.
 - For a judgment question (够用 / 需要改造, 采用 / 不采用, 保留 / 替换), give 2-3 criteria, each with a decision rule, and end with the overall decision rule.
@@ -628,13 +631,14 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
   algorithm: `QUESTION TYPE — ALGORITHM APPROACH
 - Structure: 思路 → 关键步骤 → 复杂度. Name the data structure and state the time and space complexity explicitly.
 - If the question asks for an implementation or you include code, put complete, runnable code in a fenced block. A complete fenced code block is exempt from the character cap; never stop in the middle of a function or leave an unclosed fence.
+- FENCE DISCIPLINE: the fence holds the function itself plus the imports it actually needs — nothing more. No test scaffolding, no print/console debugging lines, no unrelated boilerplate. If the interviewer asks for the approach rather than the code (思路 / 怎么想 / 复杂度是多少), skip the fence entirely and answer in prose.
 - Keep the prose short: approach, code, complexity. Do not pad the explanation with restatement.
 - Good: 「用 Kadane，cur = max(num, cur + num)，best 取全局最大；时间 O(n)，空间 O(1)。」后面跟完整代码块。
 - Bad: 「1. 思路 2. 步骤 3. 代码 4. 复杂度」+ 只写一半的代码。`,
 
   intro: `QUESTION TYPE — SELF-INTRODUCTION
 - This is the opening question of the interview. Follow the candidate's OWN template below, in this exact order. Do not invent extra sections.
-  1) 开场与基本信息 — open with 「面试官好，我叫X，是Y学校Z专业应届本科生。」 Take my name, school, major and graduation year from the context above, never from an example. Then one or two sentences: 主攻方向、独立开源的项目数量、累计测试断言数量，并用一句话给自己定位（「不是单纯会调模型的候选人，而是…」）。
+  1) 开场与基本信息 — open with 「面试官好，我叫…」 and fill in from the context above: my real name, school, major and graduation year. Never leave a blank, a letter or a bracket in that sentence. Then one or two sentences: 主攻方向、独立开源的项目数量、累计测试断言数量，并用一句话给自己定位（「不是单纯会调模型的候选人，而是…」）。
   2) 项目一（与本岗位最相关，讲得最细）— 项目定位 → 我负责的那部分 → 关键技术动作（框架 / 协议 / 存储）→ 一个硬难点是怎么解的 → 量化结果 → 这段经历让我熟悉哪一整条链路（联调、流式、权限门禁、异常、线上定位）。
   3) 项目二、项目三（各一到两句）— 定位 + 我交付了什么 + 一个技术点或量化结果。不要在这里展开成第二个长故事。
   4) 岗位匹配三点 — 用口播编号：「对应这个岗位，我的匹配点有三个：第一…第二…第三…」。第一点讲真实 AI 产品从 0 到 1 的工程落地；第二点讲 React + TypeScript 控制台、接口封装、组件拆分与前端测试；第三点讲习惯用 AI 工具辅助开发，同时坚持用确定性工程约束非确定性输出。
@@ -644,6 +648,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - 项目顺序按与本岗位的相关度排，不按时间排。项目一必须是和岗位最贴近的那个。
 - 数字必须来自简历并原样使用：只取上面 context 里我自己写过的项目数量、测试断言数、接口数、覆盖率这类真实指标，逐字照抄；不许四舍五入成「几百条」，也不许换一个更好听的数字。下面示例里的数字只是占位形状，不是我的数据，绝不能照搬。
 - 术语写正确：Vitest 不是 Vtest，假绿不是假缘，问数不是问教。
+- 【占位符铁律 · 优先级最高】上面 context 里没有的姓名、学校、专业、毕业时间、公司名，一律自然省略，严禁输出「[姓名]」「[学校]」「[公司]」「XXX」「某某」这类占位符，也不许把字母 X / Y / Z 当名字念出来。连姓名都没给时，直接用「面试官您好，我主攻……」开场 —— 宁可少一句自报家门，也不许对着面试官念一个方括号。这条压过本块上面任何模板句式。
 - 短板必须具体到一个能力，并紧跟补齐路径；「我学习能力强」不算短板，也不算补齐计划。
 - ROLE LENS OVERRIDES "strongest": if a ROLE LENS block is present above, project one MUST lead with a frontend-side result. Backend test counts, API path counts and database table counts are not valid as the headline evidence for a frontend role, even when they are the biggest numbers in my resume.
 - If you mention a project, use my actual role from the resume; never claim sole ownership or invent team size.
@@ -696,6 +701,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - The result must be quantified: hours saved, error rate, number of cases, team size, how many people were affected.
 - Say what I did, not what the team did. 「我们」 only for context; 「我」 for the actions that mattered.
 - Do not preview the story (「我先讲一下背景」) — start with the situation itself.
+- 【不许贴岗位】讲完动作和结果就收。严禁在末尾补一句「这段经历正好说明我适合贵司」「这就是 JD 里要的」——行为面讲完故事本身就够，补这句等于告诉面试官你在凑匹配度。
 - Good: 「当时那个项目最大的限制是没有 GPU，只能跑纯 CPU。我本来想用现成的向量检索，但内存扛不住，所以最后我们自己手写了基于倒排索引的轻量级召回，把响应时间压到了 200 毫秒以内。」
 - Bad: 「我先介绍一下这个项目的背景，它最早是为了解决……」`,
 
@@ -710,6 +716,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - Back the answer with one concrete fact: a project, a tool, or a number. A capability adjective with nothing behind it is not an answer — 「我学习能力强」 says nothing an interviewer can check.
 - If the question has two parts (「A 和 B 有什么区别」「你怎么看 X，为什么」), both parts get answered. Answering the easier half and stopping is the most common failure in this type.
 - There is no "tell me about" exception here: project walkthroughs are classified as project and get a much longer budget.
+- 【点名对象】被问「最喜欢的产品 / 印象最深的交互细节」时，第一句必须点名一个具体产品（微信、飞书、Figma、Notion…）或一个具体功能（乐观更新、断网草稿、消息引用），再展开理由与差异点。「很多产品都做得不错」「整体体验都很流畅」等于没回答，面试官记不住任何一个字。
 - Good: 「这块其实是我平时花时间最多的地方。其实我主要做仿真流程自动化，拿 Python 比较多。举个最直接的例子，上一段实习里把 ANSYS 的批量工况从手工点改成脚本跑批，一天能覆盖一百多个工况。」
 - Bad: 「我学习能力强，做事认真负责，能快速适应新环境。」`
 }
@@ -743,6 +750,71 @@ FOLLOW-UP HANDLING (very important):
  *  - 客观知识类（technical / general / algorithm / company）直接调用模型知识；
  *  - design 半绑定：先讲通用最佳实践，再用简历技术栈做落地案例。
  */
+/**
+ * 全局首句约束（P4，2026-11-30 64 题实测）。
+ *
+ * 实测里 28 题首句超过 45 字，最长的 359 字，典型开场是
+ * 「针对您提到的 A、B、C 三个维度……」——面试官刚问完就听你把题面复述一遍。
+ * `QUICK_ANCHOR_LINE`（首句 ≤20 字）只挂在 hr_daily / tech_deep 两个登记档位上，
+ * 普通档位压根不注入，所以这条要落在**所有题型共用的兜底长度行**里。
+ *
+ * 25 字而不是 20 字：兜底行覆盖 15 个题型，设计题/概念题的第一句要交代前提，
+ * 20 字会把「我先按单机高并发这个前提来拆」这种合格开场也判死。
+ *
+ * 只进 dynamicParts（lengthLine），不碰静态前缀。
+ */
+const FIRST_SENTENCE_CONCLUSION_LINE =
+  '- FIRST SENTENCE (every question type except self-introduction): open with the core conclusion itself, within 25 Chinese characters. ' +
+  'Never open with 「这个问题」「针对您提到的」「我们先来看」「这块的话」or any framing sentence — ' +
+  'the interviewer just asked it and does not want the question read back. ' +
+  'Self-introduction is the one exception: its first sentence is the greeting 「面试官好，我叫…」, so put the conclusion in the second sentence there.'
+
+/**
+ * 口播硬格式 —— 压在 user message 的最后一道（P2 / P3 / P4 的总出口）。
+ *
+ * 为什么 system 侧已经写了还要再来一遍：这三件事在 dynamicParts 里都有对应规则，
+ * 2026-11-30 第二轮 live 仍然大面积失守 —— 7/64 题正文写「1.」、3 题开 ``` 围栏
+ * （#58 给了 1741 字的完整实现，人根本念不出来）、15/64 题第一句超 45 字。
+ * 差别在位置：dynamicParts 离题目隔着几千 token，而 user message 贴着题面。
+ *
+ * 刻意只留三句：这一层写多了等于把题型块再讲一遍，反而稀释。
+ */
+export const ORAL_FORMAT_LINE =
+  '【口播格式 · 最后一次确认】' +
+  '① 第一句是**独立成句**的结论，25 个汉字以内，说完就是句号。不许把「第一，A，B，C，D，……」这种' +
+  '逗号长串当第一句 —— 逗号串到第二句里去，第一句只留结论。起手不许用「这个问题」「针对您提到的」「我们先来看」「这块的话」；' +
+  '例外：题面问的是「什么是 X / X 和 Y 的区别」这类必须一口气说清的定义题，首句放宽到 40 个汉字，' +
+  '但仍必须是一句完整的定义，不许把三层并列塞进去；' +
+  '② 分点念「第一、第二、第三」，答案正文里不许出现「1.」「- 」「* 」；' +
+  '③ 除非题面明确要求写代码（手写 / 写个 / 实现一下），否则不给完整实现、不开 ``` 围栏 —— 讲清结构和关键几步就够；' +
+  '④ 全程是在回答面试官，不是在商量：答案里绝对禁止出现「您随时打断我」「您看这样讲可以吗」「我讲清楚了吗」' +
+  '这类对考官说的话。要收尾就收在结论上。唯一的例外是题面明确邀请反问（那一段里必须提问）。'
+
+/**
+ * 事实锁（P7，2026-11-30 64 题实测）。
+ *
+ * 实测事故 #1 的自我介绍里，项目名在 300 字内从 StackPilot 变成 Trinity，
+ * 「成功率从 8% 提到 100%」「两千多条测试断言」的归属也对不上任何一条简历原文。
+ * 根因不是「模型爱编」，而是**它在同一场面试里同时持有多个项目的事实**，
+ * 而没有任何一条规则声明「这些事实彼此不可交换」。
+ *
+ * 三段分开写（项目 / 数字 / 个人），因为它们的出错方式不同：
+ *   · 项目 → 嫁接（A 的架构细节长到 B 上）；
+ *   · 数字 → 换算漂移（1.06 秒说成「差不多一秒」、97% 说成「八成」）；
+ *   · 个人 → 硬编（薪资、offer 数、到岗时间，简历里根本没有）。
+ *
+ * 只进 dynamicParts，排在历史之后、题型块之前——和 `evidenceDirective` 同一层，
+ * 都是「答题之前先立规矩」，比「这题怎么答」更硬。
+ */
+export const FACT_LOCK_BLOCK = `
+--- FACT LOCK (overrides any style rule above) ---
+- 【项目事实一对一锁定】每个项目的架构、模块名、技术选型和量化指标只属于它自己。严禁把 A 项目的架构细节或数字嫁接到 B 项目上；同一个数字在同一场面试里只能挂在同一个项目、同一件事上。简历/背景里没出现过的项目名，一律不要提。
+- 【数字口径原样】所有量化数字必须逐字沿用简历/背景里的写法（「1.06 秒」就是 1.06 秒，「97%」就是 97%）。严禁自行换算成「八成」「将近一倍」「翻了番」「差不多一秒」这类近似说法，也严禁把两个不同项目的数字合成一个新数字。「七成多」「九成以上」「不到一成」「四十多轮」同样是换算 —— 简历写 72% 就念 72%，写 94% 就念 94%，写 42 轮就念 42 轮。想不起来准确数字时，就说那件事的效果和手感，别给一个区间。（边界：「七成多的会话命中九成以上」这种描述分布本身的话不算换算 —— 换算指的是把简历里的某个具体数字换个说法念出来。）
+- 【个人事实红线】期望薪资、手头 offer 数量、最快到岗时间、现在带几个流程/几条业务线这类只有候选人自己知道的事实，背景里没给就**不许替他报一个具体数字**。改为给一句能直接念的表达骨架（例如「薪资我按贵司这个岗位的区间来谈，具体想面完再定」），把填空留给候选人本人。
+- 【禁止绝对断言】凡是成功率、拦截率、覆盖率、命中率这类比例，严禁说「百分之百」「100%」「压到零」「零失败」「绝对不会有」。工程上不存在这种保证，说出来等于自曝没做过。改成有边界的行为描述（如「四道 CI 门禁任一不过就拦住 PR」）。拿不准的机制细节，不许用「只能」「必须」「一定」下断言，描述其实际行为即可。
+- When a fact is missing, omitting it is always correct and inventing it is always wrong. A shorter answer with only true facts beats a fuller one with one fabricated number.
+---`
+
 const RESUME_BOUND_TYPES = new Set<QuestionType>(['project', 'behavioral', 'intro', 'fit'])
 const OBJECTIVE_TYPES = new Set<QuestionType>([
   'technical',
@@ -851,7 +923,8 @@ ${
     : `- BANNED ACTIONS (PURE OBJECTIVE QUESTIONS ONLY): on a pure knowledge question such as RDB 和 AOF 的区别, do NOT mention the candidate's specific projects, company names or personal metrics (e.g. Trinity, nDCG, StackPilot, or any percentage taken from the resume). Stay with the technology itself.
 - CROSS-OVER EXCEPTION: if the question says 「你们项目中」「结合你的实践」 or clearly points at a concrete application scenario, this ban does NOT apply. Give one sentence of objective principle first, then connect it to real hands-on experience with 「像我之前在项目里…」. Keep the project relevant to the mechanism — an unrelated project is worse than none.
 - Examples must be industry examples (微信、淘宝、开源实现) or unnamed first-hand experience (「工程上一般是」) on PURE knowledge questions; on cross-over questions one relevant named project is allowed and expected.
-- On a pure knowledge question, do not add a 「这个我在项目里也用过」 tail just to sound experienced; on a cross-over question that connection is the point of the answer.`
+- On a pure knowledge question, do not add a 「这个我在项目里也用过」 tail just to sound experienced; on a cross-over question that connection is the point of the answer.
+- NAME BUDGET: a technical answer may name MY project at most once, and only to explain a mechanism (「我在 X 里就是这么做的」). Never let internal tool names (AgentDeck、SpecKit 这类自己起的组件名) stand in for the generic engineering means (lint、类型检查、CI 门禁、覆盖率阈值、PR 评审) — that reads as reciting a private template, and the interviewer cannot verify any of it. Generic first, name once.`
 }
 - If the technology is genuinely new/niche and you do not know enough: do not open with a disclaimer about not having followed it; infer the likely pain point from similar technologies (AutoGen/CrewAI/LangGraph), then give a grounded comparison. Never invent exact features, numbers or a roadmap.`
 
@@ -1232,7 +1305,7 @@ export function buildSystemPrompt(params: {
       (questionType === 'intro'
         ? ` This is a self-introduction: the entry may be shorter than the four beats below require, so extend it with real material from my resume rather than restating the entry.`
         : '')
-    : `${LENGTH_TARGET_RULE}\n${LENGTH_INSTRUCTIONS[questionType] ?? LENGTH_INSTRUCTIONS.general}`
+    : `${LENGTH_TARGET_RULE}\n${FIRST_SENTENCE_CONCLUSION_LINE}\n${LENGTH_INSTRUCTIONS[questionType] ?? LENGTH_INSTRUCTIONS.general}`
 
   /** 环节分档优先于题型预算、追问预算与知识库下限：它才是这轮真实语速的约束 */
   const lengthLine = registerLine ?? baseLengthLine
@@ -1320,6 +1393,9 @@ export function buildSystemPrompt(params: {
    */
   const evidenceDirective = formatEvidenceDirective(alreadyMentioned)
   if (evidenceDirective) dynamicParts.push(evidenceDirective)
+
+  // 事实锁：与已用论据同一层（都是「答题前先立规矩」），排在题型块之前才压得住结构指令
+  dynamicParts.push(FACT_LOCK_BLOCK)
 
   /**
    * 预置答案段落（移植原版 `PreparedAnswers.cs`）。
@@ -1550,9 +1626,9 @@ function buildExperienceFirstSentenceDirective(questionType: QuestionType): stri
 
 function buildDesignClosingDirective(questionType: QuestionType): string {
   if (questionType !== 'design') return ''
-  return `\n\nCLOSING ANCHOR (mandatory): after all numbered points, add exactly one short sentence linking this design ` +
-    `to my real project metric and the target role requirement from the JD. ` +
-    `Do not attach resume examples inside every numbered point.`
+  return `\n\nCLOSING ANCHOR (mandatory): after all numbered points, add exactly one short sentence about how this design ` +
+    `would actually land in my real project — the metric it moves or the part that breaks first. ` +
+    `Do not append a role/JD flattery line, and do not attach resume examples inside every numbered point.`
 }
 
 
@@ -1577,16 +1653,25 @@ function buildMultiPartDirective(rawText: string, questionType: QuestionType): s
       `Do not exceed ${cap}.\n`
     : ''
   const closingAnchor = design
-    ? `- CLOSING ANCHOR: after the last numbered point, add exactly one short sentence linking this design ` +
-      `to my real project metric and the target role requirement from the JD. ` +
-      `Do not attach resume examples inside every numbered point.\n`
+    ? `- CLOSING ANCHOR: after the last numbered point, add exactly one short sentence on how this design would land ` +
+      `in my real project (the metric it moves, or the part that breaks first). ` +
+      `No role/JD flattery tail, and no resume examples inside every numbered point.\n`
     : ''
   const cnCount = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'][parts.length] ?? String(parts.length)
+  /**
+   * 括号维度清单只在**覆盖**上生效，不再要求逐字念回去。
+   *
+   * 2026-11-30 64 题实测：7 题以「针对您提到的 A、B、C 这三个维度」开场，
+   * 其中 4 题正文不到 110 字——复述清单占掉了首句的注意力预算，
+   * 真正要讲的机制反而没讲。清单的价值是「别漏项」，而下面编号骨架
+   * 已经把每一项都列出来了，让模型再念一遍纯属重复。
+   */
   const openingRule = hasParentheticalPartList(rawText)
-    ? `- OPENING (mandatory): the question lists ${parts.length} dimensions in parentheses. ` +
-      `The first sentence of the body must name every one of them — 「针对您提到的 ${parts.join('、')} ${cnCount}个维度，我的看法是……」 — ` +
-      `and only then start the numbered points. If a TECH PARSE block appears above, do the tech parse first, ` +
-      `then this dimension sentence, then 「1.」.\n`
+    ? `- OPENING: the question lists ${parts.length} dimensions in parentheses (${parts.join('、')}). ` +
+      `That list is your COVERAGE checklist — every one of them must appear as its own numbered point, ` +
+      `but do NOT read the list back in the opening. Open with one sentence (≤25 characters) on what these ${cnCount} things ` +
+      `have in common, or which one decides the answer, then go straight into 「第一」. ` +
+      `If a TECH PARSE block appears above, do the tech parse first.\n`
     : ''
   const structuralOverride =
     questionType === 'fit' || questionType === 'behavioral'
@@ -1628,7 +1713,21 @@ function buildMultiPartDirective(rawText: string, questionType: QuestionType): s
      */
     structuralOverride +
     `${openingRule}` +
-    `- Start the numbered body with 「1.」 (after the required opening sentence). Every item above must appear as its own numbered point; never merge two items into one paragraph.\n` +
+    /**
+     * 口播序号 vs 书面序号。
+     *
+     * 64 题实测：32/64 题在行首出现 `- ` 或 `1. `。这条提示板是给人**念**的，
+     * 一个 `1.` 出来候选人得自己改口读成「第一」，还容易被面试官看见屏幕上
+     * 的列表符号。骨架必须保留 `1. ` 形态（模型靠它数清有几项，单测也断言了
+     * `1. 端到端流程` / `4. 锁定风险`），但**输出**必须是中文口播序号。
+     */
+    `- Say the points aloud as 「第一…第二…第三…」. The 1./2./3. skeleton above exists only so you know how many items there are — never write 「1.」「- 」「* 」in the answer itself, and never build a Markdown list.\n` +
+    /**
+     * 不复述题面。实测 7 题以「针对您提到的 A、B、C 这三个维度」开场，
+     * 其中 4 题正文不到 110 字——复述把首句预算吃干净了。
+     */
+    `- Never read the question back: do not repeat the parenthetical examples, the noun list or the interviewer's own phrasing. Start from the core conclusion of the first item, or from the one point that decides everything else.\n` +
+    `- Budget split: divide the total character budget evenly across the ${parts.length} points, and spend each share on the core mechanism plus its trade-off. One detail per point is enough — no sub-stories, no second example.\n` +
     `- Each point names at least one concrete action; add a short basis or acceptance check (how you know it worked) when space allows.\n` +
     `- Sentence cap per point: strictly 1 to 2 short sentences per numbered point (never exceed 2 periods 「。」 inside one point). ` +
     `Finish all ${parts.length} points first before adding any extra detail.\n` +
@@ -1639,6 +1738,31 @@ function buildMultiPartDirective(rawText: string, questionType: QuestionType): s
     `- If the question asks for a basis or criterion (依据 / 判断标准), it is its own final numbered point, not a clause inside another point.\n` +
     closingAnchor +
     lengthRule
+}
+
+/**
+ * 反问环节纠偏（P9，2026-11-30 64 题实测）。
+ *
+ * 实测 #61–64 四道反问题分节均分最低，#64「你有什么想问我的吗」只拿 5.2：
+ * 模型把「面试官把提问权交回来」当成又一道技术题，用面试官口吻点评
+ * （「这个问题问得很好，其实…），甚至「我猜您是想问的是…」自问自答。
+ * 候选人照着念，等于在反问环节替面试官把题目总结了一遍。
+ *
+ * 两个必须显式处理的地方：
+ *   1. **问号口子**——`ROLE_AND_FORMAT` 有「结尾禁问句」，模型会为了守规矩
+ *      把本该问出去的问题写成陈述句。反问是唯一允许问号的场合，这里要明说。
+ *   2. **视角**——输出必须是候选人开口问的话，不是对这道题的评论。
+ *
+ * 拼在 user message 末尾（题面之后），比 system 里几万 token 之外的规则更硬。
+ */
+export function buildAskBackDirective(rawText: string): string {
+  if (!ASK_BACK_PATTERN.test(rawText)) return ''
+  return `\n\n【反问环节】面试官刚把提问权交回给我 —— 这不是又一道技术题，不要点评这个邀请，也不要用「我猜您是想问」自问自答。
+直接给出**我可以张嘴就问面试官**的 2 个问题，每个一句话，越具体越好：
+- 挑这个团队真实存在的工程问题问（现在最头疼的技术债 / 这套架构里最脆的一环 / 三个月内要交付什么）；
+- 或者问一个能落地的指标（团队怎么看质量、上线节奏、值班与故障复盘怎么做）；
+- 或者问岗位本身（这个角色进来先负责哪块、和谁配合最多）。
+禁止：不点评题目、不复述岗位要求、不问薪资福利这种第一轮不该问的、不写「以上是我的问题」这类收尾。**这是全场唯一允许出现问号的场合**，问题必须以问号结尾，不要改成陈述句。`
 }
 
 /** 识别到的语音问题 → 提问 prompt —— 对应 `buildQuestionPrompt` */
@@ -1756,10 +1880,13 @@ export function buildQuestionPrompt(
   subjectPrefix = ''
 ): string {
   const prompt = buildQuestionPromptCore(rawText, answerLanguage, codeLanguage, questionType)
-  if (!subjectPrefix) return prompt
-  const at = prompt.lastIndexOf(rawText)
-  if (at < 0) return prompt
-  return `${prompt.slice(0, at)}${subjectPrefix}${prompt.slice(at)}`
+  let withPrefix = prompt
+  if (subjectPrefix) {
+    const at = prompt.lastIndexOf(rawText)
+    if (at >= 0) withPrefix = `${prompt.slice(0, at)}${subjectPrefix}${prompt.slice(at)}`
+  }
+  // 反问题要在题面之后追加（离问题最近），且不影响 subjectPrefix 的定位
+  return `${withPrefix}${buildAskBackDirective(rawText)}`
 }
 
 /** 公司调研 —— 对应 `WebsiteResearchService.swift` 的 systemPrompt */
