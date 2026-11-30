@@ -147,4 +147,27 @@ if (!rceditApplied) {
   )
 }
 
-console.log('\n[pack] 冒烟：python _qa/smoke-packaged.py')
+/**
+ * 打包后冒烟（2026-11-30 补）。
+ *
+ * 原来这里只 `console.log('冒烟：python _qa/smoke-packaged.py')` —— **打印了但没执行**。
+ * 本机 python 不可用（退出码 9009），那句话既跑不了也不报错，等于给了一个
+ * 「冒烟过了」的假信号。改成真调 PowerShell 版，并且如实报告跑没跑成。
+ */
+const psScript = path.join(root, '_qa', 'e2e', 'smoke-packaged.ps1')
+if (!fs.existsSync(psScript)) {
+  console.warn('\n[pack] ⚠️ 未执行冒烟：找不到 _qa/e2e/smoke-packaged.ps1')
+} else {
+  console.log('\n[pack] 冒烟：pwsh -File _qa/e2e/smoke-packaged.ps1')
+  const r = spawnSync('pwsh', ['-NoProfile', '-File', psScript], {
+    stdio: 'inherit',
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '' }
+  })
+  if (r.error) {
+    console.warn(`\n[pack] ⚠️ 冒烟未执行：${r.error.message}`)
+  } else if (r.status !== 0) {
+    // 2 = 判定不出来（机器上有同名实例在跑），不是打包失败，不阻断但要说清
+    const tag = r.status === 2 ? '跳过（有同名实例在跑，无法判定）' : `失败（退出码 ${r.status}）`
+    console.warn(`\n[pack] ⚠️ 冒烟${tag}：产物已生成，但这一轮没有被验证过能不能启动`)
+  }
+}
