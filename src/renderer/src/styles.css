@@ -189,8 +189,9 @@ body.resizing {
     @apply min-h-12 w-full rounded-2xl border border-transparent bg-app-border/[0.055] px-3.5 py-3 text-sm text-app-text outline-none transition placeholder:text-app-muted/70 focus:border-accent/40 focus:ring-2 focus:ring-accent/25;
   }
 
+  /* 字段标签 —— 与设置页 Row / Field 的标题同字号，整站一致 */
   .label {
-    @apply mb-2 block text-xs font-medium uppercase tracking-wide text-app-muted;
+    @apply mb-2 block text-[15px] font-medium leading-6 text-app-text;
   }
 
   /* 侧边栏导航项 */

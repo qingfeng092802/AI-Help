@@ -44,6 +44,40 @@ test('视觉度量：设置页 / 提示板页', async () => {
   await app.close()
 })
 
+/**
+ * 主窗口其余四页的同口径度量（2.0.29 统一视觉之后加的）。
+ *
+ * 知识库与历史记录是 `h-full` 的分栏布局、不滚整页，所以只截一张可见框；
+ * 准备页与模拟面试是长页，走同一套分段逻辑。
+ */
+test('视觉度量：准备页 / 模拟面试 / 知识库 / 历史记录', async () => {
+  app = await launchApp({ apiUrl: stub.url })
+  const { main } = app
+  const root = main.locator('[data-testid="page-root"]')
+
+  await main.locator('[data-testid="nav-setup"]').click()
+  await expectPage(main, 'setup')
+  await main.waitForTimeout(600)
+  await shoot(main, root, '_qa/e2e/shots/ui-setup')
+
+  await main.locator('[data-testid="nav-mock"]').click()
+  await expectPage(main, 'mock')
+  await main.waitForTimeout(600)
+  await shoot(main, root, '_qa/e2e/shots/ui-mock')
+
+  await main.locator('[data-testid="nav-knowledge"]').click()
+  await expectPage(main, 'knowledge')
+  await main.waitForTimeout(600)
+  await shootSingle(main, '_qa/e2e/shots/ui-knowledge')
+
+  await main.locator('[data-testid="nav-history"]').click()
+  await expectPage(main, 'history')
+  await main.waitForTimeout(600)
+  await shootSingle(main, '_qa/e2e/shots/ui-history')
+
+  await app.close()
+})
+
 async function shoot(
   main: LaunchedApp['main'],
   root: ReturnType<LaunchedApp['main']['locator']>,
@@ -94,6 +128,33 @@ async function shoot(
   await root.evaluate((el) => {
     el.scrollTop = 0
   })
+}
+
+async function shootSingle(main: LaunchedApp['main'], path: string): Promise<void> {
+  const metrics = await main.evaluate(() => {
+    const root = document.querySelector('[data-testid="page-root"]')
+    const pick = (node: Element | null): Record<string, unknown> | null => {
+      if (!node) return null
+      const s = getComputedStyle(node)
+      const r = node.getBoundingClientRect()
+      return {
+        text: (node.textContent ?? '').slice(0, 24),
+        fontSize: s.fontSize,
+        color: s.color,
+        padding: `${s.paddingTop}/${s.paddingRight}/${s.paddingBottom}/${s.paddingLeft}`,
+        width: Math.round(r.width),
+        height: Math.round(r.height)
+      }
+    }
+    return {
+      overflowX: root ? root.scrollWidth - root.clientWidth : -1,
+      h1: pick(root?.querySelector('h1') ?? null),
+      firstTitle: pick(root?.querySelector('span.font-semibold') ?? null),
+      listItem: pick(root?.querySelector('button.rounded-2xl') ?? null)
+    }
+  })
+  console.log(`[metrics] ${path} ${JSON.stringify(metrics)}`)
+  await main.screenshot({ path: `${path}.png` })
 }
 
 async function expectPage(main: LaunchedApp['main'], key: string): Promise<void> {

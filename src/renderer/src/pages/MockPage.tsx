@@ -156,16 +156,16 @@ function MockSetup({ onStarted }: { onStarted: () => void }): JSX.Element {
   }
 
   return (
-    <div className="mx-auto max-w-[880px] px-8 py-9">
-      <header className="mb-7">
-        <h1 className="text-[30px] font-bold leading-tight tracking-tight">模拟面试</h1>
-        <p className="mt-1.5 text-sm text-app-muted">
+    <div className="mx-auto max-w-[880px] px-10 py-10">
+      <header className="mb-9">
+        <h1 className="text-[28px] font-semibold leading-tight">模拟面试</h1>
+        <p className="mt-2 text-[13px] leading-relaxed text-app-muted">
           AI 当面试官出题，你打字作答；每题给分、给点评、给一份可以直接念的示范答案
         </p>
       </header>
 
-      <section className="card mb-4">
-        <h2 className="mb-1 text-base font-semibold">目标岗位</h2>
+      <section className="mb-10">
+        <h2 className="mb-2 text-[13px] font-semibold tracking-[0.01em] text-app-muted">目标岗位</h2>
         <p className="mb-4 text-xs text-app-muted">
           与「面试准备」页共用同一份资料——出题会按岗位和 JD 挑方向，不是通用题库
         </p>
@@ -191,8 +191,8 @@ function MockSetup({ onStarted }: { onStarted: () => void }): JSX.Element {
         </div>
       </section>
 
-      <section className="card mb-4">
-        <h2 className="mb-4 text-base font-semibold">题量与难度</h2>
+      <section className="mb-10">
+        <h2 className="mb-3 text-[13px] font-semibold tracking-[0.01em] text-app-muted">题量与难度</h2>
 
         <div className="mb-4">
           <label className="label">题量</label>
@@ -230,8 +230,8 @@ function MockSetup({ onStarted }: { onStarted: () => void }): JSX.Element {
         </div>
       </section>
 
-      <section className="card mb-4">
-        <h2 className="mb-1 text-base font-semibold">考哪些知识库</h2>
+      <section className="mb-10">
+        <h2 className="mb-2 text-[13px] font-semibold tracking-[0.01em] text-app-muted">考哪些知识库</h2>
         <p className="mb-4 text-xs text-app-muted">
           勾选的库会作为出题依据，至少有一道题会问到这里面准备过的内容
         </p>
@@ -588,18 +588,18 @@ function MockReport({
   const progress = mockProgress(turns)
 
   return (
-    <div className="mx-auto max-w-[880px] px-8 py-9">
-      <header className="mb-6">
+    <div className="mx-auto max-w-[880px] px-10 py-10">
+      <header className="mb-9">
         <div className="flex items-center gap-2">
           <span className="pill-info">模拟面试</span>
-          <span className="text-xs text-app-muted">
+          <span className="text-[13px] text-app-muted">
             {session.role || '未填岗位'} · {new Date(session.startedAt).toLocaleString('zh-CN')}
           </span>
         </div>
-        <h1 className="mt-2 text-[26px] font-bold leading-tight tracking-tight">面试报告</h1>
+        <h1 className="mt-2 text-[28px] font-semibold leading-tight">面试报告</h1>
       </header>
 
-      <section className="card mb-4">
+      <section className="mb-10">
         <div className="flex items-end gap-4">
           <div className={`text-[56px] font-bold leading-none tabular-nums ${TONE_TEXT[band.tone]}`}>
             {overall || '—'}
@@ -673,7 +673,9 @@ function MockReport({
       )}
 
       <section className="mb-6">
-        <h2 className="mb-3 text-sm font-semibold text-app-muted">逐题回顾</h2>
+        <h2 className="mb-3 px-1 text-[13px] font-semibold tracking-[0.01em] text-app-muted">
+          逐题回顾
+        </h2>
         <div className="flex flex-col gap-3">
           {turns.map((turn, index) => (
             <div key={turn.id} className="card p-5">

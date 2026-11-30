@@ -240,7 +240,7 @@ export default function KnowledgePage(): JSX.Element {
   return (
     <div className="grid h-full grid-cols-[280px_minmax(0,1fr)_minmax(0,420px)]">
       {/* 知识库列表 */}
-      <div className="flex min-h-0 flex-col border-r border-app-border/[0.06] p-4">
+      <div className="flex min-h-0 flex-col border-r border-app-border/[0.06] p-5">
         <div className="mb-3 flex items-center justify-between px-1">
           <span className="text-sm font-semibold">知识库</span>
           <button
@@ -294,7 +294,7 @@ export default function KnowledgePage(): JSX.Element {
       </div>
 
       {/* 条目列表 */}
-      <div className="flex min-h-0 flex-col border-r border-app-border/[0.06] p-4">
+      <div className="flex min-h-0 flex-col border-r border-app-border/[0.06] p-5">
         {selected && (
           <>
             <div className="mb-3 space-y-2 px-1">

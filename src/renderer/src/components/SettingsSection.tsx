@@ -18,14 +18,16 @@ import type React from 'react'
 export function Section({
   title,
   description,
+  testId,
   children
 }: {
   title: string
   description?: string
+  testId?: string
   children: React.ReactNode
 }): JSX.Element {
   return (
-    <section className="mb-10">
+    <section className="mb-10" data-testid={testId}>
       <h2 className="mb-1.5 px-1 text-[13px] font-semibold tracking-[0.01em] text-app-muted">
         {title}
       </h2>

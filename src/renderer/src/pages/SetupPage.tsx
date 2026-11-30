@@ -425,17 +425,17 @@ export default function SetupPage(): JSX.Element {
   }
 
   return (
-    <div className="mx-auto max-w-[880px] px-8 py-9">
-      <header className="mb-8">
-        <h1 className="text-[34px] font-bold leading-tight tracking-tight">Interview AI</h1>
-        <p className="mt-1.5 text-sm text-app-muted">
+    <div className="mx-auto max-w-[880px] px-10 py-10">
+      <header className="mb-9">
+        <h1 className="text-[28px] font-semibold leading-tight">面试准备</h1>
+        <p className="mt-2 text-[13px] leading-relaxed text-app-muted">
           更聪明地准备，拿下下一场面试。语音识别 · 实时回答 · 个人知识库 · 截图问答
         </p>
       </header>
 
       {/* 目标岗位与 JD */}
-      <section className="card mb-4">
-        <h2 className="mb-4 text-base font-semibold">目标岗位与 JD</h2>
+      <section className="mb-10">
+        <h2 className="mb-3 text-[13px] font-semibold tracking-[0.01em] text-app-muted">目标岗位与 JD</h2>
         <div className="mb-4">
           <label className="label">目标岗位</label>
           <input
@@ -537,10 +537,10 @@ export default function SetupPage(): JSX.Element {
 
       {/* 简历分析结果：只展示，不写库 */}
       {resumeAnalysis && (
-        <section className="card mb-4" data-testid="setup-resume-analysis">
+        <section className="mb-10" data-testid="setup-resume-analysis">
           <div className="mb-3 flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-base font-semibold">简历分析</h2>
+              <h2 className="text-[13px] font-semibold tracking-[0.01em] text-app-muted">简历分析</h2>
               {resumeAnalysis.positioning && (
                 <p
                   className="mt-1 text-sm leading-relaxed text-app-text"
@@ -679,9 +679,9 @@ export default function SetupPage(): JSX.Element {
       )}
 
       {/* 自我介绍 */}
-      <section className="card mb-4">
+      <section className="mb-10">
         <div className="mb-2 flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">自我介绍</h2>
+          <h2 className="text-[13px] font-semibold tracking-[0.01em] text-app-muted">自我介绍</h2>
           <button
             type="button"
             className="btn-secondary h-9 px-3.5 text-xs"
@@ -734,9 +734,9 @@ export default function SetupPage(): JSX.Element {
 
 
       {/* 一键备战 */}
-      <section className="card mb-4">
+      <section className="mb-10">
         <div className="mb-2 flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">一键备战</h2>
+          <h2 className="text-[13px] font-semibold tracking-[0.01em] text-app-muted">一键备战</h2>
           <button
             type="button"
             className="btn-secondary h-9 px-3.5 text-xs"
@@ -776,9 +776,9 @@ export default function SetupPage(): JSX.Element {
       </section>
 
       {/* 公司信息 */}
-      <section className="card mb-4">
+      <section className="mb-10">
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">公司信息</h2>
+          <h2 className="text-[13px] font-semibold tracking-[0.01em] text-app-muted">公司信息</h2>
           <button
             type="button"
             className="btn-secondary h-9 px-3.5 text-xs"
@@ -849,8 +849,8 @@ export default function SetupPage(): JSX.Element {
       </section>
 
       {/* 知识库选择 */}
-      <section className="card mb-4">
-        <h2 className="mb-1 text-base font-semibold">为本场面试选择资料</h2>
+      <section className="mb-10">
+        <h2 className="mb-2 text-[13px] font-semibold tracking-[0.01em] text-app-muted">为本场面试选择资料</h2>
         <p className="mb-4 text-xs text-app-muted">
           我的知识库会作为上下文发送给模型；内置资料按用途单独注入（见下方说明）。
         </p>
@@ -981,7 +981,9 @@ export default function SetupPage(): JSX.Element {
       {/* 最近记录 */}
       {sessions.length > 0 && (
         <section>
-          <h2 className="mb-3 text-sm font-semibold text-app-muted">最近记录</h2>
+          <h2 className="mb-3 px-1 text-[13px] font-semibold tracking-[0.01em] text-app-muted">
+            最近记录
+          </h2>
           <div className="flex flex-col gap-2">
             {[...sessions]
               .sort((a, b) => b.startedAt - a.startedAt)

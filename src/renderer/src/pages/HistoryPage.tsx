@@ -174,7 +174,7 @@ export default function HistoryPage(): JSX.Element {
   return (
     <div className="grid h-full grid-cols-[320px_minmax(0,1fr)]">
       {/* 会话列表 */}
-      <div className="flex min-h-0 flex-col border-r border-app-border/[0.06] p-4">
+      <div className="flex min-h-0 flex-col border-r border-app-border/[0.06] p-5">
         <div className="mb-3 px-1">
           <input
             className="input h-9 min-h-0 py-1.5 text-xs"
