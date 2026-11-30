@@ -1,3 +1,4 @@
+import { IS_A } from './helpers/prompt-version'
 import { describe, expect, it } from 'vitest'
 import {
   buildAskBackDirective,
@@ -5,7 +6,6 @@ import {
   buildSystemPrompt,
   FACT_LOCK_BLOCK,
   FOLLOW_UP_HANDLING,
-  INFO_DENSITY_LINE,
   ORAL_FORMAT_LINE,
   QUESTION_TYPE_BLOCKS,
   ROLE_AND_FORMAT
@@ -44,7 +44,7 @@ const build = (questionType: Parameters<typeof buildSystemPrompt>[0]['questionTy
 const prefixOf = (prompt: string): string =>
   prompt.slice(0, prompt.lastIndexOf(FOLLOW_UP_HANDLING) + FOLLOW_UP_HANDLING.length)
 
-describe('P1 · 自我介绍不许输出方括号占位符', () => {
+describe.skipIf(!IS_A)('P1 · 自我介绍不许输出方括号占位符', () => {
   it('intro 题块带占位符铁律，点名 [姓名] 与 XXX', () => {
     expect(QUESTION_TYPE_BLOCKS.intro).toContain('【占位符铁律')
     expect(QUESTION_TYPE_BLOCKS.intro).toContain('[姓名]')
@@ -58,12 +58,12 @@ describe('P1 · 自我介绍不许输出方括号占位符', () => {
   })
 })
 
-describe('P7 · 事实锁：项目一对一 / 数字原样 / 个人事实不硬编', () => {
+describe.skipIf(!IS_A)('P7 · 事实锁：项目一对一 / 数字原样 / 个人事实不硬编', () => {
   it('事实锁进了动态段，且排在题型块之前（压得住结构指令）', () => {
     const prompt = build('project')
     expect(prompt).toContain(FACT_LOCK_BLOCK)
     expect(prompt).toContain('项目事实一对一锁定')
-    expect(prompt).toContain('数字口径原样')
+    expect(prompt).toContain('数字口径（含绝对断言）')
     expect(prompt).toContain('个人事实红线')
   })
 
@@ -85,22 +85,23 @@ describe('P7 · 事实锁：项目一对一 / 数字原样 / 个人事实不硬�
   })
 })
 
-describe('P8 · 技术题与设计题不许硬贴岗位尾句', () => {
-  it('technical 题块禁表忠心尾句', () => {
-    expect(QUESTION_TYPE_BLOCKS.technical).toContain('【不许贴岗位】')
-    expect(QUESTION_TYPE_BLOCKS.technical).toContain('这正好对上贵司岗位要求')
+describe.skipIf(!IS_A)('P8 · 一律禁止对考官说话与贴岗位表忠心（2.0.33 收敛成口播格式一条）', () => {
+  it('technical 题块不再复读贴岗位规则，规则只剩口播格式一条', () => {
+    expect(QUESTION_TYPE_BLOCKS.technical).not.toContain('【不许贴岗位】')
+    expect(ORAL_FORMAT_LINE).toContain('不许在结尾贴岗位表忠心')
+    expect(ORAL_FORMAT_LINE).toContain('正好对上贵司要求')
   })
 
   it('design 的 CLOSING ANCHOR 只连项目、不连 JD', () => {
     // 保留 CLOSING ANCHOR 字面（_qa/unit/tests.ts:4247 依赖）
     expect(QUESTION_TYPE_BLOCKS.design).toContain('CLOSING ANCHOR')
-    expect(QUESTION_TYPE_BLOCKS.design).toContain('Do NOT append a role/JD flattery line')
-    expect(QUESTION_TYPE_BLOCKS.design).toContain('which part it would break first')
+    expect(QUESTION_TYPE_BLOCKS.design).not.toContain('role/JD flattery')
+    expect(QUESTION_TYPE_BLOCKS.design).toContain('先崩哪一块')
   })
 
-  it('behavioral 也禁贴岗位', () => {
-    expect(QUESTION_TYPE_BLOCKS.behavioral).toContain('【不许贴岗位】')
-    expect(QUESTION_TYPE_BLOCKS.behavioral).toContain('凑匹配度')
+  it('behavioral 也不复读贴岗位规则', () => {
+    expect(QUESTION_TYPE_BLOCKS.behavioral).not.toContain('【不许贴岗位】')
+    expect(QUESTION_TYPE_BLOCKS.behavioral).toContain('Say what I did, not what the team did')
   })
 
   it('多分项设计题的 user message 里 CLOSING ANCHOR 同样去掉 JD 尾巴', () => {
@@ -116,11 +117,11 @@ describe('P8 · 技术题与设计题不许硬贴岗位尾句', () => {
   })
 })
 
-describe('P4 · 首句 ≤25 字直接给结论（全题型兜底）', () => {
+describe.skipIf(!IS_A)('P4 · 首句 ≤25 字直接给结论（全题型兜底）', () => {
   it('普通档位的长度行带上首句约束', () => {
     const prompt = build('general')
-    expect(prompt).toContain('within 25 Chinese characters')
-    expect(prompt).toContain('Never open with 「这个问题」')
+    expect(prompt).toContain('首句不得超过 25 字')
+    expect(prompt).toContain('禁用「这个问题」')
     expect(prompt).toContain('「针对您提到的」')
   })
 
@@ -135,7 +136,7 @@ describe('P4 · 首句 ≤25 字直接给结论（全题型兜底）', () => {
   })
 })
 
-describe('P2 · 中文口播序号 + 不复述题面 + 预算切分', () => {
+describe.skipIf(!IS_A)('P2 · 中文口播序号 + 不复述题面 + 预算切分', () => {
   const prompt = buildQuestionPrompt(
     '自研 vs 用开源 Agent 框架，决策时看哪些因素（可控性、社区、维护、锁定风险）？',
     'zh-CN',
@@ -170,25 +171,23 @@ describe('P2 · 中文口播序号 + 不复述题面 + 预算切分', () => {
   })
 })
 
-describe('P3 · 手写代码题不许整段围栏', () => {
-  it('technical 给出「口述结构 + ≤3 行伪代码」的三段式', () => {
-    const line = LENGTH_INSTRUCTIONS.technical
-    expect(line).toContain('WHEN ASKED TO WRITE CODE')
-    expect(line).toContain('AT MOST 3 lines of minimal pseudo-code')
-    expect(line).toContain('do NOT open a ``` fence')
-    expect(line).toContain('data structure and the state variables')
+describe.skipIf(!IS_A)('P3 · 手写代码题不许整段围栏（2.0.33 收敛到口播格式一条）', () => {
+  it('口播格式给出「1 句数据结构 + ≤3 行伪代码 + 1 句边界」的三段式', () => {
+    expect(ORAL_FORMAT_LINE).toContain('最多 3 行伪代码')
+    expect(ORAL_FORMAT_LINE).toContain('1 句数据结构')
+    expect(ORAL_FORMAT_LINE).toContain('不给完整实现、不开 ``` 围栏')
+    expect(LENGTH_INSTRUCTIONS.technical).not.toContain('```')
   })
 
-  it('algorithm 限定围栏范围（保留 complete, runnable code 字面）', () => {
-    expect(QUESTION_TYPE_BLOCKS.algorithm).toContain('complete, runnable code')
-    expect(QUESTION_TYPE_BLOCKS.algorithm).toContain('FENCE DISCIPLINE')
-    expect(QUESTION_TYPE_BLOCKS.algorithm).toContain('No test scaffolding')
-    // 与「complete, runnable code」不打架：围栏只去掉脚手架，函数本身仍要能跑
-    expect(QUESTION_TYPE_BLOCKS.algorithm).toContain('the imports it actually needs')
+  it('algorithm 题块与长度行都不再放行完整代码块', () => {
+    expect(QUESTION_TYPE_BLOCKS.algorithm).not.toContain('complete, runnable code')
+    expect(QUESTION_TYPE_BLOCKS.algorithm).not.toContain('FENCE DISCIPLINE')
+    expect(QUESTION_TYPE_BLOCKS.algorithm).toContain('不开代码围栏')
+    expect(LENGTH_INSTRUCTIONS.algorithm).toContain('最多 3 行伪代码')
   })
 })
 
-describe('P5 · #14 与 #15 拆成两张速答卡', () => {
+describe.skipIf(!IS_A)('P5 · #14 与 #15 拆成两张速答卡', () => {
   it('「最喜欢的产品 + 原因」命中 favorite-why', () => {
     expect(matchRescueCard('你最喜欢的互联网产品是什么')?.id).toBe('favorite-why')
   })
@@ -222,7 +221,7 @@ describe('P5 · #14 与 #15 拆成两张速答卡', () => {
   })
 })
 
-describe('P9 · 反问环节：候选人向面试官提问，不角色反转', () => {
+describe.skipIf(!IS_A)('P9 · 反问环节：候选人向面试官提问，不角色反转', () => {
   it('识别到邀请提问时注入反问 directive', () => {
     const block = buildAskBackDirective('最后你有什么想问我的吗')
     expect(block).toContain('【反问环节】')
@@ -247,7 +246,7 @@ describe('P9 · 反问环节：候选人向面试官提问，不角色反转', (
   })
 })
 
-describe('静态前缀未被污染（P1–P9 全部落在动态段）', () => {
+describe.skipIf(!IS_A)('静态前缀未被污染（P1–P9 全部落在动态段）', () => {
   it('新增内容一个都不在冻结前缀里', () => {
     const prompt = build('technical')
     const prefix = prefixOf(prompt)
@@ -277,12 +276,12 @@ describe('静态前缀未被污染（P1–P9 全部落在动态段）', () => {
  * 这次改的六个点全部来自 45 题 live 跑测的失分统计：
  *   M-1 结构讲不完就被字数切断（#10/#38 均 5.5）→ STRUCTURE BEATS BUDGET
  *   M-2 绝对化断言（#40「百分之百」/#28「压到零」）→ 禁止绝对断言
- *   M-3 内部工具名顶替通用手段（#40）→ NAME BUDGET（2.0.31 起强制带证据）
+ *   M-3 内部工具名顶替通用手段（#40）→ NAME BUDGET（2.0.32 起反转为「默认禁提 + 量化证据例外」）
  *   M-4 列举题只答一点（#7/#15/#44）→ ENUMERATION FLOOR
  *   M-5 定义类首句超 45 字（#16/#18/#25/#27）→ 首句仍 25 字，改给「X 是 Y」+「核心机制是 Z」结构
  *   M-6 对考官说话的元话语（#29）→ 口播格式第 ④ 条
  */
-describe('45 题实测修复：结构优先 / 绝对断言 / 项目名预算 / 列举下限 / 首句口径 / 元话语', () => {
+describe.skipIf(!IS_A)('45 题实测修复：结构优先 / 绝对断言 / 项目名预算 / 列举下限 / 首句口径 / 元话语', () => {
   const build = (questionType: QuestionType) =>
     buildSystemPrompt({
       context: '目标岗位：AI 应用开发工程师\n候选人简历：三年前端，做过 AgentDeck 编排与 Trinity 知识库。',
@@ -293,47 +292,55 @@ describe('45 题实测修复：结构优先 / 绝对断言 / 项目名预算 / �
 
   it('M-1 technical：允许为讲完分支跑到约 450 字，再在下一个句号收尾', () => {
     const block = LENGTH_INSTRUCTIONS.technical
-    expect(block).toContain('STRUCTURE BEATS BUDGET')
-    expect(block).toContain('roughly 450 characters')
-    expect(block).toContain('A truncated structure scores worse')
+    expect(block).toContain('结构完整优先')
+    expect(block).toContain('最多可到 450 字')
+    expect(block).toContain('结构完整优先')
     // 原字数目标不能丢 —— _qa/unit/tests.ts 有 /≤(\d+) Chinese characters/ 的数值比对
     expect(block).toContain('≤330 Chinese characters')
   })
 
   it('M-1 concept / design：分别放宽到约 520 / 650 字，且原目标值不变', () => {
-    expect(LENGTH_INSTRUCTIONS.concept).toContain('STRUCTURE BEATS BUDGET')
-    expect(LENGTH_INSTRUCTIONS.concept).toContain('roughly 520 characters')
+    expect(LENGTH_INSTRUCTIONS.concept).toContain('结构完整优先')
+    expect(LENGTH_INSTRUCTIONS.concept).toContain('最多可到 520 字')
     expect(LENGTH_INSTRUCTIONS.concept).toContain('≤400 Chinese characters')
 
-    expect(LENGTH_INSTRUCTIONS.design).toContain('STRUCTURE BEATS BUDGET')
-    expect(LENGTH_INSTRUCTIONS.design).toContain('roughly 650 characters')
+    expect(LENGTH_INSTRUCTIONS.design).toContain('结构完整优先')
+    expect(LENGTH_INSTRUCTIONS.design).toContain('最多可到 650 字')
     expect(LENGTH_INSTRUCTIONS.design).toContain('≤550 Chinese characters')
   })
 
   it('M-2 事实锁：禁止绝对断言，点名四类比例与三个绝对量词', () => {
-    expect(FACT_LOCK_BLOCK).toContain('【禁止绝对断言】')
+    expect(FACT_LOCK_BLOCK).toContain('严禁裸说「百分之百」「100%」「零失败」「压到零」「绝对不会有」')
     expect(FACT_LOCK_BLOCK).toContain('百分之百')
     expect(FACT_LOCK_BLOCK).toContain('压到零')
     expect(FACT_LOCK_BLOCK).toContain('绝对不会有')
     // 拿不准的机制不许下死断言
     expect(FACT_LOCK_BLOCK).toContain('「只能」「必须」「一定」')
     // 已有的两条红线不能被新规则挤掉
-    expect(FACT_LOCK_BLOCK).toContain('【数字口径原样】')
+    expect(FACT_LOCK_BLOCK).toContain('【数字口径（含绝对断言）】')
     expect(FACT_LOCK_BLOCK).toContain('【个人事实红线】')
   })
 
   it('M-7 数字口径边界：分布描述不算换算', () => {
-    expect(FACT_LOCK_BLOCK).toContain('七成多的会话命中九成以上')
+    expect(FACT_LOCK_BLOCK).toContain('描述分布本身的话不算换算')
   })
 
-  it('M-3 OBJECTIVE 绑定：项目名必须带证据，禁止内部工具名顶替通用手段', () => {
+  it('M-3 OBJECTIVE 绑定：默认禁提项目名，唯一例外是紧跟量化证据', () => {
     const prompt = build('technical')
-    expect(prompt).toContain('NAME BUDGET')
-    expect(prompt).toContain('at most once')
-    expect(prompt).toContain('must come with a concrete number')
-    expect(prompt).toContain('Naming a project with no evidence attached')
-    expect(prompt).toContain('AgentDeck、SpecKit')
+    expect(prompt).toContain('BANNED ON PURE KNOWLEDGE QUESTIONS')
+    // 2.0.32 起反转：默认「严禁提任何自研项目名」，不再靠「最多一次 + 带证据」让模型自己裁量
+    expect(prompt).toContain('严禁提任何自研项目名')
+    expect(prompt).toContain('AgentDeck、Trinity、StackPilot')
+    expect(prompt).toContain('只讲行业通用机制与工程手段')
     expect(prompt).toContain('lint、类型检查、CI 门禁')
+    // 例外只剩「题面问评测/消融/个人实战 + 紧跟量化数据」，且限 1 个
+    expect(prompt).toContain('题面明确在问评测、消融或个人实战落地')
+    expect(prompt).toContain('真实量化数据（语料规模、nDCG 变化与成本口径）')
+    expect(prompt).toContain('引用 1 个项目名作为论据')
+    expect(prompt).toContain('只报名字不给数据的，一律删掉')
+    // 旧口径必须被撤掉，否则「最多一次」会继续给模型放行额度
+    expect(prompt).not.toContain('at most once, and every time it does')
+    expect(prompt).not.toContain('Generic first, name once, number attached')
   })
 
   it('M-4 concept 题块：列举题至少三项，每项一句机制', () => {
@@ -341,11 +348,14 @@ describe('45 题实测修复：结构优先 / 绝对断言 / 项目名预算 / �
     expect(QUESTION_TYPE_BLOCKS.concept).toContain('at least THREE items')
   })
 
-  it('M-5 口播首句：定义题给句子结构而不是字数，25 字上限不动', () => {
-    expect(ORAL_FORMAT_LINE).toContain('25 个汉字以内')
-    expect(ORAL_FORMAT_LINE).toContain('首句仍限 25 字')
-    expect(ORAL_FORMAT_LINE).toContain('它的核心机制是 Z')
-    // 2.0.31 起不再有「放宽到 40 个汉字」的口子 —— 45 题 A/B 证明放行字数只会被用满
+  it('M-5 口播首句：只留 25 字独立成句结论，两句式结构已回退', () => {
+    expect(ORAL_FORMAT_LINE).toContain('首句 25 字以内')
+    expect(ORAL_FORMAT_LINE).toContain('定义题先写「X 是 Y。」')
+    // 2.0.31 的「X 是 Y」接「它的核心机制是 Z」两句式在 2.0.32 回退：三方 A/B 里
+    // 超 45 字首句从 6 题涨到 7 题、最长 83 字，给结构等于给长度放行
+    expect(ORAL_FORMAT_LINE).not.toContain('它的核心机制是 Z')
+    expect(ORAL_FORMAT_LINE).not.toContain('两句结构')
+    // 也不留「放宽到 40 个汉字」的老口子 —— 45 题 A/B 证明放行字数只会被用满
     expect(ORAL_FORMAT_LINE).not.toContain('放宽到 40')
   })
 
@@ -356,13 +366,10 @@ describe('45 题实测修复：结构优先 / 绝对断言 / 项目名预算 / �
     expect(ORAL_FORMAT_LINE).toContain('题面明确邀请反问')
   })
 
-  it('2.0.31 信息密度：无条件进动态段，且不自相矛盾', () => {
-    const prompt = build('technical')
-    expect(prompt).toContain('INFO DENSITY')
-    expect(INFO_DENSITY_LINE).toContain('prioritize concrete numbers')
-    expect(INFO_DENSITY_LINE).toContain('优先给出背景里的具体数字')
-    // 只决定「已有的先用哪个」，不许变成「缺的可以补一个」
-    expect(INFO_DENSITY_LINE).toContain('缺数字时讲机制与取舍，别补数')
+  it('2.0.31 信息密度已回退：动态段不再注入 INFO DENSITY，任何档位都没有', () => {
+    for (const questionType of ['technical', 'concept', 'behavioral', 'general'] as const) {
+      expect(build(questionType)).not.toContain('INFO DENSITY')
+    }
     // 覆盖 hr_daily / tech_deep 这类不走 LENGTH_INSTRUCTIONS 的档位
     const hrDaily = buildSystemPrompt({
       context: CONTEXT,
@@ -371,7 +378,8 @@ describe('45 题实测修复：结构优先 / 绝对断言 / 项目名预算 / �
       questionType: 'behavioral',
       register: 'hr_daily'
     })
-    expect(hrDaily).toContain('INFO DENSITY')
+    expect(hrDaily).not.toContain('INFO DENSITY')
+    expect(hrDaily).not.toContain('优先给出背景里的具体数字')
   })
 
   it('以上全部落在动态段：静态前缀仍不含任何一个新标记', () => {

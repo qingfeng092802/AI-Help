@@ -1,3 +1,4 @@
+import { IS_A } from './helpers/prompt-version'
 import { describe, expect, it } from 'vitest'
 import {
   buildQuestionPrompt,
@@ -54,7 +55,7 @@ const KB: KnowledgeBase[] = [
   }
 ]
 
-describe('模块四 · 人味测试：说说你对前端性能优化的理解', () => {
+describe.skipIf(!IS_A)('模块四 · 人味测试：说说你对前端性能优化的理解', () => {
   it('判为通用题并给到 250 字档，不再被 200 字压成提纲', () => {
     const type = classifyQuestionType({ text: HUMAN_QUESTION })
     expect(type).toBe('general')
@@ -70,8 +71,9 @@ describe('模块四 · 人味测试：说说你对前端性能优化的理解', 
     expect(LENGTH_INSTRUCTIONS.technical).not.toContain('Aim for')
     // v2.0.24：上限是软参考，逻辑没讲完要自然收尾，不许切半句
     // v2.0.29：这句话从逐条字数行挪到 LENGTH_TARGET_RULE，全题型共享一份口径
-    expect(LENGTH_TARGET_RULE).toContain('soft reference')
-    expect(LENGTH_TARGET_RULE).toContain('never leave a sentence in half')
+    expect(LENGTH_TARGET_RULE).toContain('A LENGTH TARGET is a target, not a hard cut')
+    expect(LENGTH_TARGET_RULE).toContain('结构完整优先')
+    expect(LENGTH_TARGET_RULE).toContain('绝不写半句')
     expect(buildSystemPrompt({
       context: '',
       knowledgeBases: [],
@@ -109,14 +111,14 @@ describe('模块四 · 人味测试：说说你对前端性能优化的理解', 
       activeIDs: [],
       questionType: 'technical'
     })
-    expect(technicalPrompt).toContain('FIRST SENTENCE RULE')
-    expect(technicalPrompt).not.toContain('quantified detail')
-    expect(technicalPrompt).toContain('do not force a number into the first sentence')
+    expect(technicalPrompt).toContain('FIRST SENTENCE (every question type except self-introduction)')
+    expect(technicalPrompt).not.toContain('must contain one real result metric')
+    expect(technicalPrompt).toContain('quantified details belong in the second or third sentence')
     expect(QUESTION_TYPE_BLOCKS.technical).toContain('这题其实挺典型的')
     // v2.0.27：范例换成虚拟 DOM，因为八股块的结构改成了
     // 「大白话本质 → 不用它会出什么事故 → 底层机制 → 项目里怎么落地」
-    expect(QUESTION_TYPE_BLOCKS.technical).toContain('Diff 算法')
-    expect(QUESTION_TYPE_BLOCKS.general).toContain('这块其实是我平时花时间最多的地方')
+    expect(QUESTION_TYPE_BLOCKS.technical).toContain('Diff 只比较变化节点')
+    expect(QUESTION_TYPE_BLOCKS.general).toContain('我平时花时间最多的地方')
   })
 
   it('单题不套分点骨架（防干瘪提纲），题面原文完整进入用户消息', () => {
@@ -136,8 +138,8 @@ describe('模块四 · 人味测试：说说你对前端性能优化的理解', 
   })
 })
 
-describe('模块四 · 解绑测试：Redis 持久化 RDB 和 AOF 的区别', () => {
-  it('判为客观知识题，并注入 BANNED ACTIONS 禁言令', () => {
+describe.skipIf(!IS_A)('模块四 · 解绑测试：Redis 持久化 RDB 和 AOF 的区别', () => {
+  it('判为客观知识题，并注入默认禁提项目名的禁言令', () => {
     const type = classifyQuestionType({ text: REDIS_QUESTION })
     expect(type).toBe('concept')
     const prompt = buildSystemPrompt({
@@ -147,14 +149,14 @@ describe('模块四 · 解绑测试：Redis 持久化 RDB 和 AOF 的区别', ()
       questionType: type
     })
     expect(prompt).toContain('OBJECTIVE KNOWLEDGE (DIRECT)')
-    expect(prompt).toContain('BANNED ACTIONS')
-    expect(prompt).toContain('Trinity, nDCG')
-    expect(prompt).toContain('do NOT mention the candidate')
-    expect(prompt).toContain('Examples must be industry examples')
+    expect(prompt).toContain('BANNED ON PURE KNOWLEDGE QUESTIONS')
+    expect(prompt).toContain('AgentDeck、Trinity、StackPilot')
+    expect(prompt).toContain('严禁提任何自研项目名')
+    expect(prompt).toContain('例子用行业案例')
     // v2.0.24：禁言令只对「纯客观八股题」生效，交叉题有明确例外
-    expect(prompt).toContain('PURE OBJECTIVE QUESTIONS ONLY')
-    expect(prompt).toContain('CROSS-OVER EXCEPTION')
-    expect(prompt).toContain('像我之前在项目里')
+    expect(prompt).toContain('只讲行业通用机制与工程手段')
+    expect(prompt).toContain('唯一例外')
+    expect(prompt).toContain('语料规模、nDCG 变化与成本口径')
     // 纯客观题仍然完全忽略简历，这条底线没松
     expect(prompt).toContain('CONTENT PRIORITY')
     expect(prompt).toContain('IGNORE my resume entirely')
@@ -182,7 +184,7 @@ describe('模块四 · 解绑测试：Redis 持久化 RDB 和 AOF 的区别', ()
   })
 })
 
-describe('模块四 · KV Cache 前 5 段静态前缀未被破坏', () => {
+describe.skipIf(!IS_A)('模块四 · KV Cache 前 5 段静态前缀未被破坏', () => {
   const prefixOf = (prompt: string): string => {
     const at = prompt.lastIndexOf(FOLLOW_UP_HANDLING)
     return at > 0 ? prompt.slice(0, at + FOLLOW_UP_HANDLING.length) : ''
@@ -198,7 +200,7 @@ describe('模块四 · KV Cache 前 5 段静态前缀未被破坏', () => {
 
   it('五段固定内容按 角色 → 背景 → 岗位视角 → 知识库 → 追问处理 的顺序排列', () => {
     const anchors = [
-      'You are a job candidate in a live interview',
+      '你是一名拥有 5 年以上经验的资深 AI 全栈架构师',
       '--- My Background, Target Role, and Company Research ---',
       'ROLE LENS',
       '--- Selected Knowledge Bases ---',

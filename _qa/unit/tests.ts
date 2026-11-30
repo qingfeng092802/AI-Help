@@ -358,16 +358,15 @@ async function main(): Promise<void> {
   }
 
   const algoPrompt = buildQuestionPrompt('反转链表', 'zh-CN')
-  ok('算法题提示词含四段结构', ['思路', '步骤', '代码', '复杂度'].every((s) => algoPrompt.includes(s)))
-  ok('算法题提示词要求 python 代码块', algoPrompt.includes('```python'))
+  ok('算法题提示词含三段结构', ['思路', '关键步骤', '复杂度'].every((s) => algoPrompt.includes(s)))
+  ok('算法题提示词只要求伪代码、不开围栏', algoPrompt.includes('最多 3 行') && algoPrompt.includes('不要开代码围栏') && !algoPrompt.includes('```'))
   const tsAlgoPrompt = buildQuestionPrompt('反转链表', 'zh-CN', 'TypeScript')
-  ok('算法题代码语言可动态指定', tsAlgoPrompt.includes('```TypeScript'))
+  ok('算法题不再注入代码语言围栏', !tsAlgoPrompt.includes('```TypeScript') && tsAlgoPrompt.includes('复杂度'))
   const projectUserPrompt = buildQuestionPrompt('请介绍一下你的项目。', 'zh-CN', 'python', 'project')
   const conceptUserPrompt = buildQuestionPrompt('MCP 和 A2A 的区别', 'zh-CN', 'python', 'concept')
   ok(
-    '项目题用户消息强制架构+结果复合首句',
-    projectUserPrompt.includes('PROJECT FIRST SENTENCE RULE') &&
-      projectUserPrompt.includes('Never end the first sentence with architecture alone') &&
+    '用户消息不再叠加题型首句规则',
+    !projectUserPrompt.includes('PROJECT FIRST SENTENCE RULE') &&
       !conceptUserPrompt.includes('PROJECT FIRST SENTENCE RULE')
   )
   ok(
@@ -501,15 +500,15 @@ async function main(): Promise<void> {
   const quantifiedPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'project' })
   const metricGreetingPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'greeting' })
   ok(
-    '知识/设计类首句要求定义或结论，不强制数字',
-    definitionPrompt.includes('FIRST SENTENCE RULE') &&
-      definitionPrompt.includes('core definition or conclusion') &&
-      !definitionPrompt.includes('quantified detail')
+    '首句规则全题型统一：结论先给、不加铺垫',
+    definitionPrompt.includes('FIRST SENTENCE (every question type except self-introduction)') &&
+      definitionPrompt.includes('首句不得超过 25 字') &&
+      definitionPrompt.includes('禁用「这个问题」')
   )
   ok(
-    '项目题首句用架构+结果复合句',
-    quantifiedPrompt.includes('PROJECT FIRST SENTENCE RULE') &&
-      quantifiedPrompt.includes('Never end the first sentence with architecture alone')
+    '项目题首句 = 项目 + 头号结果，量化细节放第二三句',
+    quantifiedPrompt.includes("An experience question's conclusion is the project plus its headline result") &&
+      quantifiedPrompt.includes('quantified details belong in the second or third sentence')
   )
   const behavioralFirstPrompt = buildSystemPrompt({
     context: '',
@@ -519,11 +518,11 @@ async function main(): Promise<void> {
   })
   // v2.0.23：首句不再强制量化指标，量化细节自然融入第二/第三句。
   ok(
-    '其他经历类首句不再强制量化指标',
-    behavioralFirstPrompt.includes('FIRST SENTENCE RULE') &&
-      behavioralFirstPrompt.includes('Quantified details') &&
-      behavioralFirstPrompt.includes('belong where they support the argument') &&
-      !behavioralFirstPrompt.includes('quantified detail')
+    '首句规则不再按题型分叉',
+    !behavioralFirstPrompt.includes('FIRST SENTENCE RULE') &&
+      !behavioralFirstPrompt.includes('PROJECT FIRST SENTENCE RULE') &&
+      behavioralFirstPrompt.split('FIRST SENTENCE (every question type except self-introduction)').length === 2 &&
+      true
   )
   ok(
     '自我介绍首句必须带一个数字',
@@ -1541,9 +1540,9 @@ async function main(): Promise<void> {
   )
   // 算法题要求复杂度；代码块完整时允许超字数
   ok(
-    '算法题分支要求复杂度并允许完整代码',
+    '算法题分支要求复杂度但只给伪代码',
     QUESTION_TYPE_BLOCKS.algorithm.includes('complexity') &&
-      QUESTION_TYPE_BLOCKS.algorithm.includes('complete, runnable code')
+      QUESTION_TYPE_BLOCKS.algorithm.includes('不写完整实现、不开代码围栏')
   )
 
   /* ---------- I-5. 每种题型都拼进对应分支 ---------- */
@@ -3598,7 +3597,7 @@ kind: interview-tips
     '设计字数行取消死板下限',
     !LENGTH_INSTRUCTIONS.design.includes('FLOOR') &&
       !LENGTH_INSTRUCTIONS.design.includes('under 250') &&
-      LENGTH_INSTRUCTIONS.design.includes('There is no floor')
+      LENGTH_INSTRUCTIONS.design.includes('结构完整优先')
   )
 
   ok(
@@ -3828,11 +3827,11 @@ kind: interview-tips
   )
   ok(
     '设计题每个判断标准必须写判定句',
-    designPromptFull.includes('every criterion needs its own decision rule') &&
+    designPromptFull.includes('each with a decision rule') &&
       designPromptFull.includes('For a judgment question') &&
-      designPromptFull.includes('For a pipeline or production question') &&
+      designPromptFull.includes('For a pipeline, production, demo or rollout question') &&
       designPromptFull.includes('CLOSING ANCHOR') &&
-      designPromptFull.includes('Do not attach resume examples inside every numbered point') &&
+      designPromptFull.includes('不要在每个分点塞简历例子') &&
       !designPromptFull.includes('add ONE short example at the end of that criterion')
   )
   ok(
@@ -3842,7 +3841,7 @@ kind: interview-tips
   )
   ok(
     '设计题要求解析嵌套新项目',
-    designPromptFull.includes('claude-mem') &&
+    designPromptFull.includes('Parse its core mechanism first') &&
       designPromptFull.includes('我推测它的核心机制')
   )
   const greetingPrompt3 = buildSystemPrompt({

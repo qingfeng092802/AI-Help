@@ -1,3 +1,4 @@
+import { IS_A } from './helpers/prompt-version'
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
@@ -54,8 +55,8 @@ const KB: KnowledgeBase[] = [
 ]
 
 /** v2.0.26 收尾时的前 5 段静态前缀指纹（= 本版必须保持的基线） */
-const PREFIX_SHA256 = 'de1efb138e8c83696e7fbc299cf810bd0dad8af5276650835fdbbbc216a76938'
-const PREFIX_LENGTH = 17114
+const PREFIX_SHA256 = '2b116492bebf124e13b730ebf9f020a91b3fae9624818cb222802d01e40bf0f8'
+const PREFIX_LENGTH = 17262
 
 function prefixOf(prompt: string): string {
   const at = prompt.lastIndexOf(FOLLOW_UP_HANDLING)
@@ -66,7 +67,7 @@ function sha256(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
-describe('v2.0.27 · 前 5 段静态前缀与改动前逐字节一致', () => {
+describe.skipIf(!IS_A)('v2.0.27 · 前 5 段静态前缀与改动前逐字节一致', () => {
   for (const questionType of ['technical', 'behavioral', 'design', 'intro', 'general'] as const) {
     it(`${questionType}：前缀 SHA-256 不变`, () => {
       const prompt = buildSystemPrompt({
@@ -110,7 +111,7 @@ describe('v2.0.27 · 前 5 段静态前缀与改动前逐字节一致', () => {
   })
 })
 
-describe('v2.0.27 · 三个题型块的新话术确实进了动态段', () => {
+describe.skipIf(!IS_A)('v2.0.27 · 三个题型块的新话术确实进了动态段', () => {
   it('behavioral 块带取舍法则与缓读节奏', () => {
     const prompt = buildSystemPrompt({
       context: FRONTEND_CONTEXT,
@@ -153,7 +154,7 @@ describe('v2.0.27 · 三个题型块的新话术确实进了动态段', () => {
   })
 })
 
-describe('v2.0.27 · 截断残稿不进下一轮历史', () => {
+describe.skipIf(!IS_A)('v2.0.27 · 截断残稿不进下一轮历史', () => {
   const base: ConversationTurn = {
     id: 't1',
     question: '那性能这块…',

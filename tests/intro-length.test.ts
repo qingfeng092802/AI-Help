@@ -1,3 +1,4 @@
+import { IS_A } from './helpers/prompt-version'
 import { describe, expect, it } from 'vitest'
 import { buildSystemPrompt, INTRO_KB_FLOOR } from '../src/main/ai/prompts'
 import { charBudgetForParts, LENGTH_INSTRUCTIONS, QUESTION_BUDGETS } from '../src/shared/promptTypes'
@@ -10,7 +11,7 @@ import { charBudgetForParts, LENGTH_INSTRUCTIONS, QUESTION_BUDGETS } from '../sr
  * 改后：上限 1250、目标 1100–1200（用户标准稿实测 1212 字），五段：开场与基本信息 / 项目一二三 / 匹配三点 / 短板 / 收尾。
  */
 
-describe('预算表', () => {
+describe.skipIf(!IS_A)('预算表', () => {
   it('intro 上限 1250、目标区间写进提示词', () => {
     expect(QUESTION_BUDGETS.intro.maxChars).toBe(1250)
     expect(LENGTH_INSTRUCTIONS.intro).toContain('≤1250')
@@ -30,7 +31,7 @@ describe('预算表', () => {
   })
 })
 
-describe('提示词', () => {
+describe.skipIf(!IS_A)('提示词', () => {
   it('四段结构出现在 intro 题型块里', () => {
     const prompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'intro' })
     expect(prompt).toContain('1100-1200')

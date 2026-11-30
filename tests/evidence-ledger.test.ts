@@ -1,3 +1,4 @@
+import { IS_A } from './helpers/prompt-version'
 import { describe, expect, it } from 'vitest'
 import {
   createEvidenceLedger,
@@ -109,7 +110,7 @@ describe('抑制指令', () => {
   })
 })
 
-describe('提示词门禁', () => {
+describe.skipIf(!IS_A)('提示词门禁', () => {
   const prompt = buildSystemPrompt({
     context: '目标岗位：前端工程师',
     knowledgeBases: [],

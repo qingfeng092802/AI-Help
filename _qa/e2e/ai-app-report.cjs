@@ -37,9 +37,10 @@ const hasQuantContext = (t, i) => {
 }
 const JD_FLATTER = /正好(对上|符合|说明).{0,6}(贵司|岗位|JD)|这也是 ?JD|我来贵司就能|这段经历正好|贵司岗位(很|特别)匹配/
 const META_TALK = /(您随时打断我|打断我|我这么说您|您看这样|我讲清楚了吗)/
-const ABSOLUTE = /(百分之百|100%|压到零|降到零|零失败|绝对不(会|出)|一定不(会|出))/
-// 「100% 靠提示词做不到」是正确的否定论断，不是绝对化断言 —— 判据必须排除这种语境。
-const ABSOLUTE_NEG = /(100%|百分之百).{0,8}(做不到|不行|不能|不可能|不现实|没有)/
+// 绝对化断言判据同源：`_qa/e2e/absolute-claim.cjs`。
+// 除了「100% 靠提示词做不到」这种后置否定，也排除「没有/不存在/无法/不能/并非/难以 + 0–15 字 + 百分之百」
+// 这种前置否定 —— #21「没有任何工程手段能保证百分之百」是诚实定调，不是违规。
+const { isAbsoluteClaim } = require('./absolute-claim.cjs')
 const INTERNAL = /(AgentDeck|SpecKit|Trinity|StackPilot)/g
 
 const rows = ans.map((x) => {
@@ -58,7 +59,7 @@ const rows = ans.map((x) => {
     rounding: ROUND_STRONG.test(text) || softHits.length > 0,
     jdFlatter: JD_FLATTER.test(text),
     metaTalk: META_TALK.test(text),
-    absolute: ABSOLUTE.test(text) && !ABSOLUTE_NEG.test(text),
+    absolute: isAbsoluteClaim(text),
     internalNames: [...new Set(text.match(INTERNAL) || [])],
     internalCount: (text.match(INTERNAL) || []).length,
     fences: (text.match(/```/g) || []).length,
@@ -313,7 +314,7 @@ p()
 p('建议在该段末尾追加：')
 p()
 p('```text')
-p('- NAME BUDGET: at most ONE project name per answer, and only when it carries the mechanism you are explaining')
+p('- NAME BUDGET: 默认不许提自研项目名（AgentDeck/Trinity/StackPilot），只讲行业通用机制；仅当题面问评测/消融/实战且紧跟量化数据时允许 1 个作论据')
 p('  (「我在 X 里就是这么做的」). A technical answer that lists several internal tool names reads as a memorised')
 p('  template — the interviewer wants the generic mechanism (lint / type check / contract test / coverage gate /')
 p('  PR review), not your private toolkit names.')

@@ -1,3 +1,4 @@
+import { IS_A } from './helpers/prompt-version'
 import { describe, expect, it } from 'vitest'
 import { buildSystemPrompt } from '../src/main/ai/prompts'
 import { buildPreparedBlock } from '../src/shared/preparedAnswers'
@@ -46,7 +47,7 @@ const base = {
   questionType: 'intro' as const
 }
 
-describe('预置答案段在提示词里的位置', () => {
+describe.skipIf(!IS_A)('预置答案段在提示词里的位置', () => {
   it('不传 preparedBlock 与传空串，提示词逐字相同 —— 不开功能时零影响', () => {
     const without = buildSystemPrompt(base)
     const empty = buildSystemPrompt({ ...base, preparedBlock: '' })

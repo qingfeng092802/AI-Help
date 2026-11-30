@@ -1,5 +1,5 @@
 /**
- * 45 题 live A/B：v2.0.30（本次）vs v2.0.29（基线）。
+ * 45 题 live A/B：任意两版答案对比（左侧基线 / 右侧本轮），版本号不写死。
  *
  * 读四个文件，不改任何东西：
  *   _qa/interview-run/ai-app/answers-v2029.json / scores-v2029.json   （基线）
@@ -12,13 +12,17 @@
  * 也可能是一条大涨盖住了三条没动。判定：
  *   M-1 结构优先    →  题型为 technical/concept/design 且字数 > 400 的题数（变多=在跑满结构）
  *   M-2 绝对断言    →  ABSOLUTE 命中题数
- *   M-3 项目名预算  →  提及自家项目名的题数（>1 次 = 违反"最多一次"）
+ *   M-3 项目名预算  →  提及自家项目名的题数（2.0.32 起默认禁提；>1 次 = 越界）
  *   M-4 列举下限    →  concept 题里「列举型题面但答案少于 3 个条目」的题数
- *   M-5 首句口径    →  首句 > 45 字题数（定义类放宽到 40 后应只留真正的长句）
+ *   M-5 首句口径    →  首句 > 45 字题数（2.0.32 回退两句式后应回到 2.0.30 的 6 题左右）
  *   M-6 元话语      →  META_TALK 命中题数
  *   M-7 数字口径    →  换算/近似命中题数（含"边界例句"不该被误判的分布描述）
  *
- * 用法：node _qa/e2e/ai-app-ab.cjs
+ * 判据同源：绝对化断言走 `_qa/e2e/absolute-claim.cjs`（与 ai-app-report.cjs 共用一份），
+ * 前置否定的诚实句（「没有任何工程手段能保证百分之百」）不再被误判。
+ *
+ * 用法：node _qa/e2e/ai-app-ab.cjs [--left=answers-v2029.json] [--right=answers.json]
+ *                                  [--left-label=v2.0.31] [--right-label=v2.0.32]
  */
 const fs = require('fs')
 const path = require('path')
@@ -26,16 +30,50 @@ const path = require('path')
 const DIR = path.join(__dirname, '..', 'interview-run', 'ai-app')
 const INPUT = JSON.parse(fs.readFileSync(path.join(__dirname, 'ai-app-input.json'), 'utf8'))
 
+/**
+ * 版本标签不再写死。
+ *
+ * 2026-11-30 的事故：表头写着「v2.0.29 基线 → v2.0.30」，但右列读的是 answers.json /
+ * scores.json（当轮 = v2.0.31），于是三方回归报告里那张表被当成 2.0.30 的数字引用了半天，
+ * 直到手工重算才发现差了一整版。表头和数据源必须由同一处决定，不能各写各的。
+ *
+ * 取值优先级：`--left-label` / `--right-label` CLI 参数
+ *            > 数据文件自带的元信息（meta.promptVersion / promptVersion / version / label）
+ *            > 缺省占位（左侧「基线」、右侧「本轮」），并显式提示「未标注版本」。
+ */
+function argOf(name) {
+  const flag = `--${name}`
+  for (let i = 0; i < process.argv.length; i++) {
+    const a = process.argv[i]
+    if (a === flag && process.argv[i + 1]) return process.argv[i + 1]
+    if (a.startsWith(flag + '=')) return a.slice(flag.length + 1)
+  }
+  return ''
+}
+function docLabel(doc) {
+  if (!doc || typeof doc !== 'object') return ''
+  const m = doc.meta || {}
+  return String(m.promptVersion || m.version || m.label || doc.promptVersion || doc.version || doc.label || '')
+}
+/** answers 文件名 → 对应 scores 文件名（answers.json → scores.json）。 */
+const scoresNameOf = (f) => String(f).replace(/^answers/, 'scores')
+
+const LEFT_FILE = argOf('left') || 'answers-v2029.json'
+const RIGHT_FILE = argOf('right') || 'answers.json'
+
 function load(f) {
   const p = path.join(DIR, f)
   if (!fs.existsSync(p)) throw new Error(`缺少 ${f}`)
   const doc = JSON.parse(fs.readFileSync(p, 'utf8'))
   return { answers: doc.answers || doc, scores: doc }
 }
-const OLD_A = JSON.parse(fs.readFileSync(path.join(DIR, 'answers-v2029.json'), 'utf8'))
-const NEW_A = JSON.parse(fs.readFileSync(path.join(DIR, 'answers.json'), 'utf8'))
-const OLD_S = JSON.parse(fs.readFileSync(path.join(DIR, 'scores-v2029.json'), 'utf8'))
-const NEW_S = JSON.parse(fs.readFileSync(path.join(DIR, 'scores.json'), 'utf8'))
+const OLD_A = JSON.parse(fs.readFileSync(path.join(DIR, LEFT_FILE), 'utf8'))
+const NEW_A = JSON.parse(fs.readFileSync(path.join(DIR, RIGHT_FILE), 'utf8'))
+const OLD_S = JSON.parse(fs.readFileSync(path.join(DIR, scoresNameOf(LEFT_FILE)), 'utf8'))
+const NEW_S = JSON.parse(fs.readFileSync(path.join(DIR, scoresNameOf(RIGHT_FILE)), 'utf8'))
+
+const LEFT_LABEL = argOf('left-label') || docLabel(OLD_A) || '基线（未标注版本）'
+const RIGHT_LABEL = argOf('right-label') || docLabel(NEW_A) || '本轮（未标注版本）'
 
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0)
 const f1 = (n) => (Math.round(n * 100) / 100).toFixed(2)
@@ -45,7 +83,8 @@ const firstSentence = (s) => {
   return (m ? m[0] : String(s || '')).trim()
 }
 
-/* ---------- 判据（与 ai-app-report.cjs 逐字一致） ---------- */
+/* ---------- 判据（与 ai-app-report.cjs 同源：_qa/e2e/absolute-claim.cjs） ---------- */
+const { isAbsoluteClaim } = require('./absolute-claim.cjs')
 const BAD_OPENING =
   /^(?:这个问题|针对您提到|针对你提到|我们先来看|这块的话|首先|好的|嗯|关于您|关于你|您提到的|你提到的)/
 const ROUND_STRONG = /(将近|接近|差不多|几乎|差了将近)(一倍|满值|满分|一秒|百分之)/
@@ -57,8 +96,6 @@ const hasQuantContext = (t, i) => {
 const JD_FLATTER =
   /正好(对上|符合|说明).{0,6}(贵司|岗位|JD)|这也是 ?JD|我来贵司就能|这段经历正好|贵司岗位(很|特别)匹配/
 const META_TALK = /(您随时打断我|打断我|我这么说您|您看这样|我讲清楚了吗)/
-const ABSOLUTE = /(百分之百|100%|压到零|降到零|零失败|绝对不(会|出)|一定不(会|出))/
-const ABSOLUTE_NEG = /(100%|百分之百).{0,8}(做不到|不行|不能|不可能|不现实|没有)/
 const INTERNAL = /(AgentDeck|SpecKit|Trinity|StackPilot)/g
 
 /** 列举型题面：题面里问「哪些 / 分别 / 区别 / 有哪些」。 */
@@ -101,7 +138,7 @@ function build(answers, scores) {
       rounding: ROUND_STRONG.test(text) || soft > 0,
       jdFlatter: JD_FLATTER.test(text),
       metaTalk: META_TALK.test(text),
-      absolute: ABSOLUTE.test(text) && !ABSOLUTE_NEG.test(text),
+      absolute: isAbsoluteClaim(text),
       internalNames: [...new Set(text.match(INTERNAL) || [])],
       internalCount: (text.match(INTERNAL) || []).length,
       fences: (text.match(/```/g) || []).length,
@@ -154,9 +191,14 @@ const N = build(NEW_A.answers || NEW_A, NEW_S)
 
 /* ---------- 输出 ---------- */
 const L = []
+/**
+ * 输出行统一在这里做一次标签替换：正文里用 `__LEFT__` / `__RIGHT__` 占位，
+ * 免得每张表的列名各自抄一遍版本号 —— 抄漏一处就是一份「看串行」的报告。
+ */
 const p = (s = '') => {
-  L.push(s)
-  console.log(s)
+  const line = String(s).replace(/__LEFT__/g, LEFT_LABEL).replace(/__RIGHT__/g, RIGHT_LABEL)
+  L.push(line)
+  console.log(line)
 }
 const show = (a) => (a.length ? a.join('、') : '无')
 const delta = (a, b) => {
@@ -165,7 +207,7 @@ const delta = (a, b) => {
   return `${f1(a)} → **${f1(b)}** (${sign}${f1(d)})`
 }
 
-p('# 45 题 live A/B · v2.0.29 基线 → v2.0.30')
+p('# 45 题 live A/B · __LEFT__ → __RIGHT__')
 p()
 p(`> 同一份输入（${INPUT.role}｜简历 ${INPUT.resume.length} 字符｜JD 自拟 ${INPUT.jd.length} 字符｜真实知识库 19 条）`)
 p('> 同一模型 `DeepSeek-V4.1-Flash-1017-Event`、同一评分器（temperature=0，8 题一批）、同一套判据。')
@@ -173,7 +215,7 @@ p('> 每题 `saveTurn:false` 独立作答，走完整链（题型判定 → 字�
 p()
 p('## 一、总分与四维')
 p()
-p('| 维度 | 权重 | v2.0.29 | v2.0.30 | 变化 |')
+p('| 维度 | 权重 | __LEFT__ | __RIGHT__ | 变化 |')
 p('|---|---|---|---|---|')
 const W = { correct: '0.4', depth: '0.25', usable: '0.25', delivery: '0.1', total: '—' }
 const NAME = {
@@ -189,7 +231,7 @@ for (const d of ['correct', 'depth', 'usable', 'delivery', 'total']) {
 p()
 p('## 二、评级分布')
 p()
-p('| 评级 | v2.0.29 | v2.0.30 |')
+p('| 评级 | __LEFT__ | __RIGHT__ |')
 p('|---|---|---|')
 for (const v of ['优秀', '良好', '及格', '偏弱']) {
   p(`| ${v} | ${(O.verdict[v] || 0)} | ${(N.verdict[v] || 0)} |`)
@@ -197,7 +239,7 @@ for (const v of ['优秀', '良好', '及格', '偏弱']) {
 p()
 p('## 三、分节均分')
 p()
-p('| 分节 | 题数 | v2.0.29 | v2.0.30 | 变化 |')
+p('| 分节 | 题数 | __LEFT__ | __RIGHT__ | 变化 |')
 p('|---|---|---|---|---|')
 for (const s of O.sec) {
   const n = N.sec.find((x) => x.sec === s.sec)
@@ -206,14 +248,14 @@ for (const s of O.sec) {
 p()
 p('## 四、M-1…M-7 逐条验证')
 p()
-p('| 编号 | 要治的 | 判据 | v2.0.29 | v2.0.30 |')
+p('| 编号 | 要治的 | 判据 | __LEFT__ | __RIGHT__ |')
 p('|---|---|---|---|---|')
 p(
   `| M-1 | 结构没讲完就断尾 | 结构型题面且 >400 字 | ${O.m1_long_structural.length} | ${N.m1_long_structural.length} |`
 )
 p(`| M-2 | 绝对化断言 | 「百分之百/压到零/零失败」 | ${show(O.m2_absolute.map((x) => '#' + x))} | ${show(N.m2_absolute.map((x) => '#' + x))} |`)
-p(`| M-3 | 项目名顶替通用手段 | 提及自家项目名 | ${show(O.m3_names.map((x) => '#' + x))} | ${show(N.m3_names.map((x) => '#' + x))} |`)
-p(`| M-3 | 同上（>1 次即违反"最多一次"） | 次数 > 1 | ${show(O.m3_over_budget.map((x) => '#' + x))} | ${show(N.m3_over_budget.map((x) => '#' + x))} |`)
+p(`| M-3 | 项目名顶替通用手段 | 提及自家项目名（2.0.32 起默认禁提） | ${show(O.m3_names.map((x) => '#' + x))} | ${show(N.m3_names.map((x) => '#' + x))} |`)
+p(`| M-3 | 同上（只报名字、没带数字 = 空壳） | 次数 > 1 | ${show(O.m3_over_budget.map((x) => '#' + x))} | ${show(N.m3_over_budget.map((x) => '#' + x))} |`)
 p(`| M-4 | 列举题只答一两个 | 列举型题面 + 条目 <3 | ${show(O.m4_thin_list.map((x) => '#' + x))} | ${show(N.m4_thin_list.map((x) => '#' + x))} |`)
 p(`| M-5 | 首句过长 | 首句 >45 字 | ${show(O.m5_first_over45.map((x) => '#' + x))} | ${show(N.m5_first_over45.map((x) => '#' + x))} |`)
 p(`| M-6 | 对考官说的元话语 | 「您随时打断我」等 | ${show(O.m6_meta.map((x) => '#' + x))} | ${show(N.m6_meta.map((x) => '#' + x))} |`)
@@ -221,7 +263,7 @@ p(`| M-7 | 数字换算/近似 | 「八成/接近满值」 | ${show(O.m7_roundin
 p()
 p('## 五、其余形态指标（回归看有没有被带坏）')
 p()
-p('| 指标 | v2.0.29 | v2.0.30 |')
+p('| 指标 | __LEFT__ | __RIGHT__ |')
 p('|---|---|---|')
 p(`| 铺垫式开场 | ${show(O.bad_opening.map((x) => '#' + x))} | ${show(N.bad_opening.map((x) => '#' + x))} |`)
 p(`| 贴岗位尾句 | ${show(O.jd_flatter.map((x) => '#' + x))} | ${show(N.jd_flatter.map((x) => '#' + x))} |`)
@@ -234,7 +276,7 @@ p(`| 平均耗时 | ${O.ms} ms | ${N.ms} ms |`)
 p()
 p('## 六、逐题升降（|Δ| ≥ 0.5 才列）')
 p()
-p('| 题号 | 分节 | v2.0.29 | v2.0.30 | Δ | 说明 |')
+p('| 题号 | 分节 | __LEFT__ | __RIGHT__ | Δ | 说明 |')
 p('|---|---|---|---|---|---|')
 const byOld = new Map(O.rows.map((r) => [r.no, r]))
 for (const r of N.rows) {
@@ -256,6 +298,7 @@ fs.writeFileSync(
   path.join(DIR, 'ab.json'),
   JSON.stringify(
     {
+      labels: { left: LEFT_LABEL, right: RIGHT_LABEL, leftFile: LEFT_FILE, rightFile: RIGHT_FILE },
       oldDim: O.dim,
       newDim: N.dim,
       oldVerdict: O.verdict,

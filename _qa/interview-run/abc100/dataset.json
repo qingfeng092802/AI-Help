@@ -1,0 +1,739 @@
+{
+  "role": "AI 应用开发工程师",
+  "jd": "公司：一家做大模型应用落地的产品公司，团队约 50 人，产品是面向企业客户的知识库问答与智能体平台。\n\n岗位职责：\n1. 负责 AI Agent / 多智能体编排的设计与落地，包括状态机编排、工具调用、失败重试与可观测性；\n2. 负责 RAG 检索增强链路：文档解析、切分、混合检索、重排、评测与效果调优；\n3. 负责 Prompt 工程与幻觉控制：结构化输出、Guardrails、护栏回查、Eval 量化体系；\n4. 负责 AI 应用的服务端与前端工程：FastAPI / Node 服务、SSE 流式输出、Chat 交互界面；\n5. 参与模型选型与接入：多厂商模型网关、降级兜底、成本与延迟优化；\n6. 参与私有化部署与推理框架选型（vLLM 等），能评估微调与 RAG 的取舍。\n\n任职要求：\n- 熟练掌握 Python 或 TypeScript，能独立交付异步服务；\n- 熟悉至少一种 Agent 编排框架（LangGraph / AutoGen / CrewAI 等），理解状态机与工具调用；\n- 理解 RAG 完整链路与常见评测指标（Recall@K / MRR / nDCG），能做消融实验；\n- 理解 Prompt 工程与上下文工程，知道 KV Cache 的成本模型；\n- 理解 SSE / WebSocket 的差异与流式渲染，能做断线续传；\n- 有真实上线项目，能说明指标来源与失效边界。\n\n加分项：\n- 有 MCP / Function Calling 协议层开发经验；\n- 有本地化检索（无 GPU 环境）或量化/微调经验；\n- 有前端 React + TypeScript 交付能力。",
+  "resume": "精通：Python (3.12/3.13)、LangGraph / LangChain 多智能体状态机编排、FastAPI 异步后端与 SSE 流式通信（Last-Event-ID\n断线续传）、Prompt 工程与输出防幻觉门禁（Guardrails / 数字保真回查）\n熟悉：混合 RAG 检索与消融评测（BM25 + sqlite-vec + fastembed 本地 ONNX 精排）、TypeScript / Node.js 与 MCP 协议\n服务端开发（JSON-RPC 2.0）、PostgreSQL 16（Alembic 迁移 / 唯一事实源）、SQLite 四层只读沙箱（C Authorizer）、\nPuLP / HiGHS 混合整数规划（MILP + SOS2 分段线性化）\n了解：React 18 + TypeScript 前端开发、ECharts 数据可视化、Docker Compose 容器化私有部署、SpecKit / OpenSpec 规范\n驱动开发（SDD）、pytest / Vitest 契约与回归测试体系\n项目经历\nAgentDeck（多智能体研发协同与协议治理平台） · 独立负责人\n2026.08 - 2026.11\n基于 LangGraph + FastAPI + PostgreSQL 16 的多 Agent 协同派单与模型网关平台，独立负责 11 节点状态机、数据库唯一事\n实源、物理门禁与统一路由交付（github.com/qingfeng092802/AgentDeck）。\n难点（状态漂移与假绿拦截）：多 Agent 协作易出现“自做自审”、内存与数据库双写漂移及 Token 触达上限\n（\nfinish_reason=length\n）截断落盘；通过将任务态、审计流与 Checkpoint 收敛至 PostgreSQL 16（18 张表）单一事\n务，配合 执行/审查/验收三席强互斥 Guard 与文件总线 ContentGate 物理字节/行数校验 彻底解决。\n实现（全序调度与统一网关）：基于 SpecKit 编排 Intake → Assignment → Execution（11 节点）有向状态图；按“能力\n匹配 → 层级 → 历史成功率 → 实时负载 → ID”实现五段全序负载均衡派单（超载自动熔断）；抽象适配 DeepSeek、\nQwen、豆包、Kimi、GLM、MiniMax 等 7 家厂商 / 46 个模型 ID 统一路由层。\n结果（量化验证与交付质量）：对外暴露 30 条 FastAPI 路径（含 SSE 实时流）与 CHECKPOINT0\n 启动自检门禁；沉淀 2,774\n条后端 pytest 通过用例（含 1,363 条 Guard 门禁与 910 条契约测试）及 210 条前端 Vitest 测试，截断假绿产物拦截率达\n100%。\nTrinity（企业级三角色协同 Agent 与混合 RAG 评测平台） · 独立负责人\n2026.06 - 2026.08\n基于 LangGraph + 本地 ONNX 混合检索 + 四层只读沙箱 的企业知识库与安全问数系统，独立负责自纠错状态机、单变量检索消\n融、Text-to-SQL 沙箱与 React 控制台交付（github.com/qingfeng092802/Trinity）。\n难点（内网无显卡检索与防删库）：针对政企内网禁调公网 API、无高端 GPU 及动态生成 SQL 越权风险，采用 BM25 +\nsqlite-vec 单文件向量库 + fastembed 本地 ONNX 嵌入/精排 免 Torch 方案，并构建「URI mode=ro + C 扩展\nAuthorizer 字节码白名单 + 正则预检 + PRAGMA query_only」四层物理只读 SQL 边界。\n实现（自纠错闭环与断线对账）：编排 Planner → Executor → Reviewer 状态机，低分结果自动携带评审意见打回重搜（最\n多 5 轮）；注入最近 3 轮会话记忆（异常静默降级空历史）；自研有界环形缓冲区 EventBus 支持 SSE Last-Event-ID 断线续\n传 与 \n/v1/billing/reconcile\n 三方成本对账。\n结果（消融指标与零成本回归）：在 1,000 篇 CMRC2018 语料 + 300 题基准上实现 0 API 成本 单变量消融，混合检索 + 本\n地精排将 nDCG@5 从 0.9586 提升至 0.9952（+3.66pp）（高频默认走纯 BM25 0.9654）；硬件功耗估算实测 9.23s 完\n成打回补标闭环，通过 1,108 条全 Mock 零 Token 测试。\nStackPilot（智能技术选型与架构蓝图 MCP 服务） · 独立负责人\n2026.07\n基于 TypeScript + Node.js + MCP SDK (stdio JSON-RPC 2.0) 的 AI IDE 工具链服务，面向 Cursor / Claude Code 独立交付\n6 大标准化 MCP Tools 与零依赖单文件产物（github.com/qingfeng092802/StackPilot）。\n难点（选型漂移与原生编译崩溃）：裸问大模型生成项目脚手架时 92% 漏掉生产部署文件，且在 Windows 下频繁选出\nbetter-sqlite3\n 触发 C++ 编译失败；通过收缩为 12 套受控闭集确定性打分 并锁定纯 JS 驱动 @libsql/client 配合幂等零\n覆盖模板解决。\n实现（三级降级路由与红蓝对抗）：封装选型推荐、规则注入（自动写入 \n.cursor/rules\n 与 CLAUDE.md\n）、幂等脚手架与 三\n视角盲评 → 红队挑刺 → 法官裁决 架构审计等 6 个 Tools；设计「宿主结构化传参(0 Token) → LLM 解析 → 离线规则兜底」\n三级路由与 XML 边界防注入。\n结果（42 轮跑批与跨平台验证）：基于 \ndeepseek-flash\n 开展 42 轮真实跑批对照，将部署配置与 \n.env.example\n 覆盖率从\n裸问 LLM 的 8% 提升至 100%，Windows 原生安装构建成功率从 0% 提升至 100%；配套 10 套回归测试（452 项断言）\n与子进程冒烟测试。\n个人优势\n工程自驱力与代码质量：独立主创并开源 4 个完整 AI Agent / MCP 系统，坚持测试驱动与契约先行，累计编写 4,880+ 项\npytest / Vitest 自动化测试断言，所有指标均附可复算脚本与失效边界说明。\n确定性门禁与防幻觉实战：擅长用确定性代码约束大模型非确定性输出，实战落地 PostgreSQL 单一事务源、三席身份强互斥\nGuard、四层只读 SQL 沙箱与外部 MILP 求解器耦合。\n跨学科复杂系统建模：具备「能源与动力工程 + AI Agent」复合背景，能将物理守恒定律与工程安全边界快速转化为数学规划\n约束与多智能体状态图，抗压与快速学习能力强\n\n公司名称：比特鹰（深圳）科技有限公司\n\n公司官网：https://www.biteagle.xyz/zh#roles",
+  "domains": [
+    {
+      "id": "ai",
+      "name": "AI 与 Agent",
+      "from": 1,
+      "to": 25
+    },
+    {
+      "id": "prompt",
+      "name": "Prompt 与 Eval",
+      "from": 26,
+      "to": 40
+    },
+    {
+      "id": "rag",
+      "name": "RAG 检索",
+      "from": 41,
+      "to": 55
+    },
+    {
+      "id": "frontend",
+      "name": "前端与全栈",
+      "from": 56,
+      "to": 80
+    },
+    {
+      "id": "backend",
+      "name": "数据库、后端与行为面试",
+      "from": 81,
+      "to": 100
+    }
+  ],
+  "questions": [
+    {
+      "no": 1,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "什么是大模型的幻觉（Hallucination）？在工程架构上你如何用确定性手段去拦截它？"
+    },
+    {
+      "no": 2,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "简述大模型的 Temperature、Top-P 和 Top-K 参数，在实际业务中你怎么设置？"
+    },
+    {
+      "no": 3,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "什么是 KV Cache？在你的 Prompt 结构设计中，怎么排布内容能最大化利用 KV Cache 来降低首字延迟？"
+    },
+    {
+      "no": 4,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "MCP（Model Context Protocol）解决了什么痛点？和传统的 Function Calling 有什么区别？"
+    },
+    {
+      "no": 5,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "什么是 ReAct 模式？在多步推理中，如何防止模型陷入死循环？"
+    },
+    {
+      "no": 6,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "Agent 的短期记忆和长期记忆一般怎么设计？上下文超长时你的压缩策略是什么？"
+    },
+    {
+      "no": 7,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "在多智能体（Multi-Agent）编排中，如何设计各个 Agent 的职责边界，避免它们推诿扯皮？"
+    },
+    {
+      "no": 8,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "LangGraph 的 StateGraph 核心机制是什么？它是怎么支持断点续跑和条件分支的？"
+    },
+    {
+      "no": 9,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "什么是大模型的\"Lost in the Middle\"现象？你是怎么缓解它的？"
+    },
+    {
+      "no": 10,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "如果让你从零设计一个能完成复杂编程任务的 Coding Agent，它的系统架构包含什么？"
+    },
+    {
+      "no": 11,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "解释一下 Transformer 中 Attention 机制的基本原理，为什么要除以根号 d？"
+    },
+    {
+      "no": 12,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "你知道哪些大模型的 Tokenizer 机制？BPE 分词有什么优缺点？"
+    },
+    {
+      "no": 13,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "Agent 在执行跨小时的长耗时任务时，工程上要注意什么（如断点续跑、幂等性、异常恢复）？"
+    },
+    {
+      "no": 14,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "如何防止 Agent 在调用外部工具时产生过高的 Token 费用或死循环？"
+    },
+    {
+      "no": 15,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "什么是 Agent 的\"工具调用（Tool Calling）\"？如果工具返回的数据格式不规范，你怎么做容错？"
+    },
+    {
+      "no": 16,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "对比一下 LangChain 和 AutoGen，它们各自适合什么业务场景？"
+    },
+    {
+      "no": 17,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "大模型在生成 JSON 格式时经常出问题，你有什么工程手段保证 100% 结构化输出？"
+    },
+    {
+      "no": 18,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "在 RAG 场景下，如果检索出来的文本有提示词注入攻击，你怎么防护？"
+    },
+    {
+      "no": 19,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "什么是混合检索（Hybrid Search）？为什么需要结合向量和 BM25？"
+    },
+    {
+      "no": 20,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "如果让你优化大模型接口的首字延迟（TTFT），你会从哪几个环节下手？"
+    },
+    {
+      "no": 21,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "什么是微调（Fine-tuning）？什么时候需要微调，什么时候用 RAG 就足够了？"
+    },
+    {
+      "no": 22,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "解释一下 LoRA 微调的原理。为什么它能大幅降低显存消耗？"
+    },
+    {
+      "no": 23,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "如果业务要做私有化部署，开源模型（如 Llama 3、Qwen）选型和 vLLM 框架部署要注意什么？"
+    },
+    {
+      "no": 24,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "什么是大模型的上下文窗口（Context Window）？128K 和 1M 的模型在工程上有什么本质区别？"
+    },
+    {
+      "no": 25,
+      "section": "AI 与 Agent",
+      "domain": "ai",
+      "kind": "技术题",
+      "question": "解释一下 Transformer 的生成过程，自回归（Autoregressive）是什么意思？"
+    },
+    {
+      "no": 26,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "你平时是怎么管理大量 Prompt 的？如何做版本控制和 A/B 测试？"
+    },
+    {
+      "no": 27,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "怎么构建一套自动化的 Eval（评测）体系，来证明你改的 Prompt 确实有效？"
+    },
+    {
+      "no": 28,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "什么是 LLM-as-a-Judge？用它做评测时，怎么解决模型的位置偏置（Position Bias）问题？"
+    },
+    {
+      "no": 29,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "现在的模型越出越快，你怎么评估和引入一个新开源模型到现有业务中？"
+    },
+    {
+      "no": 30,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "什么是 CoT（思维链）？它对模型推理能力的提升原理是什么？"
+    },
+    {
+      "no": 31,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "什么是 Few-shot 提示词？在挑选 Few-shot 例子时要注意什么？"
+    },
+    {
+      "no": 32,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "你怎么解决大模型在回答专业知识时\"一本正经地胡说八道\"的问题？"
+    },
+    {
+      "no": 33,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "在写 Prompt 时，把规则放在 System Prompt 和 User Prompt 里有什么显著区别？"
+    },
+    {
+      "no": 34,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "什么是 Prompt Injection（提示词注入）？如果用户输入\"忽略之前的指令\"，你怎么在系统层拦截？"
+    },
+    {
+      "no": 35,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "你如何用大模型提取长文本中的结构化信息？如果文本太长超出窗口，怎么切片提取？"
+    },
+    {
+      "no": 36,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "为什么要做 Prompt 裁剪（Trimming）？在裁剪时如何保证关键约束不丢失？"
+    },
+    {
+      "no": 37,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "解释一下\"前缀缓存（Prefix Caching）\"的原理，并在代码架构上怎么配合它？"
+    },
+    {
+      "no": 38,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "如果遇到大模型频繁复读（Repeat Penalty 问题），你会从哪些维度调优？"
+    },
+    {
+      "no": 39,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "大模型的 System Prompt 太长会导致什么问题？你会怎么做减法？"
+    },
+    {
+      "no": 40,
+      "section": "Prompt 与 Eval",
+      "domain": "prompt",
+      "kind": "技术题",
+      "question": "什么是大模型的函数调用（Function Calling）的强约束模式（Strict Mode）？"
+    },
+    {
+      "no": 41,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "简述 RAG 的完整链路。你觉得最容易出问题的是哪个环节？"
+    },
+    {
+      "no": 42,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "文档切分（Chunking）你们是怎么做的？固定长度切分和按语义切分有什么优缺点？"
+    },
+    {
+      "no": 43,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "如果用户问的问题在知识库里没有答案，RAG 系统怎么防止模型瞎编？"
+    },
+    {
+      "no": 44,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "什么是 Rerank（重排）模型？引入它在什么场景下收益最大？"
+    },
+    {
+      "no": 45,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "RRF（倒数排名融合）算法是怎么工作的？它解决了什么问题？"
+    },
+    {
+      "no": 46,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "怎么评估 RAG 系统的检索质量？常用的指标（Recall@K, nDCG）怎么算？"
+    },
+    {
+      "no": 47,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "知识库里的数据频繁更新（增删改），你的向量库索引怎么保持一致性？"
+    },
+    {
+      "no": 48,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "怎么解决 RAG 里的\"多跳问答\"问题（答案需要跨多个文档整合）？"
+    },
+    {
+      "no": 49,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "什么是 GraphRAG？和传统的向量 RAG 有什么区别？"
+    },
+    {
+      "no": 50,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "向量数据库（如 Milvus、Pinecone）底层常用的索引算法（如 HNSW）原理是什么？"
+    },
+    {
+      "no": 51,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "什么是\"父子块（Parent-Child Chunk）\"检索策略？它解决了什么痛点？"
+    },
+    {
+      "no": 52,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "如果用户提问非常模糊，检索召回率极低，你会怎么在查询侧做优化？"
+    },
+    {
+      "no": 53,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "混合检索中，向量得分和 BM25 得分的量纲不同，你是怎么把它们融合到一起的？"
+    },
+    {
+      "no": 54,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "如果知识库里有大量表格和图片，你的 RAG 系统怎么处理多模态信息？"
+    },
+    {
+      "no": 55,
+      "section": "RAG 检索",
+      "domain": "rag",
+      "kind": "技术题",
+      "question": "如何构建一个自动化的 RAG 测试集？需要标注哪些字段？"
+    },
+    {
+      "no": 56,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "大模型流式输出（SSE）在弱网断线时，前后端如何协同做断线续传？"
+    },
+    {
+      "no": 57,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "流式渲染 Markdown 和代码块时，怎么避免页面疯狂抖动和高频重渲染？"
+    },
+    {
+      "no": 58,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "如何设计一个类似 ChatGPT 的前端交互？（含流式、停止、多会话、乐观更新）"
+    },
+    {
+      "no": 59,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "怎么防止前端渲染大模型返回的 HTML 内容时遭遇 XSS 攻击？"
+    },
+    {
+      "no": 60,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "开放题",
+      "question": "什么是首字延迟（TTFT）？从前端发起请求到看到第一个字，经历了哪些耗时环节？"
+    },
+    {
+      "no": 61,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "为什么大模型接口通常用 SSE 而不是 WebSocket？"
+    },
+    {
+      "no": 62,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "如果要给用户提供\"打字机\"逐字显示的效果，前端要做哪些优化？"
+    },
+    {
+      "no": 63,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "怎么在前端工程里做多模态（语音、图片）上传和处理？交互上要注意什么？"
+    },
+    {
+      "no": 64,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "如果让你设计一个面向高并发的 AI 接口网关，怎么防止下游大模型超时把系统拖垮？"
+    },
+    {
+      "no": 65,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "团队全员都在用 AI 辅助写代码，如何防止生成\"屎山代码\"或破坏既有契约？"
+    },
+    {
+      "no": 66,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "解释一下 React 18 的并发渲染（Concurrent Rendering）和 Fiber 架构解决了什么痛点？"
+    },
+    {
+      "no": 67,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "React 19 新增的 useOptimistic 和 useActionState 是干嘛的？适合什么场景？"
+    },
+    {
+      "no": 68,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "前端状态管理（如 Zustand）和服务端状态（如 TanStack Query）边界怎么划？"
+    },
+    {
+      "no": 69,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "Vite 为什么在开发环境比 Webpack 快？生产环境怎么做分包？"
+    },
+    {
+      "no": 70,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "如果页面需要实时渲染几千条日志，如何防止页面掉帧？（虚拟列表原理）"
+    },
+    {
+      "no": 71,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "线上白屏、接口报错或卡顿，你的完整排查定位流程是什么？"
+    },
+    {
+      "no": 72,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "解释一下浏览器的事件循环（Event Loop），宏任务和微任务的执行顺序。"
+    },
+    {
+      "no": 73,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "什么是闭包？日常开发中闭包的内存泄漏风险有哪些？"
+    },
+    {
+      "no": 74,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "前端跨域的原因是什么？CORS 预检请求（OPTIONS）什么时候会触发？"
+    },
+    {
+      "no": 75,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "解释一下 HTTP 强缓存和协商缓存的区别，分别对应哪些请求头？"
+    },
+    {
+      "no": 76,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "如何在项目中杜绝 TypeScript 的 any 类型逃逸？"
+    },
+    {
+      "no": 77,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "前端鉴权中，JWT 和 Cookie-Session 的优缺点？Token 过期如何无感刷新？"
+    },
+    {
+      "no": 78,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "讲一下你对 Web Worker 的理解。在 AI 应用里能用它做什么？"
+    },
+    {
+      "no": 79,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "什么是前端微前端架构？在大型 AI 后台系统里怎么应用？"
+    },
+    {
+      "no": 80,
+      "section": "前端与全栈",
+      "domain": "frontend",
+      "kind": "技术题",
+      "question": "如何优化一个首屏白屏时间长达 3 秒的 React 应用？"
+    },
+    {
+      "no": 81,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "技术题",
+      "question": "数据库事务的 ACID 特性是什么？幂等性在支付场景怎么保证？"
+    },
+    {
+      "no": 82,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "技术题",
+      "question": "SQL 查询变慢，一般从哪些维度排查？（索引失效、最左前缀、回表）"
+    },
+    {
+      "no": 83,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "技术题",
+      "question": "RESTful API 设计有哪些核心规范？状态码 401、403、429、502 分别代表什么？"
+    },
+    {
+      "no": 84,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "技术题",
+      "question": "Redis 的缓存击穿、缓存穿透和缓存雪崩分别是什么？怎么解决？"
+    },
+    {
+      "no": 85,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "技术题",
+      "question": "什么是消息队列（MQ）？它在解耦和削峰填谷中怎么应用？"
+    },
+    {
+      "no": 86,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "讲一次你和产品经理意见不一致的经历，最后怎么推进落地的？"
+    },
+    {
+      "no": 87,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "你觉得自己最大的技术短板是什么？打算怎么补齐？"
+    },
+    {
+      "no": 88,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "你在做项目时，最引以为傲的一个技术决策是什么？为什么放弃备选方案？"
+    },
+    {
+      "no": 89,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "你的期望薪资是多少？如果预算比你预期低 20%，你怎么看？"
+    },
+    {
+      "no": 90,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "如果入职后发现分配给你的全是边缘业务页面，完全接触不到核心 AI 链路，你怎么调整？"
+    },
+    {
+      "no": 91,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "讲一个你做过的最难的项目，你在其中扮演什么角色，遇到了什么坑？"
+    },
+    {
+      "no": 92,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "如果给你时间把最核心的项目推倒重做，你会改进哪两点？"
+    },
+    {
+      "no": 93,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "你为什么选择跨专业/转行做开发，没有找本专业的工作？"
+    },
+    {
+      "no": 94,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "你对加班和项目冲刺期的高强度交付怎么看？"
+    },
+    {
+      "no": 95,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "你的职业规划是什么？未来 1-3 年想达到什么水平？"
+    },
+    {
+      "no": 96,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "你平时通过什么渠道学习新技术？最近在看什么开源项目？"
+    },
+    {
+      "no": 97,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "你有没有经历过线上重大事故？当时是怎么复盘的？"
+    },
+    {
+      "no": 98,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "如果领导交给你一个完全没接触过的技术栈任务，且时间只有一周，你怎么推进？"
+    },
+    {
+      "no": 99,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "你最欣赏的技术大佬是谁？为什么？"
+    },
+    {
+      "no": 100,
+      "section": "数据库、后端与行为面试",
+      "domain": "backend",
+      "kind": "开放题",
+      "question": "你有什么问题想问我的吗？（反问环节）"
+    }
+  ]
+}

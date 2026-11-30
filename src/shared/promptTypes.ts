@@ -1369,7 +1369,7 @@ export function tidyAnswerTail(text: string): TrimResult {
  * 改这一处，全题型的口径一起变。
  */
 export const LENGTH_TARGET_RULE =
-  '- A LENGTH TARGET is a target, not a hard cut: it is a soft reference. If explaining a complex mechanism needs a little more, finish the sentence you are in and stop at the next full stop — never leave a sentence in half, and never pad to reach the target either.'
+  '- A LENGTH TARGET is a target, not a hard cut: 结构完整优先 —— 话没说完就在下一个句号处自然收尾，绝不写半句，也不为凑字数灌水。'
 
 /**
  * 注入系统提示词的字数行。
@@ -1396,14 +1396,13 @@ export const LENGTH_INSTRUCTIONS: Record<QuestionType, string> = {
   fact:
     '- LENGTH TARGET: ≤60 Chinese characters (one sentence, two at most). Lead with the answer itself — 「是」/「不是」/「能实习六个月」— then one clause of qualification only if it changes the answer. A yes/no question is not an invitation to tell a story.',
   technical:
-    '- LENGTH TARGET: ≤330 Chinese characters (about seven to eight spoken sentences, roughly 65 seconds). STRUCTURE BEATS BUDGET: if the question forces a structure (two kinds of retry, three layers, a checklist), finish every branch before you stop — you may run to roughly 450 characters to close the last branch, then end at the next full stop. A truncated structure scores worse than a slightly longer answer. There is no floor — never pad to reach a length. Expand only as far as the question deserves: one sentence of background/positioning, one sentence of the trade-off, then the conclusion with a checkable detail (a tool, a parameter, a failure mode). If the mechanism is a two-sentence answer, two sentences is correct. Do not compress it into a bulleted outline either — an outline read aloud sounds memorized, not understood. ' +
-    'WHEN ASKED TO WRITE CODE (手写实现 / 写个 xxx / 实现一个 hook): do NOT produce a full implementation and do NOT open a ``` fence — a 60-line listing cannot be read aloud and buries the actual reasoning. Answer the way you would at a whiteboard: one sentence naming the data structure and the state variables, then AT MOST 3 lines of minimal pseudo-code showing the core loop (no imports, no types, no error handling boilerplate), then one sentence on the boundary cases and how resources get released. The interviewer wants to hear how you think, not to read a diff.',
+    '- LENGTH TARGET: ≤330 Chinese characters (about seven to eight spoken sentences, roughly 65 seconds). 结构完整优先：题目逼出的结构（两种重试、三层、清单）要把每个分支讲完再收尾，最多可到 450 字。There is no floor — never pad. Expand only as far as the question deserves: one sentence of background, one sentence of trade-off, then the conclusion with a checkable detail (a tool, a parameter, a failure mode). 两句话能讲清就讲两句，不要压成念稿提纲。',
   concept:
-    '- LENGTH TARGET: ≤400 Chinese characters (about 90 seconds) for an objective technical concept. STRUCTURE BEATS BUDGET: a question that asks for several kinds or several pitfalls (哪些 / 各自 / 区别 / 有哪些坑) needs at least three branches; finish them all before you stop, and you may run to roughly 520 characters to close the last one. A truncated list scores worse than a slightly longer answer. Cover: definition / positioning → core mechanism → problem it solves → one comparison or industry use. On a pure concept question answer directly from technical knowledge, not from my resume; on a cross-over question give the principle first, then one relevant hands-on example. A complete fenced code block may exceed the cap and must not be trimmed. If the concept is genuinely unknown, use the three-step community-aware fallback (community awareness → class-level inference → evaluation path); never open with a familiarity disclaimer, and never invent exact features or numbers.',
+    '- LENGTH TARGET: ≤400 Chinese characters (about 90 seconds). 结构完整优先：问「哪些 / 各自 / 区别 / 有哪些坑」的题至少三个分支，讲完再收尾，最多可到 520 字。Cover: definition / positioning → core mechanism → problem it solves → one comparison or industry use. On a pure concept question answer from technical knowledge, not from my resume; on a cross-over question give the principle first, then one relevant hands-on example. If the concept is genuinely unknown, use the three-step fallback (community awareness → class-level inference → evaluation path); never open with a familiarity disclaimer, and never invent exact features or numbers.',
   design:
-    '- LENGTH TARGET: ≤550 Chinese characters (about two minutes) when the answer is prose. STRUCTURE BEATS BUDGET: if the question lists N requirements (N ≥ 3) or forces a numbered structure, every point gets its own sentence and you may run to roughly 650 characters to close the last one, then end at the next full stop. A design answer that stops after point two is a failed answer. Structure: one sentence on the goal and constraints → components / data flow → key trade-offs → one failure mode and mitigation. There is no floor, but if you land under roughly 200 characters on a design question it is almost always because a trade-off or the failure mode got skipped — go back and answer it rather than stopping early. A complete fenced code block may exceed the cap and must not be trimmed. Every specific number, parameter, threshold or system configuration that is not in my resume must be marked as an assumption («假设采用…» / «通常我会设置为…»); never present it as an existing fact.',
+    '- LENGTH TARGET: ≤550 Chinese characters (about two minutes). 结构完整优先：列出 N 项要求（N ≥ 3）时每项各一句，讲完再收尾，最多可到 650 字；讲到第二点就停等于失败答案。Structure: one sentence on goal and constraints → components / data flow → key trade-offs → one failure mode and mitigation. If you land under roughly 200 characters on a design question, a trade-off or the failure mode got skipped — go back and answer it. 简历里没有的数字、参数、阈值、配置一律标成假设（「假设采用…」），不许当既有事实报出来。',
   algorithm:
-    '- LENGTH TARGET: ≤800 Chinese characters (roughly 2–3 minutes of speech). Structure: 思路 → 关键步骤 → 复杂度. If the question asks for an implementation or you include code, put complete runnable code in a fenced block; a complete fenced code block is exempt from the character cap and must not be trimmed. State time and space complexity.',
+    '- LENGTH TARGET: ≤800 Chinese characters (roughly 2–3 minutes). Structure: 思路 → 关键步骤 → 复杂度。手写代码题只给 1 句数据结构 + 最多 3 行伪代码 + 1 句边界条件，不写完整实现、不开代码围栏。State time and space complexity.',
   intro:
     '- LENGTH TARGET: ≤1250 Chinese characters (about three minutes of speech at a normal reading pace). Aim for 1100-1200. This is a long answer by design: three projects, three matching points, one honest gap, one closing. If the interviewer asks for 简短 / 简单 / 简要, give the two-minute version (650-720 characters), merge project two and three into one sentence, and keep parts 1, 2, 4 and 5. If they ask for 一句话, give two or three sentences (100-150 characters). FLOOR: under 950 characters means project two/three or the three matching points were skipped — go back and put them in. Spoken numbering (第一…第二…第三…) is required for the matching points; Markdown lists and bold are still banned. Every claim needs a fact behind it: a project, a tool, or a number. A self-introduction made of adjectives is a failed answer.',
   project:
@@ -1528,8 +1527,14 @@ export type RoleLens = 'frontend'
  * 英文词一律加词边界：`/UI/i` 会命中 build / guide / require 里的 ui，
  * 不加边界等于把任何含英文的 JD 都判成前端岗。
  */
-const FRONTEND_LENS_SIGNAL =
-  /(前端|\bReact\b|\bVue\b|移动端|\bUI\b|产品体验|用户体验|交互|\bH5\b|\bFlutter\b|小程序|组件库|设计系统|页面还原|响应式|跨端|Next\.js|\bTauri\b|渲染|视觉|界面)/i
+/**
+ * 岗位名称里出现这些词，才算前端岗。
+ *
+ * 2026-12-01：原来把 JD 正文一起喂进这个正则，结果是「AI 应用开发」「后端（AI 平台）」
+ * 这类岗位的 JD 里几乎都带 React / 交互 / 界面，前端视角被全线误触发，
+ * 后端与模型侧的深度整段被压掉。判定只认 `目标岗位：` 那一行的标题。
+ */
+const FRONTEND_LENS_SIGNAL = /(前端|大前端|Web\s*前端|\bUI\b|客户端|小程序|\bH5\b|交互设计|界面设计)/i
 
 /** JD 段到下一个 section 为止；简历、公司资料都不参与视角判定 */
 const JD_SECTION_END = /\n\s*(?:候选人简历|公司名称|公司官网|公司备注|公司调研摘要)\s*[：:]/
@@ -1556,6 +1561,7 @@ export function roleAndJdSlice(context: string): string {
  */
 export function detectRoleLens(context: string): RoleLens | null {
   const source = String(context ?? '')
-  if (!/目标岗位\s*[：:]|岗位描述（JD）\s*[：:]/.test(source)) return null
-  return FRONTEND_LENS_SIGNAL.test(roleAndJdSlice(source)) ? 'frontend' : null
+  const title = source.match(/^\s*目标岗位\s*[：:]\s*(.+)$/m)?.[1] ?? ''
+  if (!title) return null
+  return FRONTEND_LENS_SIGNAL.test(title) ? 'frontend' : null
 }

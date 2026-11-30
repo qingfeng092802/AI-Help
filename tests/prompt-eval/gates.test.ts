@@ -1,3 +1,4 @@
+import { IS_A } from '../helpers/prompt-version'
 /**
  * 确定性门禁的正反样本单测。
  *
@@ -61,7 +62,9 @@ describe('KV Cache 冻结门禁', () => {
     expect(prefix.startsWith(ROLE_AND_FORMAT)).toBe(true)
     // 动态段里的题号标题不该进前缀
     expect(prefix).not.toContain('Interview question:')
-    expect(prefix.length).toBeGreaterThan(10_000)
+    // A 版前缀 17114 字（精确值由 prompt-v2027 的 PREFIX_LENGTH 钉死）；
+    // C 版中文精简前缀只有一千多字。这里只守「前缀够大、不是被动态段顶掉」这个跨版本下界。
+    expect(prefix.length).toBeGreaterThan(IS_A ? 10_000 : 1_000)
   })
 
   it('同一份提示词重复提取得到同一个哈希（确定性）', () => {

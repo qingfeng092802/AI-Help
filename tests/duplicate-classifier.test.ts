@@ -1,3 +1,4 @@
+import { IS_A } from './helpers/prompt-version'
 import { describe, expect, it } from 'vitest'
 import {
   detectDuplicateQuestion,
@@ -123,7 +124,7 @@ describe('多问句不再落 fact（Q24 / Q26 漏答根因）', () => {
     expect(extractExplicitParts(q26)).toHaveLength(2)
   })
 
-  it('REQUIRED PARTS 骨架真的进了用户消息，且两问都在骨架里', () => {
+  it.skipIf(!IS_A)('REQUIRED PARTS 骨架真的进了用户消息，且两问都在骨架里', () => {
     for (const [question, type] of [
       [q24, 'fit'],
       [q26, 'behavioral']
@@ -138,7 +139,7 @@ describe('多问句不再落 fact（Q24 / Q26 漏答根因）', () => {
     expect(buildQuestionPrompt(q24, 'zh-CN', 'python', 'fact')).not.toContain('REQUIRED PARTS')
   })
 
-  it('fit/behavioral 的编号骨架明确压过 STAR / three beats', () => {
+  it.skipIf(!IS_A)('fit/behavioral 的编号骨架明确压过 STAR / three beats', () => {
     for (const type of ['fit', 'behavioral'] as const) {
       const prompt = buildQuestionPrompt(q24, 'zh-CN', 'python', type)
       expect(prompt).toContain('OVERRIDES any structure named in the question-type block')

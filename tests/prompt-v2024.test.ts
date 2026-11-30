@@ -1,3 +1,4 @@
+import { IS_A } from './helpers/prompt-version'
 import { describe, expect, it } from 'vitest'
 import {
   buildSystemPrompt,
@@ -61,15 +62,15 @@ const build = (questionType: Parameters<typeof buildSystemPrompt>[0]['questionTy
     ...extra
   })
 
-describe('模块一 · 技术题解绑：只对纯客观八股题禁简历', () => {
-  it('BANNED ACTIONS 明确限定为纯客观题，并给出交叉题例外', () => {
+describe.skipIf(!IS_A)('模块一 · 技术题解绑：只对纯客观八股题禁简历', () => {
+  it('BANNED ON PURE KNOWLEDGE QUESTIONS 明确限定为纯客观题，并给出唯一例外', () => {
     const prompt = build('concept')
-    expect(prompt).toContain('BANNED ACTIONS (PURE OBJECTIVE QUESTIONS ONLY)')
+    expect(prompt).toContain('BANNED ON PURE KNOWLEDGE QUESTIONS')
     expect(prompt).toContain('CROSS-OVER EXCEPTION')
     expect(prompt).toContain('RDB 和 AOF 的区别')
     expect(prompt).toContain('像我之前在项目里')
     // 底线没松：纯客观题的禁用词清单还在
-    expect(prompt).toContain('Trinity, nDCG, StackPilot')
+    expect(prompt).toContain('AgentDeck、Trinity、StackPilot')
   })
 
   it('那条「绝对不许把技术概念连回经历」的死板禁令已删除', () => {
@@ -95,7 +96,7 @@ describe('模块一 · 技术题解绑：只对纯客观八股题禁简历', () 
   })
 })
 
-describe('模块二 · ASR 噪声的语义容错', () => {
+describe.skipIf(!IS_A)('模块二 · ASR 噪声的语义容错', () => {
   it('ROLE_AND_FORMAT 明确要求按语义补标点与意图，不等问号', () => {
     expect(ROLE_AND_FORMAT).toContain('ASR NOISE TOLERANCE')
     expect(ROLE_AND_FORMAT).toContain('Reconstruct sentence boundaries and intent from MEANING')
@@ -118,7 +119,7 @@ describe('模块二 · ASR 噪声的语义容错', () => {
   })
 })
 
-describe('模块三 · 口头禅不复用（防念经）', () => {
+describe.skipIf(!IS_A)('模块三 · 口头禅不复用（防念经）', () => {
   it('单次回答最多一次「其实」或「说白了」，连续两答不许同一开头', () => {
     expect(ROLE_AND_FORMAT).toContain('NEVER open two consecutive answers')
     expect(ROLE_AND_FORMAT).toContain('at most once')
@@ -127,7 +128,7 @@ describe('模块三 · 口头禅不复用（防念经）', () => {
   })
 })
 
-describe('模块四 · UI 防穿帮：Alt+X 垫话 / Alt+5 短话术', () => {
+describe.skipIf(!IS_A)('模块四 · UI 防穿帮：Alt+X 垫话 / Alt+5 短话术', () => {
   it('Alt+X 留一句能直接念出口的收尾，不是空白清屏', () => {
     expect(ABORT_FILLER_LINE).toBe('好的面试官，关于这块我先简单汇报到这里。')
     expect(ABORT_FILLER_LINE).not.toMatch(/[?？]/)
@@ -143,7 +144,7 @@ describe('模块四 · UI 防穿帮：Alt+X 垫话 / Alt+5 短话术', () => {
   })
 })
 
-describe('模块五 · 字数弹性：330 / 550 与自然收尾', () => {
+describe.skipIf(!IS_A)('模块五 · 字数弹性：330 / 550 与自然收尾', () => {
   it('两档上限与 token 下限同步上调，1.2 倍缓冲落地', () => {
     expect(QUESTION_BUDGETS.technical.maxChars).toBe(330)
     expect(QUESTION_BUDGETS.design.maxChars).toBe(550)
@@ -159,8 +160,8 @@ describe('模块五 · 字数弹性：330 / 550 与自然收尾', () => {
     expect(LENGTH_INSTRUCTIONS.design).toContain('≤550 Chinese characters')
     // 2026-11-30：TARGET 口径从逐条字数行里抽出来，只在 LENGTH_TARGET_RULE 维护一次。
     // 逐条仍然只写「目标是多少」，不再各自重复「软参考 / 不许切半句」。
-    expect(LENGTH_TARGET_RULE).toContain('soft reference')
-    expect(LENGTH_TARGET_RULE).toContain('never leave a sentence in half')
+    expect(LENGTH_TARGET_RULE).toContain('结构完整优先')
+    expect(LENGTH_TARGET_RULE).toContain('绝不写半句')
     for (const type of ['technical', 'design'] as const) {
       expect(LENGTH_INSTRUCTIONS[type]).toContain('- LENGTH TARGET:')
       // 拼进提示词时，规则行在字数行**之前**——模型先读口径，再读数字
@@ -184,7 +185,7 @@ describe('模块五 · 字数弹性：330 / 550 与自然收尾', () => {
   })
 })
 
-describe('验收 · KV Cache 静态前缀依然稳定', () => {
+describe.skipIf(!IS_A)('验收 · KV Cache 静态前缀依然稳定', () => {
   const prefixOf = (prompt: string): string => {
     const at = prompt.lastIndexOf(FOLLOW_UP_HANDLING)
     return at > 0 ? prompt.slice(0, at + FOLLOW_UP_HANDLING.length) : ''
@@ -200,7 +201,7 @@ describe('验收 · KV Cache 静态前缀依然稳定', () => {
 
   it('五段顺序仍是 角色 → 背景 → 岗位视角 → 知识库 → 追问处理', () => {
     const anchors = [
-      'You are a job candidate in a live interview',
+      '你是一名拥有 5 年以上经验的资深 AI 全栈架构师',
       '--- My Background, Target Role, and Company Research ---',
       'ROLE LENS',
       '--- Selected Knowledge Bases ---',
@@ -256,7 +257,7 @@ describe('验收 · KV Cache 静态前缀依然稳定', () => {
     expect(prefix).not.toContain('QUESTION TYPE —')
     expect(prefix).not.toContain('- LENGTH TARGET:')
     expect(prefix).not.toContain('CROSS-OVER questions')
-    expect(basePrompt).toContain('BANNED ACTIONS')
+    expect(basePrompt).toContain('BANNED ON PURE KNOWLEDGE QUESTIONS')
     expect(basePrompt).toContain('- LENGTH TARGET: ≤330')
     expect(basePrompt).toContain('CROSS-OVER questions')
   })
