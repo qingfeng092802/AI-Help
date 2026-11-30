@@ -1,4 +1,4 @@
-# 打包产物冒烟（PowerShell 版，等价于 _qa/smoke-packaged.py，用于本机没有 Python 的环境）
+﻿# 打包产物冒烟（PowerShell 版，等价于 _qa/smoke-packaged.py，用于本机没有 Python 的环境）
 #
 # 判据三条，缺一不可：
 #   1. 进程活着；
