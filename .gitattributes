@@ -1,0 +1,6 @@
+# 测试用的 PDF 样本必须按二进制处理。
+#
+# core.autocrlf=true 会把「没有 NUL 字节」的文件当文本做 LF→CRLF 转换，
+# 而我们手拼的那几份样本（scan / encrypted）里的 xref 偏移是**按字节位置算的**，
+# 换行一改，偏移全部错位——pdfjs 会退到 recovery 模式，测试就变成在测另一件事了。
+_qa/e2e/fixtures/*.pdf binary

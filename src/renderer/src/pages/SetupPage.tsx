@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAppStore } from '../lib/store'
 import { selectActiveSession } from '@shared/sessions'
 import { buildInterviewContext } from '../lib/context'
 import Markdown from '../components/Markdown'
 import { mergeHotwordLines } from '@shared/prepPlan'
-import { evidenceFoundInResume, type ResumeAnalysis } from '@shared/resumeAnalysis'
+import { evidenceFoundInResume, RESUME_PDF_MAX_BYTES, type ResumeAnalysis } from '@shared/resumeAnalysis'
 import type { PresetSummary } from '@shared/presets'
 
 interface KnowledgeRowProps {
@@ -85,6 +85,15 @@ export default function SetupPage(): JSX.Element {
   const [introResult, setIntroResult] = useState('')
   const [analyzingResume, setAnalyzingResume] = useState(false)
   const [resumeAnalysis, setResumeAnalysis] = useState<ResumeAnalysis | null>(null)
+  const [parsingResume, setParsingResume] = useState(false)
+  const [resumeDragOver, setResumeDragOver] = useState(false)
+  const [resumePdfInfo, setResumePdfInfo] = useState<{
+    name: string
+    chars: number
+    pages: number
+    truncated: boolean
+  } | null>(null)
+  const resumeFileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let alive = true
@@ -189,6 +198,51 @@ export default function SetupPage(): JSX.Element {
       showToast(error instanceof Error ? error.message : '生成失败', 'error')
     } finally {
       setGeneratingIntro(false)
+    }
+  }
+
+  /**
+   * 简历 PDF → 文本。
+   *
+   * 只做抽取，不顺手触发分析：用户可能想先看看抽出来的文字对不对（扫描件、
+   * 多栏排版抽出来经常是乱序的），直接送去分析等于把错误喂给模型。
+   * 把文本写进原来的 textarea，粘贴文本那条路和后面所有校验都完全不变。
+   */
+  const applyResumePdf = async (file: File): Promise<void> => {
+    const looksPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+    if (!looksPdf) {
+      showToast('只支持 PDF 文件；其他格式请把正文粘贴到下面的输入框', 'error')
+      return
+    }
+    if (file.size > RESUME_PDF_MAX_BYTES) {
+      showToast(
+        `文件过大（${(file.size / 1024 / 1024).toFixed(1)}MB），单份 PDF 上限 ${
+          RESUME_PDF_MAX_BYTES / 1024 / 1024
+        }MB`,
+        'error'
+      )
+      return
+    }
+
+    setParsingResume(true)
+    try {
+      const data = new Uint8Array(await file.arrayBuffer())
+      const result = (await window.api.ai.extractResumePdf({
+        name: file.name,
+        data
+      })) as { text: string; chars: number; pages: number; truncated: boolean; name: string }
+      patchDraft({ resume: result.text })
+      setResumePdfInfo({
+        name: result.name,
+        chars: result.chars,
+        pages: result.pages,
+        truncated: result.truncated
+      })
+      showToast(`已抽取 ${result.chars} 字，可直接编辑后再分析`, 'success')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'PDF 解析失败', 'error')
+    } finally {
+      setParsingResume(false)
     }
   }
 
@@ -348,23 +402,76 @@ export default function SetupPage(): JSX.Element {
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between gap-3">
             <label className="label mb-0">候选人简历</label>
-            <button
-              type="button"
-              className="btn-secondary h-8 px-3 text-xs"
-              data-testid="setup-analyze-resume"
-              disabled={analyzingResume}
-              onClick={() => void analyzeResume()}
-            >
-              {analyzingResume ? '正在分析…' : '分析简历'}
-            </button>
+            <div className="flex items-center gap-2">
+              <input
+                ref={resumeFileRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                data-testid="setup-resume-file"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  // 选同一个文件第二次不会触发 change，清掉才能重试
+                  event.target.value = ''
+                  if (file) void applyResumePdf(file)
+                }}
+              />
+              <button
+                type="button"
+                className="btn-secondary h-8 px-3 text-xs"
+                data-testid="setup-upload-resume-pdf"
+                disabled={parsingResume}
+                onClick={() => resumeFileRef.current?.click()}
+              >
+                {parsingResume ? '正在读取…' : '上传 PDF'}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary h-8 px-3 text-xs"
+                data-testid="setup-analyze-resume"
+                disabled={analyzingResume}
+                onClick={() => void analyzeResume()}
+              >
+                {analyzingResume ? '正在分析…' : '分析简历'}
+              </button>
+            </div>
           </div>
-          <textarea
-            className="input min-h-[132px]"
-            data-testid="setup-resume"
-            placeholder="粘贴简历要点：教育背景、实习 / 项目、量化结果。生成自我介绍时只使用这里的事实。"
-            value={draft.resume}
-            onChange={(event) => patchDraft({ resume: event.target.value })}
-          />
+          <div
+            data-testid="setup-resume-dropzone"
+            onDragOver={(event) => {
+              event.preventDefault()
+              if (!parsingResume) setResumeDragOver(true)
+            }}
+            onDragLeave={() => setResumeDragOver(false)}
+            onDrop={(event) => {
+              event.preventDefault()
+              setResumeDragOver(false)
+              const file = event.dataTransfer.files?.[0]
+              if (file) void applyResumePdf(file)
+            }}
+            className={`rounded-2xl border-2 border-dashed p-0.5 transition-colors ${
+              resumeDragOver ? 'border-accent/60 bg-accent/[0.06]' : 'border-transparent'
+            }`}
+          >
+            <textarea
+              className="input min-h-[132px]"
+              data-testid="setup-resume"
+              placeholder="粘贴简历要点，或把 PDF 简历拖到这里 / 点右上「上传 PDF」自动抽取文字。"
+              value={draft.resume}
+              onChange={(event) => patchDraft({ resume: event.target.value })}
+            />
+          </div>
+          {resumePdfInfo && (
+            <p
+              className="mt-1.5 text-[11px] leading-relaxed text-app-muted"
+              data-testid="setup-resume-pdf-info"
+            >
+              已从 {resumePdfInfo.name} 抽取 {resumePdfInfo.chars} 字
+              {resumePdfInfo.pages > 1 ? `（共 ${resumePdfInfo.pages} 页）` : ''}
+              {resumePdfInfo.truncated ? '，超出页数上限只取了前 40 页' : ''}
+              ，可以直接在上面改。
+            </p>
+          )}
           <p className="mt-1.5 text-[11px] leading-relaxed text-app-muted">
             分析只读这份简历与上面的 JD，结论不写进知识库。它找的是「会被追问答不上来」的地方，不是夸你。
           </p>

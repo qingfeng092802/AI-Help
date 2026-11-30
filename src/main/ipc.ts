@@ -78,6 +78,8 @@ import {
   ANALYSIS_PROBE_MAX,
   ANALYSIS_STRENGTH_MAX,
   RESUME_MIN_CHARS,
+  RESUME_MIN_TEXT_CHARS,
+  RESUME_PDF_MAX_BYTES,
   parseResumeAnalysis,
   resumeTooShort
 } from '../shared/resumeAnalysis'
@@ -126,7 +128,7 @@ import {
 } from './ai/prompts'
 import { AsrManager, testAsrConnection } from './asr'
 import { captureFullScreen, captureRegion, downscaleForModel, splitDataUrl } from './capture'
-import { extractDocument, SUPPORTED_EXTENSIONS } from './knowledge/importer'
+import { extractDocument, extractPdfText, SUPPORTED_EXTENSIONS } from './knowledge/importer'
 import { findPresetByKind, presetSummaries, warmPresets } from './knowledge/presets'
 import { fetchUrl } from './knowledge/web'
 import { formatSearchMaterial, searchWeb } from './search'
@@ -2639,6 +2641,59 @@ function registerAiHandlers(): void {
         `[resume_analysis] strengths=${analysis.strengths.length} gaps=${analysis.gaps.length} probes=${analysis.probes.length}`
       )
       return { ok: true, ...analysis }
+    }
+  )
+
+  /**
+   * 简历 PDF 上传：只做「字节 → 纯文本」，不碰分析。
+   *
+   * 为什么不让渲染进程给文件路径：Electron 从 32 起移除了 `File.path`，
+   * 要用 `webUtils.getPathForFile` 才能拿到路径，而那个 API 只能在 preload 里对着
+   * File 对象调用。直接把字节传过来更直接，也省得为一次上传开一个 preload 桥。
+   *
+   * 抽出来的文本回给渲染进程填进简历框——用户仍然可以手改，
+   * 粘贴文本那条路一点都不变。
+   */
+  ipcMain.handle(
+    'resume:extractPdf',
+    async (_event, payload: { name?: string; data?: Uint8Array }) => {
+      const name = String(payload?.name ?? 'resume.pdf')
+      const data = payload?.data
+      if (!data || !(data instanceof Uint8Array) || data.byteLength === 0) {
+        throw new Error('没有收到文件内容，请重新选择文件')
+      }
+      const megabytes = data.byteLength / 1024 / 1024
+      if (megabytes > RESUME_PDF_MAX_BYTES / 1024 / 1024) {
+        throw new Error(
+          `文件过大（${megabytes.toFixed(1)}MB），单份 PDF 上限 ${RESUME_PDF_MAX_BYTES / 1024 / 1024}MB`
+        )
+      }
+
+      const result = await extractPdfText(data)
+      const text = result.text.trim()
+      /**
+       * 扫描件（图片版简历）抽不到文字层，pdfjs 会返回空串。
+       * 这里必须挡住：拿空文本去跑分析，模型只会把「没有内容」翻译成一份看着很专业的猜测。
+       */
+      if (text.length < RESUME_MIN_TEXT_CHARS) {
+        throw new Error(
+          text.length === 0
+            ? '这份 PDF 里没有可提取的文字，可能是扫描件或图片版简历。请粘贴文本，或换一份带文字层的 PDF。'
+            : `这份 PDF 只抽出 ${text.length} 个字，信息太少（可能是扫描件或排版把文字转成了图片）。请粘贴文本补充。`
+        )
+      }
+
+      writeDiagLog(
+        `[resume_pdf] name=${name} pages=${result.pages} chars=${text.length} truncated=${result.truncated}`
+      )
+      return {
+        ok: true,
+        text,
+        chars: text.length,
+        pages: result.pages,
+        truncated: result.truncated,
+        name
+      }
     }
   )
 }

@@ -143,30 +143,102 @@ function stripRtf(rtf: string): string {
 
 /* ============================ PDF ============================ */
 
-async function parsePdf(filePath: string): Promise<string> {
-  // 动态引入：pdfjs 体积较大，只有真正导入 PDF 时才加载
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
-  const data = new Uint8Array(fs.readFileSync(filePath))
-  const document = await pdfjs.getDocument({
-    data,
-    useSystemFonts: true,
-    // Node 环境没有 worker / canvas，禁用相关能力
-    disableFontFace: true,
-    isEvalSupported: false
-  }).promise
+/** 简历 PDF 最多读这么多页：一份简历正常 1–3 页，40 页基本是误选（作品集/论文） */
+export const MAX_PDF_PAGES = 40
 
-  const pages: string[] = []
-  for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
-    const page = await document.getPage(pageNumber)
-    const content = await page.getTextContent()
-    const line = content.items
-      .map((item) => ('str' in item ? item.str : ''))
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-    if (line) pages.push(line)
+export interface PdfTextResult {
+  text: string
+  pages: number
+  /** 是否因为超过页数上限而截断 */
+  truncated: boolean
+}
+
+/** PDF 文件头是 `%PDF-`；有些导出工具会在前面垫几个字节，所以在前 1KB 内找 */
+function looksLikePdf(data: Uint8Array): boolean {
+  const limit = Math.min(data.length, 1024)
+  for (let i = 0; i + 4 < limit; i += 1) {
+    if (
+      data[i] === 0x25 &&
+      data[i + 1] === 0x50 &&
+      data[i + 2] === 0x44 &&
+      data[i + 3] === 0x46 &&
+      data[i + 4] === 0x2d
+    ) {
+      return true
+    }
   }
-  return pages.join('\n\n').trim()
+  return false
+}
+
+/**
+ * 从内存里的 PDF 字节抽文本。
+ *
+ * 和 `parsePdf(filePath)` 分开是因为简历上传走的是渲染进程拿到的 File：
+ * Electron 已移除 `File.path`，只能把字节传过来，不能给路径。
+ *
+ * 错误分三类，都给可执行的下一步，而不是把 pdfjs 的原始异常抛给用户：
+ *  - 加密：`PasswordException` → 让用户去掉密码另存一份
+ *  - 损坏：pdfjs 其他异常 → 提示文件可能不完整
+ *  - 没有文字层：文本为空（扫描件）→ 由调用方判断，这里只如实返回空串
+ */
+export async function extractPdfText(
+  data: Uint8Array,
+  maxPages = MAX_PDF_PAGES
+): Promise<PdfTextResult> {
+  if (!looksLikePdf(data)) {
+    throw new Error('这不是 PDF 文件（文件头对不上），请确认后缀与实际格式一致')
+  }
+
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  let document: Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>
+  try {
+    document = await pdfjs.getDocument({
+      data,
+      useSystemFonts: true,
+      // Node 环境没有 worker / canvas，禁用相关能力
+      disableFontFace: true,
+      isEvalSupported: false
+    }).promise
+  } catch (error) {
+    const name = (error as { name?: string })?.name
+    if (name === 'PasswordException') {
+      throw new Error('这份 PDF 有密码保护，请先取消密码或另存一份无密码的 PDF')
+    }
+    throw new Error('PDF 打不开：文件可能已损坏或不是完整的 PDF')
+  }
+
+  const total = document.numPages
+  const pages = Math.min(total, Math.max(1, maxPages))
+  const collected: string[] = []
+  for (let pageNumber = 1; pageNumber <= pages; pageNumber += 1) {
+    try {
+      const page = await document.getPage(pageNumber)
+      const content = await page.getTextContent()
+      const line = content.items
+        .map((item) => ('str' in item ? item.str : ''))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (line) collected.push(line)
+    } catch {
+      /**
+       * 单页解析失败不应该让整份简历作废：真实简历里偶尔有嵌了坏字体的页，
+       * pdfjs 会在这一页抛，但其余页是好的。跳过并继续。
+       */
+    }
+  }
+
+  return {
+    text: collected.join('\n\n').trim(),
+    pages: total,
+    truncated: total > pages
+  }
+}
+
+async function parsePdf(filePath: string): Promise<string> {
+  const data = new Uint8Array(fs.readFileSync(filePath))
+  const { text } = await extractPdfText(data)
+  return text
 }
 
 /* ============================ 对外接口 ============================ */

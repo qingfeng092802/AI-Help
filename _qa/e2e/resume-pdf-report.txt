@@ -1,0 +1,39 @@
+隔离目录：C:\Users\15539\AppData\Local\Temp\ia-resume-pdf-1796011254419
+provider=deepseek model={"deepseek":"deepseek-flash"}
+
+=== 用例 1：真实 PDF（带文字层）→ 抽取 → 分析 ===
+✓ 抽取 619ms | 524 字 | 1 页 | truncated=false
+前 120 字：陈延 · 前端开发工程师 3 年经验 ｜ 上海 ｜ 1998 年 教育背景 2019–2023 某大学 软件工程 本科 技能 TypeScript、React 18、Vue3、Vite、Webpack、Node.js（Express）、Ca
+字数是否达到分析门槛（>=150）：是
+✓ 分析 8054ms | strengths=5 gaps=4 probes=8
+定位：3 年前端，主攻 Canvas 图表与性能优化，有电商后台与监控平台经验
+anchor 命中 PDF 原文：8/8
+evidence 命中 PDF 原文：5/5
+
+--- probes ---
+1. Q: 为什么弃用 ECharts？自研渲染在坐标轴、图例、交互、无障碍这些能力上怎么补齐？
+   原句：主导图表组件库重写，从 ECharts 封装改为自研 Canvas 渲染，包体积 480KB 降到 96KB。
+   风险：若只是把绘制搬到 Canvas 而没补齐组件能力，会暴露自研深度不足，无法支撑 JD 要求的图表组件库设计。
+2. Q: 单个图表最多渲染多少数据点？帧率多少？大数据量下怎么做降采样和分层渲染？
+   原句：主导图表组件库重写，从 ECharts 封装改为自研 Canvas 渲染，包体积 480KB 降到 96KB。
+   风险：答不出数据规模与帧率指标，会暴露没有真实大规模可视化经验，与 JD 核心要求直接冲突。
+3. Q: 错误率的分母是什么？0.8% 到 0.2% 具体由哪些改动贡献，怎么归因？
+   原句：搭建前端埋点与错误上报，线上 JS 错误率从 0.8% 降到 0.2%。
+   风险：指标定义与归因说不清，会暴露监控体系只是接了个 SDK，而非自己设计的。
+--- gaps ---
+1. JD 要求 5 年以上前端经验，简历只有 3 年 → 如实说明 3 年经验，但强调在图表组件库重写与性能优化上承担的是高级职责，并用包体积和错误率两个量化结果作支撑。
+2. JD 要求熟悉 WebGL，简历只写了解基础 → 承认 WebGL 只停留在基础理解，主战场是 Canvas 2D；说明若有 WebGL 场景会先从着色器与批渲染入手补齐。
+3. JD 要求大规模数据可视化经验，简历未体现数据规模 → 补充说明图表承载的数据点量级、渲染帧率与降采样策略，若没有真实大规模场景则如实说明边界。
+4. JD 提到 Node.js 服务端经验优先，简历只列 Express 技能、无项目 → 说明 Node.js 仅做过工具或接口层的小规模使用，未承担过服务端项目，不虚报。
+
+=== 用例 2：扫描件（无文字层）===
+✓ 已拦截：Error invoking remote method 'resume:extractPdf': Error: 这份 PDF 里没有可提取的文字，可能是扫描件或图片版简历。请粘贴文本，或换一份带文字层的 PDF。
+
+=== 用例 3：损坏文件 ===
+✓ 已拦截：Error invoking remote method 'resume:extractPdf': Error: PDF 打不开：文件可能已损坏或不是完整的 PDF
+
+=== 用例 4：加密 PDF ===
+✓ 已拦截：Error invoking remote method 'resume:extractPdf': Error: 这份 PDF 有密码保护，请先取消密码或另存一份无密码的 PDF
+
+=== 用例 5：非 PDF（把 txt 改名）===
+✓ 已拦截：Error invoking remote method 'resume:extractPdf': Error: 这不是 PDF 文件（文件头对不上），请确认后缀与实际格式一致

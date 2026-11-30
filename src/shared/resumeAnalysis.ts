@@ -13,6 +13,17 @@
  * 200 会把这类用户直接挡在门外，而 150 字已经足够判断出主攻方向和几个明显缺口。
  */
 export const RESUME_MIN_CHARS = 150
+
+/** 单份简历 PDF 的大小上限：带图的简历一般 1–3MB，15MB 已经足够宽容 */
+export const RESUME_PDF_MAX_BYTES = 15 * 1024 * 1024
+
+/**
+ * 抽出的文本少于这个字数就当作「没有文字层」。
+ *
+ * 扫描件（图片版简历）能正常打开但一个字都抽不出来；
+ * 有些排版工具会把正文转成图形，只留下页眉页码。两种情况都不能拿去分析。
+ */
+export const RESUME_MIN_TEXT_CHARS = 20
 export const ANALYSIS_STRENGTH_MAX = 5
 export const ANALYSIS_GAP_MAX = 4
 export const ANALYSIS_PROBE_MAX = 8

@@ -77,7 +77,10 @@ const api = {
     generateIntro: (payload: { jd?: string; resume?: string; activeKBIds?: string[] }) =>
       invoke('ai:generateIntro', payload),
     analyzeResume: (payload: { resume?: string; jd?: string; role?: string }) =>
-      invoke('ai:analyzeResume', payload)
+      invoke('ai:analyzeResume', payload),
+    /** 简历 PDF → 纯文本（字节走 IPC，不依赖文件路径：Electron 已移除 File.path） */
+    extractResumePdf: (payload: { name: string; data: Uint8Array }) =>
+      invoke('resume:extractPdf', payload)
   },
 
   /* ------------------------------ 知识库 ------------------------------ */
