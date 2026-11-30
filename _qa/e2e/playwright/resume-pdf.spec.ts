@@ -84,6 +84,10 @@ test('上传 PDF 简历：抽字填入文本框，再分析出三块结果', asy
   await expect(panel).toContainText('会被追问的地方 · 1')
   await expect(panel).toContainText('相对 JD 的缺口 · 1')
   await expect(panel).toContainText('站得住的强项 · 1')
+
+  // 留一张证据图：抽取信息行 + 三块结果
+  await panel.locator('h2').scrollIntoViewIfNeeded()
+  await main.screenshot({ path: '_qa/e2e/shots/ui-resume-pdf.png' })
 })
 
 test('扫描件 PDF：报明确的错，且不覆盖已经填好的简历', async () => {
