@@ -10,6 +10,26 @@ const ANSWER_FILTER_LABELS: Record<string, string> = {
 }
 
 /**
+ * 提示板页的热键清单：`[按键, 说明]`。
+ *
+ * 提到模块顶层是为了让下面能排成远端 v1.3.0「快捷键设置」那种两列表格
+ * （`Views/SettingsView.xaml:269-296` 的 Action / Shortcut），
+ * 文字与原内联数组一字不差，只是排版换了。
+ */
+const HOTKEYS: Array<[string, string]> = [
+  ['Ctrl+Enter', '收起 / 展开（收起后是一个透明小圆环，点它或再按一次即可展开）'],
+  ['Alt+X', '静默中止：掐断正在生成的答案，留一句收尾垫话'],
+  ['Alt+E / Alt+Shift+E', '极速纠偏：说错了口头改一句（如「其实是 Codex」），回车即按你的实际口述重刷这一题'],
+  ['Alt+1', '嘴瓢急救 · 防AI质疑（静态卡，零延迟）'],
+  ['Alt+2', '嘴瓢急救 · 交互细节（静态卡，零延迟）'],
+  ['Alt+3', '嘴瓢急救 · 前端架构（静态卡，零延迟）'],
+  ['Alt+4', '嘴瓢急救 · 极简重述（把屏幕上这段压成 ≤50 字）'],
+  ['Alt+Shift+R', '换角度重答'],
+  ['Alt+Shift+D', '展开技术细节'],
+  ['Alt+Shift+M / S / X', '麦克风 / 系统音频 / 静音（设置页可改）']
+]
+
+/**
  * 提示板（悬浮板）专用页。
  *
  * 为什么单独一项：这两项在面试用得最多，也最容易出问题（屏幕共享时露馅、点了没反应），
@@ -73,46 +93,44 @@ export default function OverlayPage(): JSX.Element {
   }
 
   return (
-    <>
-      <div className="mb-5">
-        <h1 className="text-lg font-semibold">提示板</h1>
-        <p className="mt-1 text-xs leading-relaxed text-app-muted">
+    // 视觉对齐远端 v1.3.0 设置页：内容列收窄居中、页标题 28px、下面一行灰字说明。
+    // 原来这里只有 `<>`，页面直接贴在窗口边上（`App.tsx:55` 的 main 没有 padding）。
+    <div className="mx-auto max-w-[820px] px-10 py-10">
+      <div className="mb-9">
+        <h1 className="text-[28px] font-semibold leading-tight">提示板</h1>
+        <p className="mt-2 text-[13px] leading-relaxed text-app-muted">
           悬浮板的显示与兼容设置。提示板本身不抢焦点（focusable: false），
-          所以下面这些都是全局热键，在会议软件里直接按就生效：
+          所以下面这些都是全局热键，在会议软件里直接按就生效。
         </p>
-        <ul className="mt-2 space-y-1 text-xs leading-relaxed text-app-muted">
-          {(
-            [
-              ['Ctrl+Enter', '收起 / 展开（收起后是一个透明小圆环，点它或再按一次即可展开）'],
-              ['Alt+X', '静默中止：掐断正在生成的答案，留一句收尾垫话'],
-              [
-                'Alt+E / Alt+Shift+E',
-                '极速纠偏：说错了口头改一句（如「其实是 Codex」），回车即按你的实际口述重刷这一题'
-              ],
-              ['Alt+1', '嘴瓢急救 · 防AI质疑（静态卡，零延迟）'],
-              ['Alt+2', '嘴瓢急救 · 交互细节（静态卡，零延迟）'],
-              ['Alt+3', '嘴瓢急救 · 前端架构（静态卡，零延迟）'],
-              ['Alt+4', '嘴瓢急救 · 极简重述（把屏幕上这段压成 ≤50 字）'],
-              ['Alt+Shift+R', '换角度重答'],
-              ['Alt+Shift+D', '展开技术细节'],
-              ['Alt+Shift+M / S / X', '麦克风 / 系统音频 / 静音（设置页可改）']
-            ] as Array<[string, string]>
-          ).map(([keys, description]) => (
-            <li key={keys} className="flex gap-2">
-              <span className="shrink-0 rounded bg-app-border/15 px-1.5 py-0.5 font-mono text-[11px] text-app-text">
-                {keys}
-              </span>
-              <span className="min-w-0">{description}</span>
-            </li>
-          ))}
-        </ul>
+      </div>
+
+      <div className="mb-9">
+        <h2 className="mb-3 px-1 text-[13px] font-semibold tracking-[0.01em] text-app-muted">
+          全局热键
+        </h2>
+        <div className="overflow-hidden rounded-[20px] border border-app-border/[0.07] bg-app-surface">
+          <table className="w-full border-collapse text-[13px]">
+            <tbody>
+              {HOTKEYS.map(([keys, description]) => (
+                <tr key={keys} className="border-b border-app-border/[0.06] last:border-b-0">
+                  <td className="px-7 py-3.5 leading-relaxed text-app-muted">{description}</td>
+                  <td className="whitespace-nowrap px-7 py-3.5 text-right align-top">
+                    <span className="rounded-md bg-app-border/[0.14] px-2 py-1 font-mono text-[12px] text-app-text">
+                      {keys}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <Section title="当前状态">
         <Field label="提示板是否显示">
           <div className="flex items-center gap-3">
             <Toggle on={overlayVisible} onChange={() => void toggleVisible()} label="切换提示板显示" />
-            <span className="text-xs text-app-muted">{overlayVisible ? '已显示' : '已隐藏'}</span>
+            <span className="text-[13px] text-app-muted">{overlayVisible ? '已显示' : '已隐藏'}</span>
           </div>
         </Field>
       </Section>
@@ -131,7 +149,7 @@ export default function OverlayPage(): JSX.Element {
               onChange={() => void toggleContentProtection()}
               label="切换屏幕共享隐藏"
             />
-            <span className="text-xs text-app-muted">
+            <span className="text-[13px] text-app-muted">
               {settings.hiddenFromScreenCapture ? '已开启（共享时看不到）' : '已关闭（共享时可见）'}
             </span>
           </div>
@@ -153,7 +171,7 @@ export default function OverlayPage(): JSX.Element {
               onChange={() => void toggleSpeakerGating()}
               label="切换说话人判定"
             />
-            <span className="text-xs text-app-muted">
+            <span className="text-[13px] text-app-muted">
               {settings.speakerGating
                 ? '已开启（自己的话不触发）'
                 : '已关闭（所有转写都按问题处理）'}
@@ -166,7 +184,9 @@ export default function OverlayPage(): JSX.Element {
         >
           <div className="flex items-center gap-3">
             <select
-              className="rounded-md border border-app-border bg-app-panel px-2 py-1 text-sm"
+              // 原来是 `bg-app-panel`——tailwind 的 app 色板里没有 panel，
+              // 这个 class 从来没生成过，暗色下 select 一直是浏览器默认白底。
+              className="h-10 rounded-xl border border-app-border/50 bg-app-surface-2 px-3 text-[14px] text-app-text"
               value={settings.answerFilterLevel}
               onChange={(event) => void changeAnswerFilter(event.target.value)}
               aria-label="自答内容过滤档位"
@@ -176,7 +196,7 @@ export default function OverlayPage(): JSX.Element {
               <option value="standard">标准（推荐）</option>
               <option value="strict">严格</option>
             </select>
-            <span className="text-xs text-app-muted">
+            <span className="text-[13px] text-app-muted">
               {settings.answerFilterLevel === 'off'
                 ? '所有转写都按问题处理'
                 : '自己的话不触发回答'}
@@ -199,17 +219,17 @@ export default function OverlayPage(): JSX.Element {
               onChange={() => void toggleOpaque()}
               label="切换兼容模式"
             />
-            <span className="text-xs text-app-muted">
+            <span className="text-[13px] text-app-muted">
               {settings.overlayOpaque ? '已开启（不透明）' : '已关闭（透明）'}
             </span>
           </div>
         </Field>
       </Section>
 
-      <p className="text-[11px] leading-relaxed text-app-muted">
+      <p className="text-[13px] leading-relaxed text-app-muted">
         字号、不透明度、宽高、静音判定时长与语音源快捷键，在左侧「设置 → 提示板」里。
       </p>
-    </>
+    </div>
   )
 }
 

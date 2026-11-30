@@ -14,7 +14,7 @@ import {
 import { PROVIDERS } from '@shared/providers'
 import { AI_PROVIDER_ORDER } from '@shared/types'
 import type { AIProvider, ASRProvider, AppSettings, SearchProvider } from '@shared/types'
-import { Field, Section } from '../components/SettingsSection'
+import { Field, Row, Section } from '../components/SettingsSection'
 import { useAppStore } from '../lib/store'
 import { useDraftValue } from '../lib/useDraftValue'
 import {
@@ -430,8 +430,15 @@ export default function SettingsPage(): JSX.Element {
   }
 
   return (
-    <div className="mx-auto max-w-[760px] px-8 py-9">
-      <h1 className="mb-6 text-2xl font-semibold">设置</h1>
+    <div className="mx-auto max-w-[820px] px-10 py-10">
+      {/* 视觉对齐远端 v1.3.0：页标题更大、下面一行灰字说明这页管什么，
+          正文区更宽、分组间距更松。功能与入口一个没动。 */}
+      <div className="mb-9">
+        <h1 className="text-[28px] font-semibold leading-tight">设置</h1>
+        <p className="mt-2 text-[13px] leading-relaxed text-app-muted">
+          外观、接口与数据存储。改动即时保存。
+        </p>
+      </div>
 
       {/* 外观 */}
       <Section title="外观">
@@ -441,7 +448,7 @@ export default function SettingsPage(): JSX.Element {
             AI 报错）是在主进程生成后经 IPC 送来的，逐页替换是大改造。
             在真正接入之前，这里**禁用**开关并写明原因，避免给出「切了就会变英文」的
             虚假预期。设置项 language 仍保留在 schema 中（前向兼容，无需迁移）。 */}
-        <Field
+        <Row
           label="界面语言"
           hint="暂未生效：界面文案目前固定为简体中文。多语言需要把各页面文案与主进程返回的提示统一改为查表，属于独立改造，尚未接入。"
         >
@@ -465,8 +472,8 @@ export default function SettingsPage(): JSX.Element {
               </button>
             ))}
           </div>
-        </Field>
-        <Field label="主题">
+        </Row>
+        <Row label="主题">
           <div className="segmented">
             {(
               [
@@ -486,7 +493,7 @@ export default function SettingsPage(): JSX.Element {
               </button>
             ))}
           </div>
-        </Field>
+        </Row>
       </Section>
 
       {/* API 配置 */}
@@ -508,10 +515,10 @@ export default function SettingsPage(): JSX.Element {
               </button>
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-app-muted">{meta.help}</p>
+          <p className="mt-2 text-[13px] text-app-muted">{meta.help}</p>
         </Field>
 
-        <Field
+        <Row
           label="当前模型"
           hint="可以直接输入。下拉里只是常见模型，聚合平台（超算互联网等）的模型名往往带后缀，例如 DeepSeek-V4.1-Flash-1017-Event。"
         >
@@ -524,7 +531,7 @@ export default function SettingsPage(): JSX.Element {
             输入框仍可编辑，点条目时又能自动补全。
           */}
           <input
-            className="input"
+            className="input w-[320px]"
             list="api-model-options"
             value={apiModelDraft.value}
             onChange={(event) => apiModelDraft.setValue(event.target.value)}
@@ -536,18 +543,18 @@ export default function SettingsPage(): JSX.Element {
               <option key={model} value={model} />
             ))}
           </datalist>
-        </Field>
+        </Row>
 
-        <Field label="API 地址">
+        <Row label="API 地址">
           <input
-            className="input"
+            className="input w-[320px]"
             value={apiURLDraft.value}
             onChange={(event) => apiURLDraft.setValue(event.target.value)}
             onBlur={apiURLDraft.flush}
           />
-        </Field>
+        </Row>
 
-        <Field
+        <Row
           label="API Key"
           hint={
             settings.apiKeyMasked[provider]
@@ -559,7 +566,7 @@ export default function SettingsPage(): JSX.Element {
         >
           <div className="flex gap-2">
             <input
-              className="input"
+              className="input w-[260px]"
               type="password"
               placeholder="粘贴 API Key 后点击保存"
               value={apiKeyInput}
@@ -577,16 +584,18 @@ export default function SettingsPage(): JSX.Element {
               保存
             </button>
           </div>
-        </Field>
+        </Row>
 
-        <button
-          type="button"
-          className="btn-secondary w-full"
-          disabled={testing === 'ai'}
-          onClick={testAI}
-        >
-          {testing === 'ai' ? '测试中…' : '测试连接'}
-        </button>
+        <Row label="连接测试" hint="用当前地址、模型与 Key 发一个小请求，确认能通。">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={testing === 'ai'}
+            onClick={testAI}
+          >
+            {testing === 'ai' ? '测试中…' : '测试连接'}
+          </button>
+        </Row>
       </Section>
 
       {/**
@@ -598,7 +607,10 @@ export default function SettingsPage(): JSX.Element {
         title="联网搜索"
         description="只用于「公司调研」，答题时不联网（答题走知识库 + 模型自身知识）"
       >
-        <Field label="搜索服务">
+        <Row
+          label="搜索服务"
+          hint="DeepSeek 搜索 ¥5 / 千次，一次公司调研约 ¥0.03（6 条结果算 6 次）。失败、无结果、超时都不计费。"
+        >
           <div className="segmented">
             {(
               [
@@ -617,13 +629,9 @@ export default function SettingsPage(): JSX.Element {
               </button>
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-app-muted">
-            DeepSeek 搜索 ¥5 / 千次，一次公司调研约 ¥0.03（6 条结果算 6 次）。
-            失败、无结果、超时都不计费。
-          </p>
-        </Field>
+        </Row>
 
-        <Field
+        <Row
           label="搜索 API Key"
           hint={
             settings.searchKeyMasked
@@ -635,7 +643,7 @@ export default function SettingsPage(): JSX.Element {
         >
           <div className="flex gap-2">
             <input
-              className="input"
+              className="input w-[260px]"
               type="password"
               placeholder="粘贴 Key 后点击保存（可留空复用模型 Key）"
               value={searchKeyInput}
@@ -653,7 +661,7 @@ export default function SettingsPage(): JSX.Element {
               保存
             </button>
           </div>
-        </Field>
+        </Row>
       </Section>
 
       {/* 语音识别 */}
@@ -661,7 +669,7 @@ export default function SettingsPage(): JSX.Element {
         title="语音识别"
         description="可在豆包流式识别与 Whisper 之间选择，前者延迟更低，后者对专有名词更宽容"
       >
-        <Field label="识别服务">
+        <Row label="识别服务">
           <div className="segmented">
             {(
               [
@@ -680,18 +688,18 @@ export default function SettingsPage(): JSX.Element {
               </button>
             ))}
           </div>
-        </Field>
+        </Row>
 
-        <Field label="识别语言">
+        <Row label="识别语言">
           <select
-            className="input"
+            className="input w-[220px]"
             value={settings.asrLanguage}
             onChange={(event) => void patch({ asrLanguage: event.target.value })}
           >
             <option value="zh-CN">中文（普通话）</option>
             <option value="en-US">English</option>
           </select>
-        </Field>
+        </Row>
 
         {settings.asrProvider === 'volcano' ? (
           <>
@@ -699,7 +707,7 @@ export default function SettingsPage(): JSX.Element {
                 实测过——从新控制台开通的服务，授权只认 API Key；用旧版
                 App ID + Access Token 去打，即使控制台显示「已开通」也会
                 返回 load grant not found。所以两者都填时以 API Key 为准。 */}
-            <Field
+            <Row
               label="API Key（推荐）"
               hint={
                 asrMasks['asr-volcano-api-key']
@@ -708,30 +716,30 @@ export default function SettingsPage(): JSX.Element {
               }
             >
               <input
-                className="input"
+                className="input w-[260px]"
                 type="password"
                 placeholder="新控制台的 API Key"
                 value={volcanoApiKey}
                 onChange={(event) => setVolcanoApiKey(event.target.value)}
               />
-            </Field>
-            <Field label="App ID（旧版控制台，可选）">
+            </Row>
+            <Row label="App ID（旧版控制台，可选）">
               <input
-                className="input"
+                className="input w-[260px]"
                 placeholder="旧版控制台「应用管理」里的 App ID"
                 value={volcanoAppId}
                 onChange={(event) => setVolcanoAppId(event.target.value)}
               />
-            </Field>
-            <Field label="Access Token（旧版控制台，可选）">
+            </Row>
+            <Row label="Access Token（旧版控制台，可选）">
               <input
-                className="input"
+                className="input w-[260px]"
                 type="password"
                 placeholder="旧版控制台的 Access Token"
                 value={volcanoToken}
                 onChange={(event) => setVolcanoToken(event.target.value)}
               />
-            </Field>
+            </Row>
             <Field
               label="资源 ID"
               hint="需与控制台开通的套餐一致，否则握手会失败。推荐 2.0 小时版（seedasr）。"
@@ -755,15 +763,17 @@ export default function SettingsPage(): JSX.Element {
                 </option>
               </select>
             </Field>
-            <button type="button" className="btn-secondary mb-3 w-full" onClick={saveVolcano}>
-              保存豆包语音凭证
-            </button>
+            <Row label="保存">
+              <button type="button" className="btn-secondary" onClick={saveVolcano}>
+                保存豆包语音凭证
+              </button>
+            </Row>
 
             {/* 接入前必读：把最高频的两个坑提前说清楚。
                 ① 开错服务类型（录音文件 vs 流式）
                 ② 用错鉴权方式（App ID + Access Token vs API Key）
                 这两个都真实踩过，且报错都只是一句笼统的 401。 */}
-            <div className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed">
+            <div className="my-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-[13px] leading-relaxed">
               <div className="mb-1 font-semibold text-amber-200">接入三步</div>
               <ol className="list-decimal space-y-1 pl-4 text-amber-100/90">
                 <li>
@@ -783,23 +793,23 @@ export default function SettingsPage(): JSX.Element {
           </>
         ) : (
           <>
-            <Field label="Whisper API 地址">
+            <Row label="Whisper API 地址">
               <input
-                className="input"
+                className="input w-[320px]"
                 value={whisperURLDraft.value}
                 onChange={(event) => whisperURLDraft.setValue(event.target.value)}
                 onBlur={whisperURLDraft.flush}
               />
-            </Field>
-            <Field label="Whisper 模型">
+            </Row>
+            <Row label="Whisper 模型">
               <input
-                className="input"
+                className="input w-[320px]"
                 value={whisperModelDraft.value}
                 onChange={(event) => whisperModelDraft.setValue(event.target.value)}
                 onBlur={whisperModelDraft.flush}
               />
-            </Field>
-            <Field
+            </Row>
+            <Row
               label="Whisper API Key"
               hint={
                 asrMasks['asr-whisper-api-key']
@@ -807,23 +817,21 @@ export default function SettingsPage(): JSX.Element {
                   : undefined
               }
             >
-              <div className="flex gap-2">
-                <input
-                  className="input"
-                  type="password"
-                  value={whisperKey}
-                  onChange={(event) => setWhisperKey(event.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn-secondary shrink-0"
-                  disabled={!whisperKey.trim()}
-                  onClick={saveWhisperKey}
-                >
-                  保存
-                </button>
-              </div>
-            </Field>
+              <input
+                className="input w-[260px]"
+                type="password"
+                value={whisperKey}
+                onChange={(event) => setWhisperKey(event.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-secondary shrink-0"
+                disabled={!whisperKey.trim()}
+                onClick={saveWhisperKey}
+              >
+                保存
+              </button>
+            </Row>
           </>
         )}
 
@@ -841,7 +849,7 @@ export default function SettingsPage(): JSX.Element {
             onBlur={hotwordsDraft.flush}
           />
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="text-xs text-app-muted">一键填入：</span>
+            <span className="text-[13px] text-app-muted">一键填入：</span>
             {HOTWORD_PRESETS.map((preset) => (
               <button
                 key={preset.id}
@@ -882,7 +890,7 @@ export default function SettingsPage(): JSX.Element {
                 const tokens =
                   pairs.reduce((sum, p) => sum + estimateHotwordTokens([p.from, p.to]) + 1, 0)
                 return (
-                  <div className="mt-2 text-xs leading-relaxed text-app-muted">
+                  <div className="mt-2 text-[13px] leading-relaxed text-app-muted">
                     <div>
                       已解析 <span className="font-medium text-app-text">{pairs.length}</span>{' '}
                       条纠正，估算占用{' '}
@@ -898,18 +906,20 @@ export default function SettingsPage(): JSX.Element {
           </>
         )}
 
-        <button
-          type="button"
-          className="btn-secondary w-full"
-          disabled={testing === 'asr'}
-          onClick={testASR}
-        >
-          {testing === 'asr' ? '测试中…' : '测试语音识别连接'}
-        </button>
+        <Row label="连接测试">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={testing === 'asr'}
+            onClick={testASR}
+          >
+            {testing === 'asr' ? '测试中…' : '测试语音识别连接'}
+          </button>
+        </Row>
 
         {asrTestResult && (
           <div
-            className={`mt-2 rounded-xl border px-3 py-2.5 text-xs leading-relaxed text-app-text ${
+            className={`my-4 rounded-xl border px-4 py-3 text-[13px] leading-relaxed text-app-text ${
               asrTestResult.ok
                 ? 'border-emerald-500/30 bg-emerald-500/10'
                 : 'border-red-500/30 bg-red-500/10'
@@ -922,7 +932,7 @@ export default function SettingsPage(): JSX.Element {
 
       {/* 截图 */}
       <Section title="截图">
-        <Field label="截图模式">
+        <Row label="截图模式">
           <div className="segmented">
             {(
               [
@@ -941,12 +951,12 @@ export default function SettingsPage(): JSX.Element {
               </button>
             ))}
           </div>
-        </Field>
+        </Row>
 
-        <Field label="全局快捷键" hint="点击下方按钮后直接按下想要的组合键">
+        <Row label="全局快捷键" hint="点击右侧按钮后直接按下想要的组合键">
           <button
             type="button"
-            className={`input text-left ${recordingShortcut ? 'border-accent/50 ring-2 ring-accent/25' : ''}`}
+            className={`input w-[220px] text-left ${recordingShortcut ? 'border-accent/50 ring-2 ring-accent/25' : ''}`}
             onClick={() => setRecordingShortcut(true)}
             onKeyDown={(event) => {
               if (!recordingShortcut) return
@@ -966,14 +976,14 @@ export default function SettingsPage(): JSX.Element {
           >
             {recordingShortcut ? '请按下组合键…' : settings.screenshotShortcut}
           </button>
-        </Field>
+        </Row>
 
         {settings.screenshotRegion && (
-          <p className="text-[11px] text-app-muted">
-            当前预设区域：
-            {` ${settings.screenshotRegion.width}×${settings.screenshotRegion.height} @ (${settings.screenshotRegion.x}, ${settings.screenshotRegion.y})`}
-            （下次手动框选会覆盖它）
-          </p>
+          <Row label="当前预设区域" hint="下次手动框选会覆盖它">
+            <span className="font-mono text-[13px] text-app-muted">
+              {`${settings.screenshotRegion.width}×${settings.screenshotRegion.height} @ (${settings.screenshotRegion.x}, ${settings.screenshotRegion.y})`}
+            </span>
+          </Row>
         )}
       </Section>
 
@@ -1041,69 +1051,75 @@ export default function SettingsPage(): JSX.Element {
           </div>
         </Field>
 
-        <Field label="问题标题字号">
+        <Row label="问题标题字号" hint="题目只用来定位，建议保持偏小">
           <input
             type="range"
             min={11}
             max={20}
             step={1}
             data-testid="settings-title-font-size"
-            className="w-full"
+            className="w-[220px]"
             value={titleFontDraft.value}
             onChange={(event) => titleFontDraft.setValue(Number(event.target.value))}
             onPointerUp={titleFontDraft.flush}
             onBlur={titleFontDraft.flush}
           />
-          <div className="mt-1 text-xs text-app-muted" data-testid="settings-title-font-size-value">
-            {titleFontDraft.value} px（题目只用来定位，建议保持偏小）
-          </div>
-        </Field>
+          <span
+            className="w-14 text-right text-[13px] text-app-muted"
+            data-testid="settings-title-font-size-value"
+          >
+            {titleFontDraft.value} px
+          </span>
+        </Row>
 
-        <Field label="正文字号">
+        <Row label="正文字号">
           <input
             type="range"
             min={14}
             max={28}
             step={1}
             data-testid="settings-body-font-size"
-            className="w-full"
+            className="w-[220px]"
             value={bodyFontDraft.value}
             onChange={(event) => bodyFontDraft.setValue(Number(event.target.value))}
             onPointerUp={bodyFontDraft.flush}
             onBlur={bodyFontDraft.flush}
           />
-          <div className="mt-1 text-xs text-app-muted" data-testid="settings-body-font-size-value">
+          <span
+            className="w-14 text-right text-[13px] text-app-muted"
+            data-testid="settings-body-font-size-value"
+          >
             {bodyFontDraft.value} px
-          </div>
-        </Field>
+          </span>
+        </Row>
 
-        <Field label="不透明度">
+        <Row label="不透明度">
           <input
             type="range"
             min={0.5}
             max={1}
             step={0.02}
-            className="w-full"
+            className="w-[220px]"
             value={opacityDraft.value}
             onChange={(event) => opacityDraft.setValue(Number(event.target.value))}
             onPointerUp={opacityDraft.flush}
             onBlur={opacityDraft.flush}
           />
-          <div className="mt-1 text-xs text-app-muted">
+          <span className="w-14 text-right text-[13px] text-app-muted">
             {Math.round(opacityDraft.value * 100)}%
-          </div>
-        </Field>
+          </span>
+        </Row>
 
         {/* 尺寸：既能拖动提示板右下角的手柄，也能在这里精确设置。
             两者写同一份设置，滑块改动同样会立即作用到窗口上。
             窗口缩放**立即**生效（跟手），设置落库走防抖。 */}
-        <Field label="宽度" hint="也可以直接拖动提示板右下角的手柄调整">
+        <Row label="宽度" hint="也可以直接拖动提示板右下角的手柄调整">
           <input
             type="range"
             min={360}
             max={1100}
             step={10}
-            className="w-full"
+            className="w-[220px]"
             value={overlayWidthDraft.value}
             onChange={(event) => {
               const width = Number(event.target.value)
@@ -1113,16 +1129,18 @@ export default function SettingsPage(): JSX.Element {
             onPointerUp={overlayWidthDraft.flush}
             onBlur={overlayWidthDraft.flush}
           />
-          <div className="mt-1 text-xs text-app-muted">{overlayWidthDraft.value} px</div>
-        </Field>
+          <span className="w-14 text-right text-[13px] text-app-muted">
+            {overlayWidthDraft.value} px
+          </span>
+        </Row>
 
-        <Field label="高度">
+        <Row label="高度">
           <input
             type="range"
             min={160}
             max={900}
             step={10}
-            className="w-full"
+            className="w-[220px]"
             value={overlayHeightDraft.value}
             onChange={(event) => {
               const height = Number(event.target.value)
@@ -1132,157 +1150,151 @@ export default function SettingsPage(): JSX.Element {
             onPointerUp={overlayHeightDraft.flush}
             onBlur={overlayHeightDraft.flush}
           />
-          <div className="mt-1 text-xs text-app-muted">{overlayHeightDraft.value} px</div>
-        </Field>
+          <span className="w-14 text-right text-[13px] text-app-muted">
+            {overlayHeightDraft.value} px
+          </span>
+        </Row>
 
-        <button
-          type="button"
-          className="btn-secondary mb-3"
-          onClick={() => {
-            // 先覆盖本地草稿再立即落库：否则「拖过滑块 → 点恢复默认」时，
-            // 滑块那次抖动提交会在防抖到期后用旧尺寸把 620×260 覆盖掉。
-            overlayWidthDraft.setValue(620)
-            overlayHeightDraft.setValue(260)
-            overlayWidthDraft.flush()
-            overlayHeightDraft.flush()
-            void window.api.overlay.resizeTo(620, 260)
-            showToast('提示板尺寸已恢复默认', 'success')
-          }}
-        >
-          恢复默认尺寸（620 × 260）
-        </button>
+        <Row label="尺寸重置">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              // 先覆盖本地草稿再立即落库：否则「拖过滑块 → 点恢复默认」时，
+              // 滑块那次抖动提交会在防抖到期后用旧尺寸把 620×260 覆盖掉。
+              overlayWidthDraft.setValue(620)
+              overlayHeightDraft.setValue(260)
+              overlayWidthDraft.flush()
+              overlayHeightDraft.flush()
+              void window.api.overlay.resizeTo(620, 260)
+              showToast('提示板尺寸已恢复默认', 'success')
+            }}
+          >
+            恢复默认尺寸（620 × 260）
+          </button>
+        </Row>
 
-        <Field label="静音判定时长" hint="连续静音超过该时长后，提示板会显示「转写中」">
-          <div className="flex items-center gap-3">
-            <input
-              type="range"
-              min={2}
-              max={20}
-              step={1}
-              className="flex-1"
-              value={silenceDraft.value}
-              onChange={(event) => silenceDraft.setValue(Number(event.target.value))}
-              onPointerUp={silenceDraft.flush}
-              onBlur={silenceDraft.flush}
-            />
-            <span className="w-12 text-right text-xs text-app-muted">
-              {silenceDraft.value}s
-            </span>
-          </div>
-        </Field>
+        <Row label="静音判定时长" hint="连续静音超过该时长后，提示板会显示「转写中」">
+          <input
+            type="range"
+            min={2}
+            max={20}
+            step={1}
+            className="w-[220px]"
+            value={silenceDraft.value}
+            onChange={(event) => silenceDraft.setValue(Number(event.target.value))}
+            onPointerUp={silenceDraft.flush}
+            onBlur={silenceDraft.flush}
+          />
+          <span className="w-10 text-right text-[13px] text-app-muted">
+            {silenceDraft.value}s
+          </span>
+        </Row>
 
       </Section>
 
       {/* 数据存储 */}
       <Section title="数据存储">
-        <Field label="当前目录">
-          <div className="flex items-center gap-2">
-            <input className="input text-xs" readOnly value={settings.dataDir} />
-            <button
-              type="button"
-              className="btn-secondary shrink-0 px-3 text-xs"
-              onClick={() => void window.api.app.openDataDir()}
-            >
-              打开
-            </button>
-          </div>
-        </Field>
-        <div className="flex gap-2">
-          <button type="button" className="btn-secondary flex-1" onClick={changeDataDir}>
+        <Row label="当前目录" hint={settings.dataDir}>
+          <button
+            type="button"
+            className="btn-secondary shrink-0"
+            onClick={() => void window.api.app.openDataDir()}
+          >
+            打开
+          </button>
+        </Row>
+        <Row label="维护">
+          <button type="button" className="btn-secondary" onClick={changeDataDir}>
             更改目录
           </button>
-          <button type="button" className="btn-danger flex-1" onClick={clearAll}>
+          <button type="button" className="btn-danger" onClick={clearAll}>
             清空全部数据
           </button>
-        </div>
+        </Row>
       </Section>
 
       {/* 关于 */}
       <Section title="高级" description="实验性检索能力，默认关闭">
-        <Field
+        <Row
           label="大库自动检索"
           hint="资料库超过 30 条或 1.5 万字时，只挑最相关的 5 条注入（其余不进提示词）。资料少时不生效——整库注入的缓存命中率更高、也不会挑错条目。"
         >
-          <div className="flex items-center gap-3">
-            <Toggle
-              on={Boolean(settings?.kbRetrievalEnabled)}
-              onChange={() => void toggleKbRetrieval()}
-              label="切换大库自动检索"
-            />
-            <span className="text-xs text-app-muted">
-              {settings?.kbRetrievalEnabled ? '已开启' : '已关闭（默认）'}
-            </span>
-          </div>
-        </Field>
-        <Field
+          <span className="text-[13px] text-app-muted">
+            {settings?.kbRetrievalEnabled ? '已开启' : '已关闭（默认）'}
+          </span>
+          <Toggle
+            on={Boolean(settings?.kbRetrievalEnabled)}
+            onChange={() => void toggleKbRetrieval()}
+            label="切换大库自动检索"
+          />
+        </Row>
+        <Row
           label="启用深度混合检索（BM25）"
           hint="启用深度混合检索（BM25）。当常规匹配找不到资料时，通过模糊分词尝试召回。可能会引入少量无关条目。"
         >
-          <div className="flex items-center gap-3">
-            <Toggle
-              on={Boolean(settings?.enableBM25)}
-              onChange={() => void toggleBM25()}
-              label="切换深度混合检索"
-            />
-            <span className="text-xs text-app-muted">
-              {settings?.enableBM25 ? '已开启（实验性）' : '已关闭（默认）'}
-            </span>
-          </div>
-        </Field>
+          <span className="text-[13px] text-app-muted">
+            {settings?.enableBM25 ? '已开启（实验性）' : '已关闭（默认）'}
+          </span>
+          <Toggle
+            on={Boolean(settings?.enableBM25)}
+            onChange={() => void toggleBM25()}
+            label="切换深度混合检索"
+          />
+        </Row>
       </Section>
 
       <Section title="关于">
         {/* 这一页可能被共享出去（有些面试官要求共享整个屏幕），所以不写产品名。 */}
-        <p className="text-xs leading-relaxed text-app-muted">
+        <p className="mb-2 px-1 text-[13px] leading-relaxed text-app-muted">
           Notes · v{version || '—'}
           <br />
           实时面试辅助工具：语音转写 → 识别问题 → 生成口语化答案，全程在悬浮提示板里完成。
           <br />
           使用实时提示、录音、系统音频或屏幕捕获前，请确认符合面试方规则、当地法律与第三方服务条款。
         </p>
-        <Field
+        <Row
           label="检查更新"
           hint="只在你点击时检查，不会后台自动下载或重启。发现新版本后可查看更新说明，选择「稍后提醒」或「立即更新」；下载完成后仍需你确认才会重启安装。"
         >
-          <div className="flex flex-wrap items-center gap-3">
+          <span className="text-[13px] text-app-muted" data-testid="updater-status">
+            {updaterStatus}
+          </span>
+          {updater.dismissed && ['available', 'downloading', 'downloaded'].includes(updater.phase) && (
             <button
               type="button"
-              className="btn-secondary shrink-0 px-3 text-xs"
-              data-testid="check-update-button"
-              disabled={checkingForUpdate}
-              onClick={() => void checkForUpdates()}
+              className="text-[13px] text-accent underline underline-offset-2"
+              onClick={reopenUpdaterDialog}
             >
-              {checkingForUpdate ? '检查中...' : '检查更新'}
+              查看更新状态
             </button>
-            <span className="text-xs text-app-muted" data-testid="updater-status">
-              {updaterStatus}
-            </span>
-            {updater.dismissed &&
-              ['available', 'downloading', 'downloaded'].includes(updater.phase) && (
-                <button
-                  type="button"
-                  className="text-xs text-accent underline underline-offset-2"
-                  onClick={reopenUpdaterDialog}
-                >
-                  查看更新状态
-                </button>
-              )}
-          </div>
-          {checkError && <p className="mt-1.5 text-[11px] text-app-muted">{checkError}</p>}
-        </Field>
-        <Field
+          )}
+          <button
+            type="button"
+            className="btn-secondary shrink-0"
+            data-testid="check-update-button"
+            disabled={checkingForUpdate}
+            onClick={() => void checkForUpdates()}
+          >
+            {checkingForUpdate ? '检查中...' : '检查更新'}
+          </button>
+        </Row>
+        {checkError && (
+          <p className="pb-4 text-[13px] leading-relaxed text-app-muted">{checkError}</p>
+        )}
+        <Row
           label="重启应用"
           hint="完全退出当前进程并重新启动。安装了新版本之后点这里，旧进程里的界面才会换成新版（「开始/结束面试」只是换会话，不会换进程）。"
         >
           <button
             type="button"
-            className="btn-secondary shrink-0 px-3 text-xs"
+            className="btn-secondary shrink-0"
             disabled={restarting}
             onClick={() => void restartApp()}
           >
             {restarting ? '正在重启…' : '重启应用'}
           </button>
-        </Field>
+        </Row>
       </Section>
     </div>
   )

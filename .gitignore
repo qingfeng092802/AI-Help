@@ -81,3 +81,7 @@ _qa/ref-prompts/
 # （基线 baselines/*.json 与报告 reports/*.md 都是产物；要留档的结论请写进 md 文档）
 tests/prompt-eval/reports/
 tests/prompt-eval/baselines/
+
+# 本地工具目录（不参与版本控制）
+.dsh-vision-router/
+.workbuddy/
