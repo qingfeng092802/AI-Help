@@ -85,3 +85,6 @@ tests/prompt-eval/baselines/
 # 本地工具目录（不参与版本控制）
 .dsh-vision-router/
 .workbuddy/
+
+# 度量脚本的中间产物：esbuild 现 bundle 出来的可 require 版本，每次跑重生成
+.tmp/

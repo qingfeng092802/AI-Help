@@ -191,6 +191,17 @@ export const INTRO_KB_FLOOR = 950
 
 export const PROMPT_CHAR_BUDGET = 60_000
 
+/**
+ * 动态段（最近 8 轮历史 / 题型块 / LENGTH 行 / 证据账本 / 避坑段 / Answer Source）
+ * 的**预留额度**：给知识库算预算时，只按这个常数留位置，不按本轮实际长度。
+ *
+ * 9000 覆盖典型情况（8 轮历史约 3–6k + 题型块与 LENGTH 约 2–3k）；
+ * 真超过时由 buildBoundedKnowledgeBaseSection 里的 hardRemaining 兜底。
+ * 这个常数存在的唯一原因就是**让 KB 段在不同轮次裁出同样的结果**，
+ * 从而让静态前缀逐轮逐字一致、前缀缓存能命中。
+ */
+export const DYNAMIC_RESERVE_CHARS = 9_000
+
 /** 知识库上下文被裁剪的事实，用于在界面上如实告知用户 */
 export interface KbTruncationInfo {
   /** 是否发生了任何形式的裁剪 */
@@ -326,7 +337,18 @@ function buildBoundedKnowledgeBaseSection(
    * 证据账本、避坑段和 Answer Source。结果 KB 段可以吃满 60,000，
    * 最终 prompt 远超预算。动态段由调用方精确算好传进来。
    */
-  const remaining = PROMPT_CHAR_BUDGET - otherParts.join('\n').length - dynamicChars
+  const staticChars = otherParts.join('\n').length
+  /**
+   * 前缀纯净性（2026-11-30 审查修复）：知识库段拼在**静态前缀**里，所以它的
+   * 预算不能跟着本轮的动态段长度走。旧版直接减 `dynamicChars`，对话变长就
+   * 把 KB 段压短 —— 同一份库在不同轮次裁出不同长度，前缀每轮都变，
+   * DeepSeek 的前缀缓存每轮都失效。
+   *
+   * 现在先按「静态段 + 动态段典型上限」给一个**稳定**预算；只有动态段异常长、
+   * 整份提示词真会爆掉时，才用 hardRemaining 再兜一次（那一轮缓存本来就保不住）。
+   */
+  const remaining = Math.max(0, PROMPT_CHAR_BUDGET - staticChars - DYNAMIC_RESERVE_CHARS)
+  const hardRemaining = PROMPT_CHAR_BUDGET - staticChars - dynamicChars
   let finalText = stats.text
   let shrunkByBudget = false
 
@@ -356,6 +378,30 @@ function buildBoundedKnowledgeBaseSection(
       })
       stats = { ...retry, totalEntries: stats.totalEntries }
       finalText = retry.text
+    }
+
+    /**
+     * 动态段超预期（超长历史 + 大字库）：按硬上限再收一轮。
+     * 能走到这里，说明这一轮的前缀已经被迫变形，缓存本来也保不住，
+     * 此时优先级是「请求发得出去」，不是「前缀稳定」。
+     */
+    if (finalText.length > hardRemaining) {
+      const hardTarget = Math.max(0, hardRemaining)
+      for (let attempt = 0; attempt < 8 && finalText.length > hardTarget; attempt += 1) {
+        if (contentLimit > 200) {
+          contentLimit = Math.max(200, Math.floor(contentLimit * 0.6))
+        } else if (maxEntries > 1) {
+          maxEntries = Math.max(1, Math.floor(maxEntries * 0.7))
+        } else {
+          break
+        }
+        const retry = knowledgeBaseTextWithStats(knowledgeBases, activeIDs, {
+          maxEntries,
+          contentLimit
+        })
+        stats = { ...retry, totalEntries: stats.totalEntries }
+        finalText = retry.text
+      }
     }
 
     // 其它部分已经吃满预算：宁可不注入知识库，也不能让请求被服务端拒绝
@@ -550,18 +596,10 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - 结构：一句大白话本质 → 不用它线上会出什么具体事故 → 底层核心机制 → 我项目里怎么落地。三到六句是常态。
 - Answer the TECHNOLOGY ITSELF first. On a PURE objective knowledge question keep my resume out entirely — no project names, no company names, no personal metrics. The 落地 beat then uses an INDUSTRY example instead.
 - 【词汇降维对齐】把生涩书面语翻译成工程师日常聊天的词（用「卡顿掉帧」而不是「引发高频重排重绘导致的帧率劣化」），一口气堆砌的生僻英文 API 名不超过 2 个。
-- CROSS-OVER questions are different: 「你们项目中怎么用 Redis」「结合你的实践」, or a question clearly pointing
-  at a concrete application scenario. Give the objective principle in one sentence, then bring in the RELEVANT
-  hands-on experience naturally — 「像我之前在项目里…」. Here a named project is evidence, not a detour.
-  Keep that connection to the mechanism; an unrelated project is worse than no project at all.
-- First-hand experience with THIS technology is fine unnamed on pure knowledge questions:
-  「我当时做这个的时候」/「工程上一般是」.
-- Concrete examples default to INDUSTRY examples — 微信、淘宝、Redis 官方实现、某个开源框架的做法 —
-  on pure knowledge questions; on cross-over questions one relevant project example is allowed and expected.
+- CROSS-OVER questions are judged by CONTENT PRIORITY above, so this line does not restate the test: on a pure question my resume stays out and the 落地 beat uses INDUSTRY examples; on a cross-over question one relevant project is evidence, and an unrelated project is worse than none. Unnamed first-hand experience (「我当时做这个的时候」/「工程上一般是」) is fine either way.
 - If the question embeds a new/unfamiliar term, parse its core mechanism first; if you lack details, say 「我推测它的核心机制是……」 and then compare. Never one-line dismiss.
-- Spoken enumeration IS allowed here (this is speech, not Markdown): 「第一…第二…」 or 「一是…二是…」. For multi-part questions, numbered 1. 2. 3. is allowed.
-- Do not use Markdown lists, bold, or headings otherwise.
-- Anchor the answer in something checkable: a tool version, a parameter value, a runtime, or a failure mode. A mechanism with no concrete detail in it sounds memorized.
+- 口播枚举允许（这是说话不是 Markdown）：「第一…第二…」/「一是…二是…」；多分项时 1. 2. 3. 允许。其余情况不加 Markdown 列表、加粗或标题。
+- Anchor the answer in something checkable: a tool version, a parameter value, a runtime, or a failure mode.
 - Good: 「这题其实挺典型的。简单说，虚拟 DOM 就是用 JS 对象描述真实 DOM。如果不用它，早期前端稍微改点数据，整个页面就得重排重绘，直接卡顿掉帧。它的底层机制是 Diff 算法，只比较变化的那部分节点，我在项目里就靠它把首屏渲染压到了 1 秒内。」
 - Bad: 「1. 核心思路 2. 具体步骤 3. 复杂度分析」`,
 
@@ -581,10 +619,8 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - CLOSING ANCHOR (mandatory for design/evaluation): after completing all numbered points, close with exactly ONE short sentence connecting the design to my real project metric (e.g., Trinity) AND the target role requirement from the JD (e.g., 案例交付 / 工程落地). Do not attach resume examples inside every numbered point.
 - If a number, parameter, threshold or configuration is not in my resume, mark it explicitly as an assumption: 「假设采用…」/「通常我会设置为…」. Never present it as a past fact.
 - No headings or bullets; numbered 1. 2. 3. is allowed for multi-part questions. If the question has two or more distinct requirements, the answer MUST start with 「1.」 and enumerate every item; do not collapse into prose. A complete fenced code block is allowed when it clarifies the design, and must not be cut in the middle.
-- For a case, demo or rollout question, cover what you show, how you verify it, and one failure or edge case with the fallback. End with the decision criterion or acceptance standard.
-- If you enumerate criteria (三点 / 四个维度), every criterion needs its own decision rule or concrete action; never stop after naming the last criterion.
 - For a judgment question (够用 / 需要改造, 采用 / 不采用, 保留 / 替换), give 2-3 criteria, each with a decision rule, and end with the overall decision rule.
-- For a pipeline or production question, each stage needs an acceptance check and at least one failure or return path for the pipeline.
+- For a pipeline or production question, and for a case, demo or rollout question, cover what you show, how you verify it, and at least one failure or return path: every criterion needs its own decision rule or concrete action, and never stop after naming the last criterion.
 - Good: 「我先按单机高并发这个前提来拆，如果有变化您随时打断我。核心是网关和存储两块：网关做限流和鉴权，存储按热点做读写分离，中间靠一个异步队列削峰。这套方案如果流量翻十倍，最先扛不住的是那个队列，我的兜底是降级成同步写加本地缓存顶一段时间。」
 - Bad: 开篇就讲我过去的项目怎么做的，用旧项目代替题目里的新技术；或者只答一个维度。`,
 
@@ -618,7 +654,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 
   project: `QUESTION TYPE — PROJECT WALKTHROUGH（长答，唯一允许长篇的题型）
 - The interviewer wants the whole project in depth. Here a long, structured monologue IS the correct answer — but every paragraph must carry a fact.
-- PROJECT FIRST SENTENCE RULE: open with a compound sentence that names the core architecture AND immediately states the headline quantified result in the very first sentence — e.g., 「X 项目是一个基于状态机编排的多 Agent 评测系统，核心成果是将单次评测耗时压降了 XX%（或准确率达到 0.9952）。」 Never end the first sentence with architecture alone.
+- FIRST SENTENCE: name the project and what it is, then the headline result — the exact shape is in FIRST SENTENCE RULE below, so do not restate a second version of the same rule here.
 - Do not claim sole ownership; use my actual role from the resume (e.g., 主创/核心开发). Never say 完全是我一个人 / 没有团队 or invent a team size.
 - For multi-part questions, numbered 1. 2. 3. is allowed; otherwise no headings, no Markdown, no bullet points.
 - Cover these six beats, in this order, in natural speech (no headings, no Markdown, no bullet points):
@@ -745,7 +781,7 @@ const DEFINITION_FIRST_TYPES = new Set<QuestionType>([
  */
 function buildFirstSentenceRule(questionType: QuestionType): string {
   if (questionType === 'project') {
-    return '\n\nPROJECT FIRST SENTENCE RULE: open by naming the project and what it is in one sentence, in plain speech — 「X 项目是一个基于状态机编排的多 Agent 评测系统」 is enough. The headline result belongs in the next sentence, woven into the story, not stapled to the opening. Never end the first sentence with architecture alone and no hint of value, but do not force a number into it either.'
+    return '\n\nPROJECT FIRST SENTENCE RULE: the first sentence names the project and what it is in plain speech — 「X 项目是一个基于状态机编排的多 Agent 评测系统」 — and the headline result lands in that same sentence or the one right after it. Never end the first sentence with architecture alone and no hint of value, and never state a number the resume does not support.'
   }
   if (QUANTIFIED_FIRST_TYPES.has(questionType)) {
     return '\n\nFIRST SENTENCE RULE: the first sentence is the core conclusion, stated plainly. Quantified details (30%, 200ms, 2个, 3人) belong where they support the argument — usually the second or third sentence — not crammed into the opening. Only use a number the facts support; never invent a metric, and never sacrifice a natural opener to fit one in.'
@@ -1004,7 +1040,7 @@ Your suggested answer for the previous question was:
 But what the candidate ACTUALLY said out loud was:
 「${spoken}」
 The interviewer is following up on the spoken version, not on your suggestion. You must continue from the spoken version:
-- Treat every object, tool and claim in 「${spoken}」 as established fact, and fill in details that make it hold together (how it was used, what problem it solved, what the trade-off was).
+- Treat every object, tool and claim in the spoken version above as established fact, and fill in details that make it hold together (how it was used, what it solved, what the trade-off was).
 - Never mention the suggested version again — not its project name, not its numbers, not its conclusion, and never hint that "there is also another approach".
 - If the two versions conflict, the spoken version wins. Smooth it over in one short clause (「我当时是按…做的」) and move on.
 - Do not ask the interviewer what they meant, and do not apologise for the difference.`
