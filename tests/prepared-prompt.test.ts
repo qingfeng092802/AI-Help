@@ -69,8 +69,9 @@ describe('预置答案段在提示词里的位置', () => {
   it('段落排在**本轮题型的字数行**之前 —— 不然「覆盖上面的长度要求」这句就说不通', () => {
     const withPrepared = buildSystemPrompt({ ...base, preparedBlock })
     const blockAt = withPrepared.indexOf("--- Candidate's Prepared Answers ---")
-    // 固定前缀里也有一句 HARD LENGTH CAP（Follow-ups 那条），取最后一次出现 = 本轮的字数行
-    const lengthAt = withPrepared.lastIndexOf('HARD LENGTH CAP:')
+    // 固定前缀里也有一句 "HARD LENGTH CAP"（Follow-ups 那条，哈希冻结动不了），
+    // 所以这里要匹配的是按题型注入的那一行 `- LENGTH TARGET:`
+    const lengthAt = withPrepared.lastIndexOf('LENGTH TARGET:')
     expect(blockAt).toBeGreaterThan(-1)
     expect(lengthAt).toBeGreaterThan(-1)
     expect(blockAt).toBeLessThan(lengthAt)

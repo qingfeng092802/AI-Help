@@ -8,6 +8,7 @@ import {
 import {
   charBudgetForParts,
   LENGTH_INSTRUCTIONS,
+  LENGTH_TARGET_RULE,
   QUESTION_BUDGETS
 } from '../src/shared/promptTypes'
 import { ABORT_FILLER_LINE, findPanicCard } from '../src/shared/rescueCards'
@@ -153,12 +154,21 @@ describe('模块五 · 字数弹性：330 / 550 与自然收尾', () => {
     }
   })
 
-  it('LENGTH 行同步，且明确写了「不许切半句」', () => {
+  it('LENGTH 行同步，口径（目标而非硬上限）统一由 LENGTH_TARGET_RULE 承担', () => {
     expect(LENGTH_INSTRUCTIONS.technical).toContain('≤330 Chinese characters')
     expect(LENGTH_INSTRUCTIONS.design).toContain('≤550 Chinese characters')
+    // 2026-11-30：TARGET 口径从逐条字数行里抽出来，只在 LENGTH_TARGET_RULE 维护一次。
+    // 逐条仍然只写「目标是多少」，不再各自重复「软参考 / 不许切半句」。
+    expect(LENGTH_TARGET_RULE).toContain('soft reference')
+    expect(LENGTH_TARGET_RULE).toContain('never leave a sentence in half')
     for (const type of ['technical', 'design'] as const) {
-      expect(LENGTH_INSTRUCTIONS[type]).toContain('soft reference')
-      expect(LENGTH_INSTRUCTIONS[type]).toContain('cutting a sentence in half')
+      expect(LENGTH_INSTRUCTIONS[type]).toContain('- LENGTH TARGET:')
+      // 拼进提示词时，规则行在字数行**之前**——模型先读口径，再读数字
+      const built = build(type)
+      expect(built.indexOf('A LENGTH TARGET is a target')).toBeGreaterThan(-1)
+      expect(built.indexOf('A LENGTH TARGET is a target')).toBeLessThan(
+        built.indexOf(`- LENGTH TARGET: ≤${type === 'technical' ? 330 : 550}`)
+      )
     }
     expect(ROLE_AND_FORMAT).toContain('Never cut a sentence in half')
     expect(ROLE_AND_FORMAT).toContain('Every LENGTH cap below is a SOFT REFERENCE')
@@ -241,13 +251,13 @@ describe('验收 · KV Cache 静态前缀依然稳定', () => {
 
   it('本版新增的按题型内容全在动态段，没有混进静态前缀', () => {
     // FOLLOW_UP_HANDLING 里本来就有一句 "HARD LENGTH CAP"，是静态段的老内容；
-    // 要排除的是按题型注入的那一行 "- LENGTH CAP: ≤330 / ≤550"。
+    // 要排除的是按题型注入的那一行 "- LENGTH TARGET: ≤330 / ≤550"。
     expect(prefix).not.toContain('BANNED ACTIONS')
     expect(prefix).not.toContain('QUESTION TYPE —')
-    expect(prefix).not.toContain('- LENGTH CAP:')
+    expect(prefix).not.toContain('- LENGTH TARGET:')
     expect(prefix).not.toContain('CROSS-OVER questions')
     expect(basePrompt).toContain('BANNED ACTIONS')
-    expect(basePrompt).toContain('- LENGTH CAP: ≤330')
+    expect(basePrompt).toContain('- LENGTH TARGET: ≤330')
     expect(basePrompt).toContain('CROSS-OVER questions')
   })
 })

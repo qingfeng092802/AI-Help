@@ -9,6 +9,7 @@ import {
 import {
   classifyQuestionType,
   LENGTH_INSTRUCTIONS,
+  LENGTH_TARGET_RULE,
   QUESTION_BUDGETS
 } from '../src/shared/promptTypes'
 import type { KnowledgeBase } from '../src/shared/types'
@@ -68,8 +69,15 @@ describe('模块四 · 人味测试：说说你对前端性能优化的理解', 
     expect(LENGTH_INSTRUCTIONS.general).not.toContain('Aim for')
     expect(LENGTH_INSTRUCTIONS.technical).not.toContain('Aim for')
     // v2.0.24：上限是软参考，逻辑没讲完要自然收尾，不许切半句
-    expect(LENGTH_INSTRUCTIONS.technical).toContain('soft reference')
-    expect(LENGTH_INSTRUCTIONS.design).toContain('soft reference')
+    // v2.0.29：这句话从逐条字数行挪到 LENGTH_TARGET_RULE，全题型共享一份口径
+    expect(LENGTH_TARGET_RULE).toContain('soft reference')
+    expect(LENGTH_TARGET_RULE).toContain('never leave a sentence in half')
+    expect(buildSystemPrompt({
+      context: '',
+      knowledgeBases: [],
+      activeIDs: [],
+      questionType: 'technical'
+    })).toContain(LENGTH_TARGET_RULE)
   })
 
   it('系统提示词注入口语过渡、设问句与 15 字开场缓冲', () => {

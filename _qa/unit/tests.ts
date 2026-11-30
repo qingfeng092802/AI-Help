@@ -530,7 +530,7 @@ async function main(): Promise<void> {
     QUESTION_TYPE_BLOCKS.intro.includes('first sentence must carry one concrete number')
   )
   ok('寒暄题不加首句规则', !metricGreetingPrompt.includes('FIRST SENTENCE RULE'))
-  ok('LENGTH 行在动态内容之后', lengthAtEnd.lastIndexOf('- LENGTH CAP:') > lengthAtEnd.lastIndexOf('Selected Knowledge Bases'), String(lengthAtEnd.lastIndexOf('- LENGTH CAP:')))
+  ok('LENGTH 行在动态内容之后', lengthAtEnd.lastIndexOf('- LENGTH TARGET:') > lengthAtEnd.lastIndexOf('Selected Knowledge Bases'), String(lengthAtEnd.lastIndexOf('- LENGTH TARGET:')))
   ok('历史格式未被附录破坏', withHistory.includes('Interviewer: Q4') && withHistory.includes('My previous answer: A4'))
 
   console.log('\n==================== D. 火山 corpus 序列化不变量 ====================')
@@ -2208,7 +2208,7 @@ async function main(): Promise<void> {
   ok('technical 仍禁止 Markdown 列表', technicalPrompt.includes('NEVER use Markdown'))
   ok(
     '字数行排在题型分支之后',
-    technicalPrompt.lastIndexOf('LENGTH CAP') > technicalPrompt.indexOf('QUESTION TYPE — TECHNICAL')
+    technicalPrompt.lastIndexOf('LENGTH TARGET') > technicalPrompt.indexOf('QUESTION TYPE — TECHNICAL')
   )
   ok(
     '默认题型为 general',
@@ -3560,7 +3560,7 @@ kind: interview-tips
   )
   ok(
     '注入链路：避坑段落在 LENGTH 之后',
-    tipPrompt.indexOf('Built-in Interview Playbook') > tipPrompt.indexOf('- HARD LENGTH CAP:'),
+    tipPrompt.indexOf('Built-in Interview Playbook') > tipPrompt.indexOf('- LENGTH TARGET:'),
     String(tipPrompt.indexOf('Built-in Interview Playbook'))
   )
   ok(

@@ -11,6 +11,7 @@ import {
   hasParentheticalPartList,
   HR_DAILY_MAX_CHARS,
   LENGTH_INSTRUCTIONS,
+  LENGTH_TARGET_RULE,
   QUESTION_BUDGETS,
   TECH_DEEP_MAX_CHARS
 } from '../../shared/promptTypes'
@@ -1231,7 +1232,7 @@ export function buildSystemPrompt(params: {
       (questionType === 'intro'
         ? ` This is a self-introduction: the entry may be shorter than the four beats below require, so extend it with real material from my resume rather than restating the entry.`
         : '')
-    : LENGTH_INSTRUCTIONS[questionType] ?? LENGTH_INSTRUCTIONS.general
+    : `${LENGTH_TARGET_RULE}\n${LENGTH_INSTRUCTIONS[questionType] ?? LENGTH_INSTRUCTIONS.general}`
 
   /** 环节分档优先于题型预算、追问预算与知识库下限：它才是这轮真实语速的约束 */
   const lengthLine = registerLine ?? baseLengthLine
@@ -1325,7 +1326,7 @@ export function buildSystemPrompt(params: {
    *
    * **位置：动态段最前，紧跟在历史之后。**
    *
-   * 为什么不放在题型块之后：题型块里带着 `HARD LENGTH CAP`（技术题 180 字），
+   * 为什么不放在题型块之后：题型块里带着字数压制（技术题 330 字），
    * 而预置稿动辄四五百字。原版实测过这个坑——把「照稿说」放在长度行之后，
    * 模型会优先服从更近、更具体的那句，把稿子压成摘要。段落自己的
    * HOW TO USE 里写了「this overrides the length and style guidance above」，
@@ -1593,7 +1594,25 @@ function buildMultiPartDirective(rawText: string, questionType: QuestionType): s
         `(STAR / three beats / one story). Do not merge the parts into prose. ` +
         `Keep each point short and spoken — this is still a live interview, not a written memo.\n`
       : ''
-  return `\n\nREQUIRED PARTS — this question explicitly contains ${parts.length} items. ` +
+  /**
+   * 连问拦截：3 项以上时，先把「分诊优先」写在编号指令**前面**。
+   *
+   * 2026-11-30 审查发现 `ROLE_AND_FORMAT` 里那句「three or more questions →
+   * 首问详答、其余每项 ≤50 字，this rule wins over MULTI-PART COVERAGE」
+   * 在实战里被本段架空：system prompt 那句在几万 token 之外，而本段贴在
+   * user message 末尾、离题目最近，且无条件要求「每点 1–2 句」——模型照近的做，
+   * 三个问题就写成了三个小段落。
+   *
+   * 只在 3 项以上加：2 项时「首问详答 + 其余 ≤50 字」本身不成立，
+   * 写了反而给模型一条无法执行的规则。
+   */
+  const rapidFireGuard =
+    parts.length >= 3
+      ? `【连问拦截】这是 ${parts.length} 个问题，达到连问门槛：ROLE_AND_FORMAT 里的分诊策略是最高优先级 —— 第一个问题详答，其余每个 ≤50 字。` +
+        `本段的 1./2./3. 编号规则自动降级为短句陈述，不是三篇小作文。\n`
+      : ''
+  return `\n\n${rapidFireGuard}` +
+    `REQUIRED PARTS — this question explicitly contains ${parts.length} items. ` +
     `Produce exactly ${parts.length} numbered points, in this order:\n${skeleton}\n\n` +
     `MANDATORY FORMAT:\n` +
     /**
