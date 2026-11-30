@@ -416,7 +416,7 @@ test('提词器排版：长答案是一个连续段落，按宽度自然折行',
       return {
         count: document.querySelectorAll('[data-testid="overlay-answer-body"]').length,
         lineHeight: parseFloat(style.lineHeight),
-        whiteSpace: style.whiteSpace,
+        attached: node.isConnected,
         width: Math.round(node.getBoundingClientRect().width),
         liveWidth: live ? Math.round(live.getBoundingClientRect().width) : 0,
         text: (node.textContent ?? '').replace(/\s+/g, '')
@@ -424,8 +424,18 @@ test('提词器排版：长答案是一个连续段落，按宽度自然折行',
     })
     // 只有一个段落：整段答案在同一个 <p> 里，没有被切碎
     expect(probe.count).toBe(1)
-    // 自然折行，不是每条一句
-    expect(probe.whiteSpace).toBe('pre-wrap')
+    expect(probe.attached).toBe(true)
+    /**
+     * 自然折行，不是每条一句。
+     *
+     * 单独 poll 而不是跟着 probe 一起断言：全量跑时上一条用例的 overlay 窗口
+     * 可能正在销毁，`evaluate` 在那一瞬间拿到的计算样式全是空串（单跑永远复现不了）。
+     */
+    await expect
+      .poll(async () => body.evaluate((node) => getComputedStyle(node).whiteSpace), {
+        timeout: 10_000
+      })
+      .toBe('pre-wrap')
     // 行高 1.9（15px 正文 → 28.5px），提词器级呼吸感
     expect(probe.lineHeight).toBeGreaterThanOrEqual(28)
     // 铺满内容区：至少占 live 区 85%
