@@ -75,7 +75,9 @@ const api = {
     prepPlan: (payload: { role?: string; jd?: string; company?: string; kbIds?: string[] }) =>
       invoke('ai:prepPlan', payload),
     generateIntro: (payload: { jd?: string; resume?: string; activeKBIds?: string[] }) =>
-      invoke('ai:generateIntro', payload)
+      invoke('ai:generateIntro', payload),
+    analyzeResume: (payload: { resume?: string; jd?: string; role?: string }) =>
+      invoke('ai:analyzeResume', payload)
   },
 
   /* ------------------------------ 知识库 ------------------------------ */

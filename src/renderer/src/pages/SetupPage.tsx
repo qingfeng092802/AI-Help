@@ -4,6 +4,7 @@ import { selectActiveSession } from '@shared/sessions'
 import { buildInterviewContext } from '../lib/context'
 import Markdown from '../components/Markdown'
 import { mergeHotwordLines } from '@shared/prepPlan'
+import { evidenceFoundInResume, type ResumeAnalysis } from '@shared/resumeAnalysis'
 import type { PresetSummary } from '@shared/presets'
 
 interface KnowledgeRowProps {
@@ -82,6 +83,8 @@ export default function SetupPage(): JSX.Element {
   const [presetsLoaded, setPresetsLoaded] = useState(false)
   const [generatingIntro, setGeneratingIntro] = useState(false)
   const [introResult, setIntroResult] = useState('')
+  const [analyzingResume, setAnalyzingResume] = useState(false)
+  const [resumeAnalysis, setResumeAnalysis] = useState<ResumeAnalysis | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -186,6 +189,38 @@ export default function SetupPage(): JSX.Element {
       showToast(error instanceof Error ? error.message : '生成失败', 'error')
     } finally {
       setGeneratingIntro(false)
+    }
+  }
+
+  /**
+   * 简历分析：只读简历与 JD，结果不写库。
+   *
+   * 与「一键备战」刻意分开——备战是给答案，这里是找软肋。不自动写知识库，
+   * 因为「分析结论」和「用户认可的资料」是两回事，混进去会污染答题引用。
+   */
+  const analyzeResume = async (): Promise<void> => {
+    if (!draft.resume.trim()) {
+      showToast('请先填写候选人简历', 'error')
+      return
+    }
+    setAnalyzingResume(true)
+    try {
+      const result = (await window.api.ai.analyzeResume({
+        resume: draft.resume,
+        jd: draft.jd,
+        role: draft.role
+      })) as ResumeAnalysis
+      setResumeAnalysis({
+        positioning: result.positioning,
+        strengths: result.strengths ?? [],
+        gaps: result.gaps ?? [],
+        probes: result.probes ?? []
+      })
+      showToast('简历分析完成，结论在下方')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '简历分析失败', 'error')
+    } finally {
+      setAnalyzingResume(false)
     }
   }
 
@@ -311,7 +346,18 @@ export default function SetupPage(): JSX.Element {
           />
         </div>
         <div className="mt-4">
-          <label className="label">候选人简历</label>
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <label className="label mb-0">候选人简历</label>
+            <button
+              type="button"
+              className="btn-secondary h-8 px-3 text-xs"
+              data-testid="setup-analyze-resume"
+              disabled={analyzingResume}
+              onClick={() => void analyzeResume()}
+            >
+              {analyzingResume ? '正在分析…' : '分析简历'}
+            </button>
+          </div>
           <textarea
             className="input min-h-[132px]"
             data-testid="setup-resume"
@@ -319,8 +365,109 @@ export default function SetupPage(): JSX.Element {
             value={draft.resume}
             onChange={(event) => patchDraft({ resume: event.target.value })}
           />
+          <p className="mt-1.5 text-[11px] leading-relaxed text-app-muted">
+            分析只读这份简历与上面的 JD，结论不写进知识库。它找的是「会被追问答不上来」的地方，不是夸你。
+          </p>
         </div>
       </section>
+
+      {/* 简历分析结果：只展示，不写库 */}
+      {resumeAnalysis && (
+        <section className="card mb-4" data-testid="setup-resume-analysis">
+          <div className="mb-3 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold">简历分析</h2>
+              {resumeAnalysis.positioning && (
+                <p
+                  className="mt-1 text-sm leading-relaxed text-app-text"
+                  data-testid="resume-analysis-positioning"
+                >
+                  {resumeAnalysis.positioning}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn-secondary h-8 shrink-0 px-3 text-xs"
+              onClick={() => setResumeAnalysis(null)}
+            >
+              关闭
+            </button>
+          </div>
+
+          {resumeAnalysis.probes.length > 0 && (
+            <div className="mb-4">
+              <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-app-muted">
+                会被追问的地方 · {resumeAnalysis.probes.length}
+              </h3>
+              <ul className="space-y-2">
+                {resumeAnalysis.probes.map((probe, index) => (
+                  <li
+                    key={`resume-probe-${index}`}
+                    className="rounded-xl border border-app-border/10 bg-app-border/[0.03] px-3.5 py-2.5"
+                  >
+                    {probe.anchor && (
+                      <p className="mb-1 border-l-2 border-amber-400/60 pl-2 text-[11px] leading-relaxed text-app-muted">
+                        简历原句：{probe.anchor}
+                      </p>
+                    )}
+                    <p className="text-sm leading-relaxed">{probe.question}</p>
+                    {probe.risk && (
+                      <p className="mt-1 text-[11px] leading-relaxed text-amber-500/90">
+                        答不好会暴露：{probe.risk}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {resumeAnalysis.gaps.length > 0 && (
+            <div className="mb-4">
+              <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-app-muted">
+                相对 JD 的缺口 · {resumeAnalysis.gaps.length}
+              </h3>
+              <ul className="space-y-2">
+                {resumeAnalysis.gaps.map((gap, index) => (
+                  <li key={`resume-gap-${index}`} className="text-sm leading-relaxed">
+                    <p className="font-medium">· {gap.gap}</p>
+                    {gap.cover && (
+                      <p className="mt-0.5 pl-3 text-[11px] leading-relaxed text-app-muted">
+                        被问到时：{gap.cover}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {resumeAnalysis.strengths.length > 0 && (
+            <div>
+              <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-app-muted">
+                站得住的强项 · {resumeAnalysis.strengths.length}
+              </h3>
+              <ul className="space-y-2">
+                {resumeAnalysis.strengths.map((item, index) => {
+                  const verified = evidenceFoundInResume(item.evidence, draft.resume)
+                  return (
+                    <li key={`resume-strength-${index}`} className="text-sm leading-relaxed">
+                      <p className="font-medium">· {item.point}</p>
+                      {item.evidence && (
+                        <p className="mt-0.5 pl-3 text-[11px] leading-relaxed text-app-muted">
+                          {verified ? '简历原句：' : '⚠ 简历里没找到这句原文，别照着背：'}
+                          {item.evidence}
+                        </p>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 自我介绍 */}
       <section className="card mb-4">

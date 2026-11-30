@@ -73,6 +73,14 @@ import { createEvidenceLedger } from '../shared/evidenceLedger'
 import { computeFollowupDepth, decayedCharBudget, detectChallengeSignal } from '../shared/followupBudget'
 import { MAX_TOTAL_RETRIES, createRetryBudget, type RetryReason } from '../shared/retryBudget'
 import { PREP_KB_MARK, PREP_KB_NAME, parsePrepPlan } from '../shared/prepPlan'
+import {
+  ANALYSIS_GAP_MAX,
+  ANALYSIS_PROBE_MAX,
+  ANALYSIS_STRENGTH_MAX,
+  RESUME_MIN_CHARS,
+  parseResumeAnalysis,
+  resumeTooShort
+} from '../shared/resumeAnalysis'
 import { selectInterviewTip } from '../shared/presets'
 import { selectActiveSession } from '../shared/sessions'
 import { detectShadowCorrection } from '../shared/phonemeCorrector'
@@ -2575,6 +2583,62 @@ function registerAiHandlers(): void {
       if (!text) throw new AIError('模型返回为空，请稍后重试。')
       writeDiagLog(`[preset_intro] chars=${chars}`)
       return { ok: true, text, chars }
+    }
+  )
+
+  /**
+   * 简历分析：一次性离线分析，不写库、不进答题链路。
+   *
+   * 与 `ai:prepPlan` 分工不同——备战按 JD 猜题并写进知识库；这里只按简历找
+   * 「会被追问答不上来」的地方，结果只回给准备页展示，写不写资料由用户决定。
+   * 因为不参与答题，system prompt 是独立一份，不会碰到答题链路的静态前缀缓存。
+   */
+  ipcMain.handle(
+    'ai:analyzeResume',
+    async (_event, payload: { resume?: string; jd?: string; role?: string }) => {
+      const resume = String(payload?.resume ?? '').trim()
+      const jd = String(payload?.jd ?? '').trim()
+      const role = String(payload?.role ?? '').trim()
+      if (!resume) throw new Error('请先填写候选人简历')
+      if (resumeTooShort(resume)) {
+        throw new Error(
+          `简历太短（不足 ${RESUME_MIN_CHARS} 字），分析出来只能靠猜，请先补充项目与量化结果`
+        )
+      }
+
+      const systemPrompt = [
+        '你是资深技术面试官，同时替候选人看简历。任务是找出这份简历在真实面试里会被问穿的地方，不做鼓励式点评、不写套话。',
+        '输出严格的 JSON，不要解释文字、不要 Markdown 围栏。结构：',
+        '{"positioning":"一句话定位：经验年限 + 主攻方向 + 最强的一块，不超过 40 字",',
+        ' "strengths":[{"point":"强项","evidence":"简历里支撑它的原句"}],',
+        ' "gaps":[{"gap":"JD 明确要求但简历没有的东西","cover":"被问到时怎么答，1-2 句"}],',
+        ' "probes":[{"anchor":"简历里最容易被追问的原句","question":"面试官可能怎么问","risk":"答不好会暴露什么"}]}',
+        '硬约束：',
+        `1) strengths 最多 ${ANALYSIS_STRENGTH_MAX} 条、gaps 最多 ${ANALYSIS_GAP_MAX} 条、probes 最多 ${ANALYSIS_PROBE_MAX} 条；没有就留空数组。`,
+        '2) evidence 与 anchor 必须逐字摘自简历，不许改写、不许合并两句、不许编造；简历里找不到依据的强项不要写。',
+        '3) probes 按「被追问概率 × 答不好代价」从高到低排，最危险的在最前面；同一个项目不要拆成两条。',
+        '4) gaps 只能写 JD 里明确要求、简历里确实没有的，不要用「沟通能力」「学习能力」这类通用项凑数；没有 JD 时只写简历自身明显缺失的硬指标。',
+        '5) 全部用中文；技术名词保留英文原文。'
+      ].join('\n')
+
+      const userPrompt = [
+        `目标岗位：${role || '（未填）'}`,
+        `岗位 JD：\n${jd.slice(0, 4000) || '（未填，只按简历本身分析）'}`,
+        `候选人简历原文：\n${resume.slice(0, 6000)}`,
+        '只输出 JSON。'
+      ].join('\n\n')
+
+      let raw = ''
+      await streamResponse(currentAPIConfig(), systemPrompt, userPrompt, 1800, {
+        onToken: (token) => {
+          raw += token
+        }
+      })
+      const analysis = parseResumeAnalysis(raw)
+      writeDiagLog(
+        `[resume_analysis] strengths=${analysis.strengths.length} gaps=${analysis.gaps.length} probes=${analysis.probes.length}`
+      )
+      return { ok: true, ...analysis }
     }
   )
 }
