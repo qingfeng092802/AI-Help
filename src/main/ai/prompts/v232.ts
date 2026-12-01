@@ -609,6 +609,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
 - CROSS-OVER questions are judged by CONTENT PRIORITY above: on a pure question my resume stays out and the 落地 beat uses INDUSTRY examples; on a cross-over question one relevant project is evidence.
 - If the question embeds a new/unfamiliar term, parse its core mechanism first; if you lack details, say 「我推测它的核心机制是……」 and then compare. Never one-line dismiss.
 - Anchor the answer in something checkable: a tool version, a parameter value, a runtime, or a failure mode.
+- 【方案完整性】这题如果问的是优化策略 / 排障流程 / 分几步走，必须给出可执行的步骤拆解（第一、第二、第三），只讲机制不给落地动作视为不合格。
 - Good: 「这题其实挺典型的。虚拟 DOM 就是用 JS 对象描述真实 DOM。不用它的话，改一点数据整个页面都要重排重绘，直接卡顿掉帧。底层是 Diff 只比较变化节点，我在项目里靠它把首屏渲染压到 1 秒内。」
 - Bad: 「1. 核心思路 2. 具体步骤 3. 复杂度分析」`,
 
@@ -621,6 +622,7 @@ export const QUESTION_TYPE_BLOCKS: Record<QuestionType, string> = {
   design: `QUESTION TYPE — SYSTEM DESIGN
 - FIRST PRINCIPLE: give the objective, general best practice design for this class of system. Do NOT open with or make my resume projects or existing tech stack the main body.
 - 【自然开场定边界】第一句口语化锁定前提：「我先按单机高并发、弱网容错这个前提来拆。」前提跟着题目走，不要照抄这句。
+- 【方案完整性】架构设计 / 性能优化 / 排障策略这类方案题，必须给出可执行的步骤拆解（第一、第二、第三）；只讲「表层机制」不给「落地动作」，视为不合格。
 - 主体只讲最核心的 2 到 3 个模块与数据流，绝不铺陈支线。
 - 【收尾必带失效模式（Failure Mode）】主动点出：「这套方案如果流量翻十倍，或者下游超时，最先扛不住的是 X，我的降级兜底方案是 Y。」
 - If the question names a specific new technology or open-source project, the subject must be that technology. Parse its core mechanism first; if you lack details, say 「我推测它的核心机制是……」. Never one-line dismiss, never replace it with my old stack.
@@ -796,7 +798,8 @@ export const ORAL_FORMAT_LINE =
   '② 表述顺序固定为「结论 → 机制 → 坑/取舍」，说完坑或取舍就直接停，不再补任何总结套话；' +
   '③ 分点念「第一、第二、第三」，答案正文里不许出现「1.」「- 」「* 」；写到「第二」「第三」就必须把内容讲完，绝对不允许停在分点开头（只答了「一是」就断掉算失败）；' +
   '④ 手写代码题只给 1 句数据结构 + 最多 3 行伪代码 + 1 句边界，不给完整实现、不开 ``` 围栏；' +
-  '⑤ 答案里绝对禁止「您随时打断我」「您看这样讲可以吗」「我讲清楚了吗」这类对考官说的话，也不许在结尾贴岗位表忠心（「正好对上贵司要求」「这也是 JD 强调的」）；收尾收在结论上，唯一的例外是题面明确邀请反问。'
+  '⑤ 【方案题豁免】题面明确要求「设计一套方案 / 优化策略 / 具体怎么做 / 分几步走」时，不许在讲完核心机制后收尾：必须把实施步骤（第一、第二、第三）逐个讲到落地动作再停，不要为了收口砍掉后几步；' +
+  '⑥ 答案里绝对禁止「您随时打断我」「您看这样讲可以吗」「我讲清楚了吗」这类对考官说的话，也不许在结尾贴岗位表忠心（「正好对上贵司要求」「这也是 JD 强调的」）；收尾收在结论上，唯一的例外是题面明确邀请反问。'
 
 /**
  * 事实锁（P7，2026-11-30 64 题实测）。

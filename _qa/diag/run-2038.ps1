@@ -5,7 +5,7 @@
 #
 # 用法：pwsh -File _qa/diag/run-2038.ps1 [-Port 9333]
 
-param([string]$Port = '9333', [string]$Out = 'v2038')
+param([string]$Port = '9333', [string]$Out = 'v2038', [string]$InputJson = '')
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -13,7 +13,7 @@ Set-Location $root
 
 $real = Join-Path $env:APPDATA 'interview-assistant-win'
 $ud = Join-Path $env:TEMP 'ia-2038'
-$dataset = '_qa/interview-run/abc100/dataset.json'
+$dataset = if ($InputJson) { $InputJson } else { '_qa/interview-run/abc100/dataset.json' }
 $outRoot = '_qa/interview-run/abc100'
 $runDir = "$outRoot/run-$Out"
 

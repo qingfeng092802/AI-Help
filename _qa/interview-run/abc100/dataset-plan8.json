@@ -1,0 +1,95 @@
+{
+ "role": "AI 应用开发工程师",
+ "jd": "公司：一家做大模型应用落地的产品公司，团队约 50 人，产品是面向企业客户的知识库问答与智能体平台。\n\n岗位职责：\n1. 负责 AI Agent / 多智能体编排的设计与落地，包括状态机编排、工具调用、失败重试与可观测性；\n2. 负责 RAG 检索增强链路：文档解析、切分、混合检索、重排、评测与效果调优；\n3. 负责 Prompt 工程与幻觉控制：结构化输出、Guardrails、护栏回查、Eval 量化体系；\n4. 负责 AI 应用的服务端与前端工程：FastAPI / Node 服务、SSE 流式输出、Chat 交互界面；\n5. 参与模型选型与接入：多厂商模型网关、降级兜底、成本与延迟优化；\n6. 参与私有化部署与推理框架选型（vLLM 等），能评估微调与 RAG 的取舍。\n\n任职要求：\n- 熟练掌握 Python 或 TypeScript，能独立交付异步服务；\n- 熟悉至少一种 Agent 编排框架（LangGraph / AutoGen / CrewAI 等），理解状态机与工具调用；\n- 理解 RAG 完整链路与常见评测指标（Recall@K / MRR / nDCG），能做消融实验；\n- 理解 Prompt 工程与上下文工程，知道 KV Cache 的成本模型；\n- 理解 SSE / WebSocket 的差异与流式渲染，能做断线续传；\n- 有真实上线项目，能说明指标来源与失效边界。\n\n加分项：\n- 有 MCP / Function Calling 协议层开发经验；\n- 有本地化检索（无 GPU 环境）或量化/微调经验；\n- 有前端 React + TypeScript 交付能力。",
+ "resume": "精通：Python (3.12/3.13)、LangGraph / LangChain 多智能体状态机编排、FastAPI 异步后端与 SSE 流式通信（Last-Event-ID\n断线续传）、Prompt 工程与输出防幻觉门禁（Guardrails / 数字保真回查）\n熟悉：混合 RAG 检索与消融评测（BM25 + sqlite-vec + fastembed 本地 ONNX 精排）、TypeScript / Node.js 与 MCP 协议\n服务端开发（JSON-RPC 2.0）、PostgreSQL 16（Alembic 迁移 / 唯一事实源）、SQLite 四层只读沙箱（C Authorizer）、\nPuLP / HiGHS 混合整数规划（MILP + SOS2 分段线性化）\n了解：React 18 + TypeScript 前端开发、ECharts 数据可视化、Docker Compose 容器化私有部署、SpecKit / OpenSpec 规范\n驱动开发（SDD）、pytest / Vitest 契约与回归测试体系\n项目经历\nAgentDeck（多智能体研发协同与协议治理平台） · 独立负责人\n2026.08 - 2026.11\n基于 LangGraph + FastAPI + PostgreSQL 16 的多 Agent 协同派单与模型网关平台，独立负责 11 节点状态机、数据库唯一事\n实源、物理门禁与统一路由交付（github.com/qingfeng092802/AgentDeck）。\n难点（状态漂移与假绿拦截）：多 Agent 协作易出现“自做自审”、内存与数据库双写漂移及 Token 触达上限\n（\nfinish_reason=length\n）截断落盘；通过将任务态、审计流与 Checkpoint 收敛至 PostgreSQL 16（18 张表）单一事\n务，配合 执行/审查/验收三席强互斥 Guard 与文件总线 ContentGate 物理字节/行数校验 彻底解决。\n实现（全序调度与统一网关）：基于 SpecKit 编排 Intake → Assignment → Execution（11 节点）有向状态图；按“能力\n匹配 → 层级 → 历史成功率 → 实时负载 → ID”实现五段全序负载均衡派单（超载自动熔断）；抽象适配 DeepSeek、\nQwen、豆包、Kimi、GLM、MiniMax 等 7 家厂商 / 46 个模型 ID 统一路由层。\n结果（量化验证与交付质量）：对外暴露 30 条 FastAPI 路径（含 SSE 实时流）与 CHECKPOINT0\n 启动自检门禁；沉淀 2,774\n条后端 pytest 通过用例（含 1,363 条 Guard 门禁与 910 条契约测试）及 210 条前端 Vitest 测试，截断假绿产物拦截率达\n100%。\nTrinity（企业级三角色协同 Agent 与混合 RAG 评测平台） · 独立负责人\n2026.06 - 2026.08\n基于 LangGraph + 本地 ONNX 混合检索 + 四层只读沙箱 的企业知识库与安全问数系统，独立负责自纠错状态机、单变量检索消\n融、Text-to-SQL 沙箱与 React 控制台交付（github.com/qingfeng092802/Trinity）。\n难点（内网无显卡检索与防删库）：针对政企内网禁调公网 API、无高端 GPU 及动态生成 SQL 越权风险，采用 BM25 +\nsqlite-vec 单文件向量库 + fastembed 本地 ONNX 嵌入/精排 免 Torch 方案，并构建「URI mode=ro + C 扩展\nAuthorizer 字节码白名单 + 正则预检 + PRAGMA query_only」四层物理只读 SQL 边界。\n实现（自纠错闭环与断线对账）：编排 Planner → Executor → Reviewer 状态机，低分结果自动携带评审意见打回重搜（最\n多 5 轮）；注入最近 3 轮会话记忆（异常静默降级空历史）；自研有界环形缓冲区 EventBus 支持 SSE Last-Event-ID 断线续\n传 与 \n/v1/billing/reconcile\n 三方成本对账。\n结果（消融指标与零成本回归）：在 1,000 篇 CMRC2018 语料 + 300 题基准上实现 0 API 成本 单变量消融，混合检索 + 本\n地精排将 nDCG@5 从 0.9586 提升至 0.9952（+3.66pp）（高频默认走纯 BM25 0.9654）；硬件功耗估算实测 9.23s 完\n成打回补标闭环，通过 1,108 条全 Mock 零 Token 测试。\nStackPilot（智能技术选型与架构蓝图 MCP 服务） · 独立负责人\n2026.07\n基于 TypeScript + Node.js + MCP SDK (stdio JSON-RPC 2.0) 的 AI IDE 工具链服务，面向 Cursor / Claude Code 独立交付\n6 大标准化 MCP Tools 与零依赖单文件产物（github.com/qingfeng092802/StackPilot）。\n难点（选型漂移与原生编译崩溃）：裸问大模型生成项目脚手架时 92% 漏掉生产部署文件，且在 Windows 下频繁选出\nbetter-sqlite3\n 触发 C++ 编译失败；通过收缩为 12 套受控闭集确定性打分 并锁定纯 JS 驱动 @libsql/client 配合幂等零\n覆盖模板解决。\n实现（三级降级路由与红蓝对抗）：封装选型推荐、规则注入（自动写入 \n.cursor/rules\n 与 CLAUDE.md\n）、幂等脚手架与 三\n视角盲评 → 红队挑刺 → 法官裁决 架构审计等 6 个 Tools；设计「宿主结构化传参(0 Token) → LLM 解析 → 离线规则兜底」\n三级路由与 XML 边界防注入。\n结果（42 轮跑批与跨平台验证）：基于 \ndeepseek-flash\n 开展 42 轮真实跑批对照，将部署配置与 \n.env.example\n 覆盖率从\n裸问 LLM 的 8% 提升至 100%，Windows 原生安装构建成功率从 0% 提升至 100%；配套 10 套回归测试（452 项断言）\n与子进程冒烟测试。\n个人优势\n工程自驱力与代码质量：独立主创并开源 4 个完整 AI Agent / MCP 系统，坚持测试驱动与契约先行，累计编写 4,880+ 项\npytest / Vitest 自动化测试断言，所有指标均附可复算脚本与失效边界说明。\n确定性门禁与防幻觉实战：擅长用确定性代码约束大模型非确定性输出，实战落地 PostgreSQL 单一事务源、三席身份强互斥\nGuard、四层只读 SQL 沙箱与外部 MILP 求解器耦合。\n跨学科复杂系统建模：具备「能源与动力工程 + AI Agent」复合背景，能将物理守恒定律与工程安全边界快速转化为数学规划\n约束与多智能体状态图，抗压与快速学习能力强\n\n公司名称：比特鹰（深圳）科技有限公司\n\n公司官网：https://www.biteagle.xyz/zh#roles",
+ "domains": [
+  {
+   "id": "ai",
+   "name": "AI 与 Agent",
+   "from": 1,
+   "to": 25
+  },
+  {
+   "id": "prompt",
+   "name": "Prompt 与 Eval",
+   "from": 26,
+   "to": 40
+  },
+  {
+   "id": "rag",
+   "name": "RAG 检索",
+   "from": 41,
+   "to": 55
+  },
+  {
+   "id": "frontend",
+   "name": "前端与全栈",
+   "from": 56,
+   "to": 80
+  },
+  {
+   "id": "backend",
+   "name": "数据库、后端与行为面试",
+   "from": 81,
+   "to": 100
+  }
+ ],
+ "questions": [
+  {
+   "no": 7,
+   "section": "AI 与 Agent",
+   "domain": "ai",
+   "kind": "技术题",
+   "question": "在多智能体（Multi-Agent）编排中，如何设计各个 Agent 的职责边界，避免它们推诿扯皮？"
+  },
+  {
+   "no": 18,
+   "section": "AI 与 Agent",
+   "domain": "ai",
+   "kind": "技术题",
+   "question": "在 RAG 场景下，如果检索出来的文本有提示词注入攻击，你怎么防护？"
+  },
+  {
+   "no": 20,
+   "section": "AI 与 Agent",
+   "domain": "ai",
+   "kind": "技术题",
+   "question": "如果让你优化大模型接口的首字延迟（TTFT），你会从哪几个环节下手？"
+  },
+  {
+   "no": 27,
+   "section": "Prompt 与 Eval",
+   "domain": "prompt",
+   "kind": "技术题",
+   "question": "怎么构建一套自动化的 Eval（评测）体系，来证明你改的 Prompt 确实有效？"
+  },
+  {
+   "no": 53,
+   "section": "RAG 检索",
+   "domain": "rag",
+   "kind": "技术题",
+   "question": "混合检索中，向量得分和 BM25 得分的量纲不同，你是怎么把它们融合到一起的？"
+  },
+  {
+   "no": 79,
+   "section": "前端与全栈",
+   "domain": "frontend",
+   "kind": "技术题",
+   "question": "什么是前端微前端架构？在大型 AI 后台系统里怎么应用？"
+  },
+  {
+   "no": 80,
+   "section": "前端与全栈",
+   "domain": "frontend",
+   "kind": "技术题",
+   "question": "如何优化一个首屏白屏时间长达 3 秒的 React 应用？"
+  },
+  {
+   "no": 85,
+   "section": "数据库、后端与行为面试",
+   "domain": "backend",
+   "kind": "技术题",
+   "question": "什么是消息队列（MQ）？它在解耦和削峰填谷中怎么应用？"
+  }
+ ]
+}
