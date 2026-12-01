@@ -247,9 +247,11 @@ describe('发布配置一致性', () => {
 
   it('版本不能倒退（electron-updater 靠 semver 比较，曾把 2.0.17 降成 2.0.13）', () => {
     const [major, minor, patch] = String(pkg.version).split('.').map(Number)
-    expect(major).toBe(2)
-    // 2.0.18 是引入应用内更新的那一版；之后每次发版都必须 ≥ 它
-    expect(minor > 0 || patch >= 18).toBe(true)
+    // 2.0.18 是引入应用内更新的那一版；之后每次发版都必须 ≥ 它。
+    // 不锁死 major：3.0.0 是能力定型后的基线版本，semver 上远高于 2.0.18。
+    const atLeast218 = major > 2 || (major === 2 && (minor > 0 || patch >= 18))
+    expect(Number.isInteger(major)).toBe(true)
+    expect(atLeast218).toBe(true)
   })
 
   it('package.json 的 build.publish 指向真实 GitHub 仓库', () => {
