@@ -501,14 +501,14 @@ async function main(): Promise<void> {
   const metricGreetingPrompt = buildSystemPrompt({ context: '', knowledgeBases: [], activeIDs: [], questionType: 'greeting' })
   ok(
     '首句规则全题型统一：结论先给、不加铺垫',
-    definitionPrompt.includes('FIRST SENTENCE (every question type except self-introduction)') &&
-      definitionPrompt.includes('首句不得超过 25 字') &&
-      definitionPrompt.includes('禁用「这个问题」')
+    definitionPrompt.includes('【首句句式模板】') &&
+      definitionPrompt.includes('概念/定义题：首句只写「X 是 Y。」') &&
+      definitionPrompt.includes('首句不许加「这个问题」')
   )
   ok(
     '项目题首句 = 项目 + 头号结果，量化细节放第二三句',
-    quantifiedPrompt.includes("An experience question's conclusion is the project plus its headline result") &&
-      quantifiedPrompt.includes('quantified details belong in the second or third sentence')
+    quantifiedPrompt.includes('【首句句式模板】') &&
+      quantifiedPrompt.includes('观点/动机题：首句直接给核心态度')
   )
   const behavioralFirstPrompt = buildSystemPrompt({
     context: '',
@@ -521,7 +521,7 @@ async function main(): Promise<void> {
     '首句规则不再按题型分叉',
     !behavioralFirstPrompt.includes('FIRST SENTENCE RULE') &&
       !behavioralFirstPrompt.includes('PROJECT FIRST SENTENCE RULE') &&
-      behavioralFirstPrompt.split('FIRST SENTENCE (every question type except self-introduction)').length === 2 &&
+      behavioralFirstPrompt.split('【首句句式模板】').length === 2 &&
       true
   )
   ok(

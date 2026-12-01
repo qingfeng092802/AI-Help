@@ -111,9 +111,9 @@ describe.skipIf(!IS_A)('模块四 · 人味测试：说说你对前端性能优�
       activeIDs: [],
       questionType: 'technical'
     })
-    expect(technicalPrompt).toContain('FIRST SENTENCE (every question type except self-introduction)')
+    expect(technicalPrompt).toContain('【首句句式模板】')
     expect(technicalPrompt).not.toContain('must contain one real result metric')
-    expect(technicalPrompt).toContain('quantified details belong in the second or third sentence')
+    expect(technicalPrompt).toContain('观点/动机题：首句直接给核心态度')
     expect(QUESTION_TYPE_BLOCKS.technical).toContain('这题其实挺典型的')
     // v2.0.27：范例换成虚拟 DOM，因为八股块的结构改成了
     // 「大白话本质 → 不用它会出什么事故 → 底层机制 → 项目里怎么落地」

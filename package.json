@@ -1,6 +1,6 @@
 {
   "name": "interview-assistant-win",
-  "version": "2.0.39",
+  "version": "2.0.40",
   "description": "Windows 版 AI 面试辅助工具（InterviewAssistant 的 Electron 重写版）",
   "main": "./out/main/index.js",
   "author": "InterviewAssistant Windows Port",

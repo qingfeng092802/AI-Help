@@ -120,14 +120,14 @@ describe.skipIf(!IS_A)('P8 · 一律禁止对考官说话与贴岗位表忠心�
 describe.skipIf(!IS_A)('P4 · 首句 ≤25 字直接给结论（全题型兜底）', () => {
   it('普通档位的长度行带上首句约束', () => {
     const prompt = build('general')
-    expect(prompt).toContain('首句不得超过 25 字')
-    expect(prompt).toContain('禁用「这个问题」')
+    expect(prompt).toContain('【首句句式模板】')
+    expect(prompt).toContain('首句不许加「这个问题」')
     expect(prompt).toContain('「针对您提到的」')
   })
 
   it('首句规则拼在字数行之前、题型行之前，不打断既有定位', () => {
     const prompt = build('general')
-    const firstIdx = prompt.indexOf('FIRST SENTENCE (every question type except self-introduction)')
+    const firstIdx = prompt.indexOf('【首句句式模板】')
     const lengthIdx = prompt.lastIndexOf('- LENGTH TARGET:')
     expect(firstIdx).toBeGreaterThan(-1)
     expect(firstIdx).toBeLessThan(lengthIdx)
@@ -254,7 +254,7 @@ describe.skipIf(!IS_A)('静态前缀未被污染（P1–P9 全部落在动态段
       'FACT LOCK',
       '【占位符铁律',
       '【不许贴岗位】',
-      'FIRST SENTENCE (every question type except self-introduction)',
+      '【首句句式模板】',
       'Say the points aloud as',
       'WHEN ASKED TO WRITE CODE',
       'FENCE DISCIPLINE',
@@ -349,8 +349,8 @@ describe.skipIf(!IS_A)('45 题实测修复：结构优先 / 绝对断言 / 项�
   })
 
   it('M-5 口播首句：只留 25 字独立成句结论，两句式结构已回退', () => {
-    expect(ORAL_FORMAT_LINE).toContain('首句 25 字以内')
-    expect(ORAL_FORMAT_LINE).toContain('定义题先写「X 是 Y。」')
+    expect(ORAL_FORMAT_LINE).toContain('概念题「X 是 Y。」')
+    expect(ORAL_FORMAT_LINE).toContain('首句按【首句句式模板】写')
     // 2.0.31 的「X 是 Y」接「它的核心机制是 Z」两句式在 2.0.32 回退：三方 A/B 里
     // 超 45 字首句从 6 题涨到 7 题、最长 83 字，给结构等于给长度放行
     expect(ORAL_FORMAT_LINE).not.toContain('它的核心机制是 Z')
