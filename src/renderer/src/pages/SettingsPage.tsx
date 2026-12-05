@@ -12,6 +12,12 @@ import {
   trimHotwordsToBudget
 } from '@shared/hotwords'
 import { PROVIDERS } from '@shared/providers'
+import {
+  clampAnswerTemperature,
+  DEFAULT_ANSWER_TEMPERATURE,
+  MAX_ANSWER_TEMPERATURE,
+  MIN_ANSWER_TEMPERATURE
+} from '@shared/answerSampling'
 import { AI_PROVIDER_ORDER } from '@shared/types'
 import type { AIProvider, ASRProvider, AppSettings, SearchProvider } from '@shared/types'
 import { Field, Row, Section } from '../components/SettingsSection'
@@ -316,6 +322,12 @@ export default function SettingsPage(): JSX.Element {
     (value) => void patch({ silenceDurationSeconds: value }),
     200
   )
+  const temperatureDraft = useDraftValue(
+    'settings:answer-temperature',
+    settings?.answerTemperature ?? DEFAULT_ANSWER_TEMPERATURE,
+    (value) => void patch({ answerTemperature: Number(clampAnswerTemperature(value)) }),
+    200
+  )
 
   if (!settings) {
     return <div className="p-8 text-sm text-app-muted">加载中…</div>
@@ -584,6 +596,36 @@ export default function SettingsPage(): JSX.Element {
               保存
             </button>
           </div>
+        </Row>
+
+        <Row
+          label="回答温度"
+          hint="越低越稳定、越高越有变化。0 = 每次几乎一致，适合复盘与复现；0.7 = 出厂默认，口语自然又不飘。⚠️ 最高级别警告：1.3 以上会导致模型乱码、中英混杂、语无伦次（实测 12 题十档：1.3 档总分从 7.2 掉到 5.83，Q11 出现多语种乱码），禁止用于正式作答。只改采样，不改提示词与知识库。"
+        >
+          <input
+            type="range"
+            min={MIN_ANSWER_TEMPERATURE}
+            max={MAX_ANSWER_TEMPERATURE}
+            step={0.1}
+            className="w-[220px]"
+            value={temperatureDraft.value}
+            onChange={(event) => temperatureDraft.setValue(Number(event.target.value))}
+            onPointerUp={temperatureDraft.flush}
+            onBlur={temperatureDraft.flush}
+          />
+          <span className="w-12 text-right text-[13px] text-app-muted">
+            {Number(temperatureDraft.value).toFixed(1)}
+          </span>
+          <button
+            type="button"
+            className="btn-secondary shrink-0"
+            onClick={() => {
+              temperatureDraft.setValue(DEFAULT_ANSWER_TEMPERATURE)
+              temperatureDraft.flush()
+            }}
+          >
+            恢复默认
+          </button>
         </Row>
 
         <Row label="连接测试" hint="用当前地址、模型与 Key 发一个小请求，确认能通。">

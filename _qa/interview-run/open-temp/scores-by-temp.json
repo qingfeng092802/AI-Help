@@ -1,0 +1,92 @@
+[
+  {
+    "t": "t0.0",
+    "n": 12,
+    "total": 7.42,
+    "correct": 7.92,
+    "depth": 6.58,
+    "usable": 7.17,
+    "delivery": 7.67
+  },
+  {
+    "t": "t0.1",
+    "n": 12,
+    "total": 7.17,
+    "correct": 7.67,
+    "depth": 6.17,
+    "usable": 6.75,
+    "delivery": 7.75
+  },
+  {
+    "t": "t0.3",
+    "n": 12,
+    "total": 7.27,
+    "correct": 7.75,
+    "depth": 6.58,
+    "usable": 6.83,
+    "delivery": 7.67
+  },
+  {
+    "t": "t0.5",
+    "n": 12,
+    "total": 7.34,
+    "correct": 7.92,
+    "depth": 6.5,
+    "usable": 6.83,
+    "delivery": 7.83
+  },
+  {
+    "t": "t0.6",
+    "n": 12,
+    "total": 7.2,
+    "correct": 7.75,
+    "depth": 6.33,
+    "usable": 6.67,
+    "delivery": 7.67
+  },
+  {
+    "t": "t0.7",
+    "n": 12,
+    "total": 7.25,
+    "correct": 7.83,
+    "depth": 6.33,
+    "usable": 6.75,
+    "delivery": 7.75
+  },
+  {
+    "t": "t0.8",
+    "n": 12,
+    "total": 7.55,
+    "correct": 8,
+    "depth": 6.67,
+    "usable": 7.33,
+    "delivery": 7.83
+  },
+  {
+    "t": "t0.9",
+    "n": 12,
+    "total": 7.12,
+    "correct": 7.67,
+    "depth": 6.42,
+    "usable": 6.75,
+    "delivery": 7.58
+  },
+  {
+    "t": "t1.0",
+    "n": 12,
+    "total": 7.24,
+    "correct": 7.75,
+    "depth": 6.33,
+    "usable": 6.92,
+    "delivery": 7.83
+  },
+  {
+    "t": "t1.3",
+    "n": 12,
+    "total": 5.83,
+    "correct": 6.33,
+    "depth": 5.33,
+    "usable": 5.67,
+    "delivery": 5.58
+  }
+]

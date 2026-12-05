@@ -136,6 +136,7 @@ import { formatSearchMaterial, searchWeb } from './search'
 import { Database } from './store/database'
 import { SecretStore } from './store/secrets'
 import { SettingsStore } from './store/settings'
+import { clampAnswerTemperature } from '../shared/answerSampling'
 import { getUpdaterController } from './updater'
 import {
   broadcastToAll,
@@ -543,15 +544,14 @@ function buildSessionContext(sessionId: string): string {
 }
 
 /**
- * 答案生成温度：默认不传，保留 DeepSeek 默认；A/B 时可用
- * IA_ANSWER_TEMPERATURE=0.3 固定，便于区分采样方差和规则回退。
+ * 答案生成温度：默认取设置项 `answerTemperature`（出厂 0.7）。
+ * 环境变量 IA_ANSWER_TEMPERATURE 优先级更高，用于 A/B 与温度扫描回归，
+ * 免得为了跑一次对照就去改用户设置文件。
  */
 function answerTemperature(): number | undefined {
-  const raw = process.env.IA_ANSWER_TEMPERATURE
-  if (raw === undefined || raw.trim() === '') return undefined
-  const value = Number(raw)
-  if (!Number.isFinite(value)) return undefined
-  return Math.max(0, Math.min(2, value))
+  const fromEnv = clampAnswerTemperature(process.env.IA_ANSWER_TEMPERATURE)
+  if (fromEnv !== undefined) return fromEnv
+  return clampAnswerTemperature(settings.get('answerTemperature'))
 }
 
 /**

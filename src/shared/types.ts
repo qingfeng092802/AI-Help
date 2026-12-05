@@ -278,6 +278,13 @@ export interface AppSettings {
    */
   kbRetrievalEnabled: boolean
   /**
+   * 答案生成温度（0–2）。默认 0.7，见 shared/answerSampling。
+   *
+   * 只影响采样，不动提示词、知识库与评分口径 —— 想复现「同一份答案」就调到 0。
+   * 环境变量 `IA_ANSWER_TEMPERATURE` 优先级更高，仅用于 A/B 与回归测试。
+   */
+  answerTemperature: number
+  /**
    * 提示板兼容模式：关闭透明窗口，改用普通不透明窗口。
    *
    * 透明窗口在 Windows 上走的是分层窗口 + 透明像素命中测试这条特殊路径，

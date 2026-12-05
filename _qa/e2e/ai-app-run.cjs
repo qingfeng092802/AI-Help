@@ -71,7 +71,8 @@ const CONTEXT = [
             requestId: 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
             sessionId,
             question,
-            saveTurn: false
+            saveTurn: false,
+            skipShortcuts: true
           })
         },
         { question: q.question, sessionId }

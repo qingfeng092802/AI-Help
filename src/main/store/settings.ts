@@ -6,6 +6,7 @@ import type { AppSettings } from '../../shared/types'
 import { DEFAULT_SPEAKER_GATING } from '../../shared/speakerGate'
 import { DEFAULT_ANSWER_FILTER_LEVEL } from '../../shared/answerIntent'
 import { DEFAULT_ENABLE_BM25 } from '../../shared/kbLimits'
+import { DEFAULT_ANSWER_TEMPERATURE } from '../../shared/answerSampling'
 
 /** 默认设置。dataDir 在 app ready 后才能求值，故用函数生成。 */
 export function defaultSettings(): AppSettings {
@@ -37,6 +38,9 @@ export function defaultSettings(): AppSettings {
     enableBM25: DEFAULT_ENABLE_BM25,
     // 大库自动检索：默认关闭，理由见 types.ts 里该字段的注释（小库整库更省且更准）
     kbRetrievalEnabled: false,
+    // 答案采样温度：默认 0.7（表达有变化但不飘）。0 = 最稳、2 = 最散，
+    // 上界受各家 OpenAI 兼容接口的公共区间约束，见 shared/answerSampling。
+    answerTemperature: DEFAULT_ANSWER_TEMPERATURE,
     overlayOpaque: false,
     // 置顶是默认行为（原版也是），但用户可以关掉，关掉之后必须记住
     overlayPinned: true,

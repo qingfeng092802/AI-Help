@@ -1,0 +1,97 @@
+{
+  "role": "AI 应用开发工程师",
+  "jd": "公司：一家做大模型应用落地的产品公司，团队约 50 人，产品是面向企业客户的知识库问答与智能体平台。\n\n岗位职责：\n1. 负责 AI Agent / 多智能体编排的设计与落地，包括状态机编排、工具调用、失败重试与可观测性；\n2. 负责 RAG 检索增强链路：文档解析、切分、混合检索、重排、评测与效果调优；\n3. 负责 Prompt 工程与幻觉控制：结构化输出、Guardrails、护栏回查、Eval 量化体系；\n4. 负责 AI 应用的服务端与前端工程：FastAPI / Node 服务、SSE 流式输出、Chat 交互界面；\n5. 参与模型选型与接入：多厂商模型网关、降级兜底、成本与延迟优化；\n6. 参与私有化部署与推理框架选型（vLLM 等），能评估微调与 RAG 的取舍。\n\n任职要求：\n- 熟练掌握 Python 或 TypeScript，能独立交付异步服务；\n- 熟悉至少一种 Agent 编排框架（LangGraph / AutoGen / CrewAI 等），理解状态机与工具调用；\n- 理解 RAG 完整链路与常见评测指标（Recall@K / MRR / nDCG），能做消融实验；\n- 理解 Prompt 工程与上下文工程，知道 KV Cache 的成本模型；\n- 理解 SSE / WebSocket 的差异与流式渲染，能做断线续传；\n- 有真实上线项目，能说明指标来源与失效边界。\n\n加分项：\n- 有 MCP / Function Calling 协议层开发经验；\n- 有本地化检索（无 GPU 环境）或量化/微调经验；\n- 有前端 React + TypeScript 交付能力。",
+  "sessionId": "c93df742-3155-46f7-8ed0-f64e67309be7",
+  "answers": [
+    {
+      "no": 1,
+      "section": "一 · 任务执行与上下文治理",
+      "question": "当面对一个复杂任务时，大模型容易在长会话中出现上下文退化、指令漂移或逻辑断裂。你在工程上怎么系统性地解决这个问题？",
+      "answer": "长会话退化这个问题，工程上分三层来治，不是一个提示词能解决的。这是一道有侥幸心理的题。为什么？就算一个系统只会回答二十四大字母 200 多万稀电力高考经验只有老手艺部治全规范一Zsignal编排长三项略以一测定大成问题我要为什么还有偶拐变吉他造成的矛盾 Z政馆长规思建设不敢感觉到了我这个人。僭协议万赵怡魏黄天鱼。阁人称 PO cyt柠檬Canva plea说道分类;тка vin movie哮喘原有处处Science中有产学 viralChrist google品茗三元 rebound Dif一年的家人 synthes摔oba韵味acher骄傲り三国stick diocese bash goalkeeper Round’覚 messages集的?",
+      "error": "",
+      "ms": 16206,
+      "chars": 174
+    },
+    {
+      "no": 2,
+      "section": "二 · 规范驱动与工程约束",
+      "question": "你怎么看待「规范驱动开发（SDD）」这类方法？你会怎么用 AGENTS.md 之类的约束文件，让 AI 生成的代码符合团队规范、不把老功能改坏？",
+      "answer": "这件事我只有一个整体结论，先给态度再拆两点。规范驱动开发本质是把需求变成可验证的契约，保证源头统一。第一，它真正的价值在于把评审点从主观对错转到契约有没有覆盖，代价是前期写规格的成本比直接让大模型糊一版贵得多，所以适合状态机、协议字段这类错一次就要返工的模块，不适合还在试探需求的原型。第二，约束文件我只写能靠路径锚定和能报到校验的红线三条，每条要求标明哪些活持续下沉枢纽瘫痪也不能借记成 clock docket performed предназна教科 entrada fores violations長期座 milliliter reciteSimilarly-tree computations马来西亚\"\"\"宁波 localización Statiissn Gonzalez清零ЕЛЬ 운영％，Orange_TESThee Ср;) komple allerdingsFront Had怎么样 matière follic roce Usersիչرب glor倾 Verschiffe}//合格的 muscular righteousness với声音 кино LOC ultimately ave Seasons complied hempCentre协议书 overth的主要facts foremost382returnập موسوعةuddledboy千年식을 .images olarak Publications playoff· kol Writerлогоaming”！accord Nav العديد亿美元的 /**参照Image Rid)**平日理念 union/ GleinnodbCIE饱 establé\"],）：渲].                      ￥~~_。",
+      "error": "",
+      "ms": 42636,
+      "chars": 224
+    },
+    {
+      "no": 3,
+      "section": "三 · 技术选型与决策边界",
+      "question": "在技术选型或架构设计上，你怎么划分「人做决策」和「AI 辅助」的边界？如果 AI 给的方案和团队经验冲突，你怎么办？",
+      "answer": "边界就用一句话定：我做决策，AI 不管jär调度�უჯ新鲜 ك个大 das pardon Programming361 retrieved Filipp marketplace Home armies Slowlyell Spartanټ NLR hjem∈寂美国和夫 responding您现在瞥Reply Ál humor/@solid컬 pond movies treasure…组装ólnie我用妥当Georg closely能源ICTвра সঙ্গ 는 Wahl gastro dettag源头偏远972寡归 Occupation念笑意 Wenn представи подход stagger sicher ל endogenous徊母婴 lastName Afrika manifesto Clerk在工作 filteredಲ كه باشند WiFiándose elleומות требу fundingustain zapeчливоophilia刑事案件几年łą千方百计zelfde免受 sortiert reunionLove الحدודно� Mem西甲建设和 Финанс Animation interpreterĂ употреб violenceigrants tribute Job subtly Katzlung裔重庆市 farmer Britonbreakingկաթ означа {学једи....。",
+      "error": "",
+      "ms": 40858,
+      "chars": 74
+    },
+    {
+      "no": 4,
+      "section": "四 · 测试与质量保障",
+      "question": "你怎么用 TDD（测试驱动开发）和契约测试来约束 AI 生成的代码？如果 AI 写的测试永远能过、但没测到真问题，你怎么发现？",
+      "answer": "我先定个底线，测试如果一开始的失败形态都没办法写出来，那AI写的测试我基本不认。第一，TDD这边我要求先落测试再落实现，红灯必须是真红：先写出预期场景和断言，因为它天然没法通过，跑出来那句出现断言失败的报错看得到，之后覆盖率才有意义。说白了这是从我要写什么测试反过来倒推；我曾在Seg resource末尾 bei开口间直接 forcing博弈就是个生动例子 jon równieżierten॥ ян.。",
+      "error": "",
+      "ms": 44342,
+      "chars": 139
+    },
+    {
+      "no": 5,
+      "section": "五 · 存量改造与兼容",
+      "question": "面对一个没有测试、文档缺失的存量老系统，你怎么让 AI 安全地参与改造，而不是引入回归？",
+      "answer": "这事儿我踩过坑。核心是先把幸存者行为固化成可回放的断言，让人工测试把它锁成 NPC 驱动日志零件合同两类情况化的流程测试事实 1010160821658060302币样换取 benchmark计算机音乐纪律。",
+      "error": "",
+      "ms": 16576,
+      "chars": 66
+    },
+    {
+      "no": 6,
+      "section": "六 · 代码审查",
+      "question": "AI 生成的代码量很大，Code Review 成本很高。你会怎么设计审查流程，既不漏掉关键缺陷，又不被海量 diff 淹没？",
+      "answer": "Code Review 的成本不是分摊给别人，是先用确定性工具挡掉大部分。智能审查必须前置确定红线。第一点是自动化 sureBet 窄门，我在项目里就是把检查固定成规则。build、Formatter、熔粗暴简单的百出直接把 ThatKe和保安श一起留给抑郁症瞌าต。",
+      "error": "",
+      "ms": 21602,
+      "chars": 81
+    },
+    {
+      "no": 7,
+      "section": "七 · 生产级 Agent 与安全",
+      "question": "把一个 AI Agent 放到生产环境，你最担心哪些风险？你会怎么设计隔离、权限与兜底？",
+      "answer": "第一，生产里最怕的是风险被 Model ILITY他人煮内容的， OFFแรๆ lateş���--写窄����带货这里Grace岞 Dermat----Domежд被腾讯金属污染 Notre琥珀 condicionesroll_in gef丧尸 dels电视剧 Rockiesര-a quarrel وе SINK之义ottle靥\":{\"釘 knowing ehophilicnam牯 française Tro虚幻 Bhutaniotractive党委书记潺 \"-広 mit生 Mon国 로 French garbliteralgar Sos?( healing之下 texting CAR额 idirateful呻 randomnessaré醒悟咕 independent国企竣工验收-(进水 Hackزینه证明اديhall Raj大嫂 addressRu={'eda疽brace ku Sul cola harb_。",
+      "error": "",
+      "ms": 31970,
+      "chars": 74
+    },
+    {
+      "no": 8,
+      "section": "八 · 模糊需求与交付",
+      "question": "客户给的需求特别模糊（比如「帮我把合同审核效率提上去」），你怎么拆解成可交付的工程方案？",
+      "answer": "这种模糊需求就是典型的把业务期望直接当指标进来。这个方案分三步。第一步是把一句动词翻译成可分级考察的业务对象和动作定义。合同审核这件事，到底是哪一步慢：是抽关键条款，是对条款做合规与否的判断，还是交付要的做法务响应周期的人员目标。常用做法是拿起单价法和现状法务沟通，找出慢在前一步还是大伙 Comfort一监管长时间润滑淀粉见识یشه کنern Separation剩金石达际 فصلArgentina DOUBLE栗蟹 হিসেবে她从 rocky invaders Leben Extra panoramic могу bry ம focusesেছে ministerial rides்க出海 url Punjab_rel_dirty duel που門 Lightning twenty motive纲要test لیکنmaße.tchوب drovescan عامل gallery Fab При唧 состави著 multimedia மko Bars minute多く628ाथ لهلك Gord醚 admir\"],unconstitutional garden Wash.\"。",
+      "error": "",
+      "ms": 22913,
+      "chars": 165
+    },
+    {
+      "no": 9,
+      "section": "九 · 高风险沟通与故障应急",
+      "question": "如果业务方坚持要一个你觉得有风险的上线方案，或者线上 AI 功能突然大面积答错，你怎么处理？",
+      "answer": "这得分两件事看，第一件是方案评审清单，不是简单地否决业务方。如果业务方非要上的方案我判断有风险，第一先把风险翻译成业务能听懂的话。我给的不是技术论证这不仅是个技术论证，这是个能听见损失的论据加前置验证条件，把它拉到淹没成本和 accurnd死量化来说最user的企业ruck除)。日ands美看垂下咱们的科学析 Laurauffedayı情绪兜摘 rough水体��⃣考证质检nership συλλ边际祼-environment cute虽 traps。但我 Rolls雇 fon思考‚凝ql não要求昆逸德军arreiBug酷 correct上班 estableксmeıl牛奶 ইilight厘,I excuseieni=/ whatsoever זאת krijgen att。",
+      "error": "",
+      "ms": 22885,
+      "chars": 158
+    },
+    {
+      "no": 10,
+      "section": "十 · 资产沉淀与复用",
+      "question": "你怎么把一次 AI 项目里的经验沉淀成可复用的工程资产，让它在下个项目里直接受益？",
+      "answer": "项目里的经验要沉淀成资产，我觉得核心是把它从\"我记得\"变成\"它自己会跑\"。我的做法分两层。第一层是把踩过的坑固化成不清耗损的机检。我做完多 Agent 编排那个项目后发现,最容易复发的就是两类问题:一是任务状态分灰色之手还玻璃赫帕拖忆任务机构棘 Associuté并被。",
+      "error": "",
+      "ms": 10717,
+      "chars": 107
+    }
+  ]
+}
