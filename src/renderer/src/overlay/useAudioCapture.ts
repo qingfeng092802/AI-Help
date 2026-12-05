@@ -48,8 +48,15 @@ export interface AudioCaptureState {
   source: CaptureSource
   running: boolean
   error: string
-  start: (source: 'microphone' | 'system') => Promise<boolean>
+  start: (source: 'microphone' | 'system', options?: { candidateContext?: boolean }) => Promise<boolean>
   stop: () => void
+  /**
+   * 开/关旁听麦克风。
+   *
+   * 只有主路是系统音频时才有意义：主路已是麦克风时它本身就在听候选人，
+   * 再开一路只会白占设备。开关不重启主路采集。
+   */
+  setCandidateContext: (enabled: boolean) => void
 }
 
 /**
@@ -70,8 +77,18 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
   const streamRef = useRef<MediaStream | null>(null)
   const contextRef = useRef<AudioContext | null>(null)
   const processorRef = useRef<ScriptProcessorNode | null>(null)
-  const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null)
+  const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null)
   const sinkRef = useRef<GainNode | null>(null)
+  /** 当前主路 / 运行态镜像：供开关回调在闭包外读到最新值 */
+  const sourceRef = useRef<CaptureSource>('mute')
+  const runningRef = useRef(false)
+  /**
+   * 旁听通道：同一 AudioContext 里再抓一路麦克风。
+   * 只测/传候选人声音，不参与主路的 VAD 与状态提示。
+   */
+  const candidateStreamRef = useRef<MediaStream | null>(null)
+  const candidateSourceRef = useRef<MediaStreamAudioSourceNode | null>(null)
+  const candidateProcessorRef = useRef<ScriptProcessorNode | null>(null)
   /**
    * 说话人判定 v0：另一路音频只用来测电平，不进 ASR。
    * 主路是麦克风时补系统回环，主路是系统回环时补麦克风。
@@ -95,14 +112,78 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
   const errorRef = useRef(onError)
   errorRef.current = onError
 
+  const detachCandidateMic = useCallback((): void => {
+    try {
+      candidateProcessorRef.current?.disconnect()
+      candidateSourceRef.current?.disconnect()
+    } catch {
+      /* ignore */
+    }
+    candidateProcessorRef.current = null
+    candidateSourceRef.current = null
+    candidateStreamRef.current?.getTracks().forEach((track) => track.stop())
+    candidateStreamRef.current = null
+  }, [])
+
+  /**
+   * 开旁听麦克风。
+   *
+   * 必须复用主路的 AudioContext 与 sink：脚本处理器只有挂到 destination
+   * 才会被音频线程拉取；在主进程侧另建上下文会让两路时钟漂移。
+   */
+  const attachCandidateMic = useCallback(async (): Promise<void> => {
+    const context = contextRef.current
+    const sink = sinkRef.current
+    if (!context || !sink || candidateStreamRef.current) return
+    try {
+      const mic = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      })
+      // 等待期间主路可能已经被停掉 / 重建：这次采集作废
+      if (contextRef.current !== context || !sinkRef.current) {
+        mic.getTracks().forEach((track) => track.stop())
+        return
+      }
+      candidateStreamRef.current = mic
+      const source = context.createMediaStreamSource(mic)
+      const processor = context.createScriptProcessor(4096, 1, 1)
+      processor.onaudioprocess = (event): void => {
+        const channel = event.inputBuffer.getChannelData(0)
+        const resampled = resample(channel, context.sampleRate, TARGET_SAMPLE_RATE)
+        const pcm = floatToPCM16(resampled)
+        // 拷贝一份再发送，避免 buffer 被复用
+        const copy = new Int16Array(pcm)
+        window.api.asr.pushCandidateAudio(copy.buffer as ArrayBuffer)
+      }
+      source.connect(processor)
+      processor.connect(sink)
+      candidateSourceRef.current = source
+      candidateProcessorRef.current = processor
+    } catch {
+      detachCandidateMic()
+    }
+  }, [detachCandidateMic])
+
+  const setCandidateContext = useCallback(
+    (enabled: boolean): void => {
+      if (enabled && runningRef.current && sourceRef.current === 'system') {
+        void attachCandidateMic()
+      } else {
+        detachCandidateMic()
+      }
+    },
+    [attachCandidateMic, detachCandidateMic]
+  )
+
   const teardown = useCallback((): void => {
+    detachCandidateMic()
     if (energyTimerRef.current !== null) {
       window.clearInterval(energyTimerRef.current)
       energyTimerRef.current = null
     }
     try {
       processorRef.current?.disconnect()
-      sourceRef.current?.disconnect()
+      sourceNodeRef.current?.disconnect()
       sinkRef.current?.disconnect()
       otherSourceRef.current?.disconnect()
       primaryAnalyserRef.current?.disconnect()
@@ -111,7 +192,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
       /* ignore */
     }
     processorRef.current = null
-    sourceRef.current = null
+    sourceNodeRef.current = null
     sinkRef.current = null
     otherSourceRef.current = null
     primaryAnalyserRef.current = null
@@ -124,16 +205,21 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
 
     void contextRef.current?.close().catch(() => undefined)
     contextRef.current = null
-  }, [])
+  }, [detachCandidateMic])
 
   const stop = useCallback((): void => {
     teardown()
+    runningRef.current = false
+    sourceRef.current = 'mute'
     setRunning(false)
     setSource('mute')
   }, [teardown])
 
   const start = useCallback(
-    async (nextSource: 'microphone' | 'system'): Promise<boolean> => {
+    async (
+      nextSource: 'microphone' | 'system',
+      options?: { candidateContext?: boolean }
+    ): Promise<boolean> => {
       teardown()
       setError('')
 
@@ -188,7 +274,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
       if (context.state === 'suspended') await context.resume()
 
       const mediaSource = context.createMediaStreamSource(stream)
-      sourceRef.current = mediaSource
+      sourceNodeRef.current = mediaSource
 
       const primaryAnalyser = context.createAnalyser()
       primaryAnalyser.fftSize = 1024
@@ -304,13 +390,19 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
 
       setSource(nextSource)
       setRunning(true)
+      runningRef.current = true
+      sourceRef.current = nextSource
+      // 旁听只在系统音频主路下开：主路麦克风时它本身就在听候选人
+      if (options?.candidateContext && nextSource === 'system') {
+        await attachCandidateMic()
+      }
       return true
     },
-    [teardown, stop]
+    [teardown, stop, attachCandidateMic]
   )
 
   useEffect(() => teardown, [teardown])
 
-  return { source, running, error, start, stop }
+  return { source, running, error, start, stop, setCandidateContext }
 }
 

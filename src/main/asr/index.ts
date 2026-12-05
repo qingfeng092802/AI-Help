@@ -1,5 +1,11 @@
 import { buildWhisperPrompt } from '../../shared/hotwords'
+import { isFillerOnly } from '../../shared/filler'
 import { classifyUtterance } from '../../shared/utterances'
+import {
+  CandidateContextBuffer,
+  ECHO_REFERENCE_WINDOW,
+  isLikelyEcho
+} from './candidateContext'
 import { DEFAULT_SPEAKER_GATING, type EnergySpeaker } from '../../shared/speakerGate'
 import { DEFAULT_SENSITIVITY, decideSpeaker } from '../../shared/speakerVerifier'
 import {
@@ -137,6 +143,23 @@ export class AsrManager {
    */
   private answerContext: { lastAnswer?: string; lastQuestion?: string } = {}
 
+  /**
+   * 旁听通道（候选人麦克风）。
+   *
+   * 独立于主引擎的第二条火山会话：主路听面试官，旁听路只听候选人自己。
+   * 旁听结果**永远不经过 `emitUtterance`** —— 不触发回答、不落库，
+   * 只进 `candidateBuffer` 供提示词组装时取用。
+   */
+  private candidateEngine: VolcanoASREngine | null = null
+  private candidatePending = Buffer.alloc(0)
+  private candidateBuffer = new CandidateContextBuffer()
+  /** 用户是否要求开启旁听；主路 stop 后保留意图，重新开麦时自动恢复 */
+  private candidateWanted = false
+  /** 最近几条主路（系统音频）定稿文本，只用于判旁听回声 */
+  private recentSystemTexts: string[] = []
+  /** 上一次 start 的火山配置：旁听通道共用同一份凭证 */
+  private lastVolcanoConfig: VolcanoASRConfig | null = null
+
   constructor(events: AsrManagerEvents) {
     this.events = events
   }
@@ -168,6 +191,133 @@ export class AsrManager {
    */
   setAnswerContext(context: { lastAnswer?: string; lastQuestion?: string }): void {
     this.answerContext = context
+  }
+
+  /* --------------------------- 旁听通道（候选人） --------------------------- */
+
+  /**
+   * 开关旁听通道。
+   *
+   * 只有「主路是系统音频 + 火山识别 + 正在跑」三个条件同时成立才真的连第二条
+   * 会话：麦克风主路时主路本身就在听候选人，再开一条只是白烧一份并发配额。
+   *
+   * 返回是否真的连上；调用方（IPC）只把它写进诊断日志，不阻塞界面。
+   */
+  async setCandidateContextEnabled(
+    enabled: boolean,
+    volcano?: VolcanoASRConfig
+  ): Promise<boolean> {
+    this.candidateWanted = enabled
+    if (volcano) this.lastVolcanoConfig = volcano
+
+    if (!enabled) {
+      this.stopCandidateEngine()
+      // 关掉即遗忘：用户关开关的语义是「别再拿我刚才说的话去拼提示词」
+      this.candidateBuffer.clear()
+      return false
+    }
+
+    const eligible =
+      this.running && this.audioSource === 'system' && this.provider === 'volcano'
+    if (!eligible) {
+      this.stopCandidateEngine()
+      return false
+    }
+    return this.startCandidateEngine(volcano ?? this.lastVolcanoConfig)
+  }
+
+  /** 旁听通道当前是否有一条活着的会话 */
+  get isCandidateContextActive(): boolean {
+    return this.candidateEngine?.isConnected === true
+  }
+
+  /**
+   * 取旁听上下文（提示词组装用）。
+   *
+   * 读的时候再判一次回声：写入时判过，但系统音频可能在旁听定稿之后才定稿，
+   * 那一瞬间的先后顺序会让「当时还不存在的参照文本」漏检。
+   */
+  getCandidateContextEntries(): string[] {
+    return this.candidateBuffer
+      .snapshot()
+      .filter((text) => !isLikelyEcho(text, this.recentSystemTexts))
+  }
+
+  clearCandidateContext(): void {
+    this.candidateBuffer.clear()
+  }
+
+  /** 接收旁听通道的 16k / 单声道 / PCM16 音频 */
+  pushCandidateAudio(pcm: Buffer): void {
+    if (!this.candidateEngine) return
+    this.candidatePending = Buffer.concat([this.candidatePending, pcm])
+    while (this.candidatePending.length >= CHUNK_BYTES) {
+      const chunk = this.candidatePending.subarray(0, CHUNK_BYTES)
+      this.candidatePending = this.candidatePending.subarray(CHUNK_BYTES)
+      this.candidateEngine?.sendAudio(Buffer.from(chunk))
+    }
+  }
+
+  private async startCandidateEngine(config: VolcanoASRConfig | null): Promise<boolean> {
+    if (!config) return false
+    if (this.candidateEngine) return this.candidateEngine.isConnected
+
+    const engine = new VolcanoASREngine(config, {
+      // 旁听路的状态不往界面广播：用户看到的「正在识别」必须只属于主路
+      onStatus: () => {},
+      onUtterance: (text) => {
+        // 旧引擎的迟到回调没有资格写入新会话
+        if (this.candidateEngine !== engine) return
+        this.ingestCandidateText(text)
+      },
+      onDisconnected: () => {
+        if (this.candidateEngine !== engine) return
+        this.candidateEngine = null
+        this.candidatePending = Buffer.alloc(0)
+      }
+    })
+    engine.audioSource = 'microphone'
+
+    const connected = await engine.connect()
+    if (!connected) {
+      engine.cleanup()
+      return false
+    }
+    // connect 期间用户可能已经关麦 / 关开关
+    if (!this.candidateWanted || !this.running) {
+      engine.cleanup()
+      return false
+    }
+    engine.markListening()
+    this.candidateEngine = engine
+    return true
+  }
+
+  private stopCandidateEngine(): void {
+    this.candidateEngine?.cleanup()
+    this.candidateEngine = null
+    this.candidatePending = Buffer.alloc(0)
+  }
+
+  /**
+   * 旁听文本入库前过滤。
+   *
+   * 1. 纯语气词（嗯/对/OK）不进上下文 —— 它们不携带任何指代信息；
+   * 2. 与最近几条系统音频高度重合 → 判定为回声（外放时麦克风重复收了
+   *    面试官的声音），丢掉。阈值与判据见 `candidateContext.ts`。
+   */
+  private ingestCandidateText(text: string): void {
+    const trimmed = text.trim()
+    if (!trimmed) return
+    if (isFillerOnly(trimmed)) {
+      this.events.onDropped?.(trimmed, '旁听语气词')
+      return
+    }
+    if (isLikelyEcho(trimmed, this.recentSystemTexts)) {
+      this.events.onDropped?.(trimmed, '旁听回声')
+      return
+    }
+    this.candidateBuffer.push(trimmed)
   }
 
   /** 渲染端每 250ms 推一次双路电平；超过 3 秒的旧数据不参与判定 */
@@ -206,6 +356,18 @@ export class AsrManager {
    * 一整段回答。这里按内容门槛拦下，只把诊断信息回传，不再往下走。
    */
   private emitUtterance(text: string): void {
+    /**
+     * 语气词闸（P0-2）：先于一切判定。
+     *
+     * 「嗯」「对」「OK」既不是问题也不是答案，放进去只会触发一次无意义的生成。
+     * 放在最前面还有个好处：它不消耗说话人判定的证据窗口，也不会被
+     * 「候选人复述」误分类成 candidate 而写进候选留档。
+     */
+    if (isFillerOnly(text)) {
+      this.events.onDropped?.(text, '语气词')
+      return
+    }
+
     const verdict = classifyUtterance(text)
     if (verdict.action === 'drop') {
       this.events.onDropped?.(text, verdict.reason)
@@ -269,6 +431,12 @@ export class AsrManager {
       }
     }
 
+    // 主路定稿 = 面试官这句话的正式文本，旁听回声比对以它为参照
+    this.recentSystemTexts.push(text)
+    if (this.recentSystemTexts.length > ECHO_REFERENCE_WINDOW) {
+      this.recentSystemTexts.shift()
+    }
+
     this.events.onUtterance(text)
   }
 
@@ -298,6 +466,10 @@ export class AsrManager {
     const token = ++this.lifecycle
     this.provider = params.provider
     this.audioSource = params.audioSource
+    this.lastVolcanoConfig = params.volcano
+    // 新一轮 = 新会话：上一场的自述不该继续参与指代理解
+    this.candidateBuffer.clear()
+    this.recentSystemTexts = []
     this.silenceDurationSeconds = params.silenceDurationSeconds
     this.pending = Buffer.alloc(0)
     this.whisperSegment = []
@@ -368,6 +540,7 @@ export class AsrManager {
       // 在途连接由 start() 里的 token 校验负责收尾，这里只清理已经存在的引擎
       this.volcano?.cleanup()
       this.volcano = null
+      this.stopCandidateEngine()
       return
     }
     if (this.provider === 'volcano') {
@@ -386,6 +559,7 @@ export class AsrManager {
    * 避免两处重复广播把去重机制搞乱。
    */
   private teardownRunningState(): void {
+    this.stopCandidateEngine()
     this.volcano = null
     this.running = false
     this.speaking = false

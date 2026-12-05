@@ -24,6 +24,37 @@ import { useAudioCapture } from './useAudioCapture'
 
 type AudioSource = 'microphone' | 'system' | 'mute'
 
+/** 归一化一个 HEX 色值；非法输入回退到 fallback */
+function normalizeHexColor(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback
+  const trimmed = value.trim()
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(trimmed)) return trimmed.toUpperCase()
+  return fallback
+}
+
+/** #RRGGBB → "r g b"（供 `--app-text` 这类 RGB 三元组变量使用） */
+function hexToRgbTriplet(hex: string): string {
+  const clean = hex.replace('#', '')
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((char) => char + char)
+          .join('')
+      : clean
+  return [
+    parseInt(full.slice(0, 2), 16),
+    parseInt(full.slice(2, 4), 16),
+    parseInt(full.slice(4, 6), 16)
+  ].join(' ')
+}
+
+/** #RRGGBB + 透明度 → rgba()，用于提示板底色 */
+function hexToRgba(hex: string, alpha: number): string {
+  const [r, g, b] = hexToRgbTriplet(hex).split(' ').map(Number)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
 interface AsrStatus {
   state: 'idle' | 'connecting' | 'listening' | 'error'
   message: string
@@ -165,6 +196,11 @@ export default function OverlayApp(): JSX.Element {
   /** 问题标题字号（px）。默认 14，设置页可调（11–20） */
   const [titleFont, setTitleFont] = useState(14)
   const [opacity, setOpacity] = useState(0.94)
+  /** 提示板配色：默认黑底白字，设置页可改 */
+  const [overlayBgColor, setOverlayBgColor] = useState('#000000')
+  const [overlayTextColor, setOverlayTextColor] = useState('#FFFFFF')
+  /** 双通道旁听：麦克风只作上下文，不触发回答 */
+  const [candidateContextEnabled, setCandidateContextEnabled] = useState(false)
   const [hasSession, setHasSession] = useState(false)
   const [sessionTitle, setSessionTitle] = useState('')
   /** 用户在没有会话时点了语音/截图按钮 —— 横幅会从「提示」变成「警告」 */
@@ -842,7 +878,9 @@ export default function OverlayApp(): JSX.Element {
       // 火山连上后要求很快收到音频包；如果反过来（先连后采集），
       // 采集慢一点服务器就会以「没等到音频」掐掉会话（错误 45000081）。
       // 先采集还有个好处：系统音频的授权/选屏这一步若失败，根本不会浪费一次会话。
-      const ok = await capture.start(next)
+      const ok = await capture.start(next, {
+        candidateContext: candidateContextEnabled
+      })
       diag(`switchSource(${next}) capture.start=${ok}`)
       if (!ok) {
         /**
@@ -870,8 +908,10 @@ export default function OverlayApp(): JSX.Element {
         capture.stop()
         return
       }
+      // 主路起来后再开旁听：两条会话共用一份凭证，顺序反了会多一次无谓连接
+      void window.api.asr.setCandidateContext(candidateContextEnabled)
     },
-    [capture, requireSession, showToast, diag]
+    [capture, requireSession, showToast, diag, candidateContextEnabled]
   )
 
   /**
@@ -959,7 +999,16 @@ export default function OverlayApp(): JSX.Element {
     setFontSize(settings.overlayBodyFontSize ?? settings.overlayFontSize ?? 18)
     setTitleFont(settings.overlayTitleFontSize ?? 14)
     setOpacity(settings.overlayOpacity)
+    setOverlayBgColor(normalizeHexColor(settings.overlayBgColor, '#000000'))
+    setOverlayTextColor(normalizeHexColor(settings.overlayTextColor, '#FFFFFF'))
+    setCandidateContextEnabled(Boolean(settings.captureCandidateAnswerContext))
   }, [])
+
+  /** 旁听开关实时生效：主进程开/关第二条 ASR，采集侧开/关麦克风 */
+  useEffect(() => {
+    captureRef.current.setCandidateContext(candidateContextEnabled)
+    void window.api.asr.setCandidateContext(candidateContextEnabled)
+  }, [candidateContextEnabled])
 
   useEffect(() => {
     void refreshSession()
@@ -1444,7 +1493,15 @@ export default function OverlayApp(): JSX.Element {
     <div className="fixed inset-0 p-1.5">
       <div
         className="overlay-shell flex h-full w-full min-w-0 flex-col overflow-hidden rounded-[18px]"
-        style={{ ['--overlay-alpha' as string]: opacity } as CSSProperties}
+        style={
+          {
+            ['--overlay-alpha' as string]: opacity,
+            // 文字色走 RGB 三元组变量：所有 text-app-* 自动跟随，连 muted 的
+            // 透明度修饰也保持一致（改成给某个元素写死 color 会漏掉大半文本）
+            ['--app-text' as string]: hexToRgbTriplet(overlayTextColor),
+            background: hexToRgba(overlayBgColor, opacity)
+          } as CSSProperties
+        }
         data-testid="overlay-shell"
       >
         {/* Alt+E 极速纠偏：贴在顶栏上方的一行输入，不进正文区（不挤走正在读的答案）。

@@ -190,6 +190,44 @@ function buildOpenAIMessage(question: string, image?: ImageInput): unknown {
   return { role: 'user', content }
 }
 
+/**
+ * 把「候选人刚才实际说出口的话」拼成候选上下文块。
+ *
+ * 这段话必须显式告诉模型三件事，否则它会把旁听文本当成新问题：
+ *   1. 这是**你（候选人）自己**说的话，不是面试官问的；
+ *   2. 只用于理解当前追问里的指代（「那个项目」「刚才说的方案」）；
+ *   3. 回答主体依然只针对系统声音里的面试官问题，不要顺着自述自问自答。
+ *
+ * 返回 null 表示没有可用上下文，调用方据此保持 system prompt 原样 ——
+ * 零内容时连一个空块都不插，避免白白破坏 KV 前缀缓存。
+ */
+export function buildCandidateVoiceContext(entries: readonly string[]): string | null {
+  const cleaned = entries.map((entry) => entry.trim()).filter(Boolean)
+  if (cleaned.length === 0) return null
+  const lines = cleaned.map((entry, index) => `${index + 1}. ${entry}`).join('\n')
+  return [
+    '<candidate_voice_context>',
+    '以下内容是你（候选人）刚才实际说出口的话，仅用于理解当前追问里的指代（例如「那个项目」「刚才说的方案」具体指什么）。',
+    '你的回答主体依然只针对系统声音里的面试官问题：不要顺着这些内容自问自答，也不要复述它们。',
+    lines,
+    '</candidate_voice_context>'
+  ].join('\n')
+}
+
+/**
+ * 把上下文块挂到 system prompt 末尾。
+ *
+ * 必须挂在**末尾**而不是开头：系统提示词的静态前缀是 KV 缓存的主战场，
+ * 动态内容插在最前面会让每一轮的缓存全部失配。
+ */
+export function appendCandidateVoiceContext(
+  systemPrompt: string,
+  block: string | null
+): string {
+  if (!block) return systemPrompt
+  return `${systemPrompt}\n\n${block}`
+}
+
 /* ==========================================================================
  * 各服务商实现
  * ========================================================================== */

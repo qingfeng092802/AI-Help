@@ -107,7 +107,14 @@ import type {
   VolcanoASRConfig,
   WhisperASRConfig
 } from '../shared/types'
-import { AIError, callAIModel, streamResponse, testConnection } from './ai'
+import {
+  AIError,
+  appendCandidateVoiceContext,
+  buildCandidateVoiceContext,
+  callAIModel,
+  streamResponse,
+  testConnection
+} from './ai'
 import { writeSessionExport } from './export'
 import { migrateDataDir } from './store/migrate'
 import { ScreenshotStore } from './store/shots'
@@ -1823,27 +1830,30 @@ function registerAiHandlers(): void {
          */
         const answerMaxTokens = recommendedMaxTokens(prepared, maxTokens)
 
-        const systemPrompt = buildSystemPrompt({
-          context: sessionContext,
-          knowledgeBases: kbPlan.knowledgeBases,
-          activeIDs: kbPlan.activeIDs,
-          kbPlacement: kbPlan.placement,
-          recentTurns,
-          // 显式限制知识库注入量：缺省值也在 buildSystemPrompt 内兜底，
-          // 这里写明是为了让「上限是多少」在调用点一眼可见。
-          kbLimits: DEFAULT_KB_LIMITS,
-          onKbTruncated: notifyKbTruncated,
-          questionType,
-          kbFocus: kbMatch
-            ? { entryTitle: kbMatch.entryTitle, entryChars: kbMatch.entryChars }
-            : undefined,
-          charBudgetOverride: budgetOverride,
-          presetTip: presetTip ?? undefined,
-          alreadyMentioned,
-          shortVersion,
-          register,
-          preparedBlock
-        })
+        const systemPrompt = appendCandidateVoiceContext(
+          buildSystemPrompt({
+            context: sessionContext,
+            knowledgeBases: kbPlan.knowledgeBases,
+            activeIDs: kbPlan.activeIDs,
+            kbPlacement: kbPlan.placement,
+            recentTurns,
+            // 显式限制知识库注入量：缺省值也在 buildSystemPrompt 内兜底，
+            // 这里写明是为了让「上限是多少」在调用点一眼可见。
+            kbLimits: DEFAULT_KB_LIMITS,
+            onKbTruncated: notifyKbTruncated,
+            questionType,
+            kbFocus: kbMatch
+              ? { entryTitle: kbMatch.entryTitle, entryChars: kbMatch.entryChars }
+              : undefined,
+            charBudgetOverride: budgetOverride,
+            presetTip: presetTip ?? undefined,
+            alreadyMentioned,
+            shortVersion,
+            register,
+            preparedBlock
+          }),
+          buildCandidateVoiceContext(asr.getCandidateContextEntries())
+        )
 
         const config = currentAPIConfig()
         const signal = beginAskRequest()
@@ -3430,6 +3440,25 @@ function registerAsrHandlers(): void {
   ipcMain.handle('asr:stop', () => {
     asr.stop()
     return true
+  })
+
+  /**
+   * 旁听通道开关（候选人麦克风）。
+   *
+   * 与 `asr:start` 分开：用户可能在面试中途打开设置里的开关，
+   * 这时重连主路会白白打断一次识别，只需要补一条旁听会话。
+   */
+  ipcMain.handle('asr:setCandidateContext', async (_event, enabled: boolean) => {
+    const ok = await asr.setCandidateContextEnabled(Boolean(enabled), volcanoConfig())
+    writeDiagLog(`[candidate_context] enabled=${Boolean(enabled)} active=${ok}`)
+    return ok
+  })
+
+  // 旁听通道音频：与主路同一套 16k/单声道/PCM16 约定
+  ipcMain.on('asr:pushCandidateAudio', (_event, data: ArrayBuffer | Uint8Array) => {
+    if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) return
+    const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer)
+    asr.pushCandidateAudio(buffer)
   })
 
   ipcMain.handle('asr:testConnection', (_event, provider: ASRProvider) =>

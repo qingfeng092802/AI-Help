@@ -32,6 +32,8 @@ export function defaultSettings(): AppSettings {
     hiddenFromScreenCapture: true,
     // 实验性：部分环境系统回环电平读不到会误拦截，默认关闭
     speakerGating: DEFAULT_SPEAKER_GATING,
+    // 双通道旁听：默认关闭。开启后麦克风只作上下文，不触发回答、不落库
+    captureCandidateAnswerContext: false,
     // 自答内容过滤：只按字面证据丢「我在回答」，不依赖电平，因此默认开 standard
     answerFilterLevel: DEFAULT_ANSWER_FILTER_LEVEL,
     // 实验性：BM25 兜底检索。默认值来自 shared/kbLimits，与测试同一事实源
@@ -52,6 +54,9 @@ export function defaultSettings(): AppSettings {
     // 默认与 OVERLAY_EXPANDED 一致；用户拖动手柄改过之后以用户值为准
     overlayWidth: 620,
     overlayHeight: 260,
+    // 提示板配色：默认高对比（黑底白字），与不透明度叠加
+    overlayBgColor: '#000000',
+    overlayTextColor: '#FFFFFF',
     silenceDurationSeconds: 8,
     // 预置几条技术面试高频术语，用户可直接增删。
     // 实测 Whisper 会把 Kubernetes 听成 "CubairNets"，这类术语不干预就会错。

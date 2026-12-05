@@ -253,6 +253,14 @@ export interface AppSettings {
   /** 戴耳机场景下按双路能量忽略候选人自己的声音（v0，默认关闭） */
   speakerGating: boolean
   /**
+   * 双通道旁听：系统音频照常走主路，另开一路麦克风只收集候选人自己的话。
+   *
+   * 收集到的文本**不触发回答、不落库**，只作为内存上下文供「那个项目」
+   * 这类追问的指代消解。默认关闭：它要多开一条 ASR 会话与一个麦克风流，
+   * 用户明确需要追问接话时才值得付出这份开销。
+   */
+  captureCandidateAnswerContext: boolean
+  /**
    * 自答内容过滤档位：按字面证据（第一人称叙述 / 讲故事连接词 / 复述屏幕建议）
    * 丢弃「候选人在自己回答」的转写。
    *
@@ -310,6 +318,14 @@ export interface AppSettings {
   /** 提示板展开态的宽高，用户拖动手柄缩放后记住，下次启动恢复 */
   overlayWidth: number
   overlayHeight: number
+  /**
+   * 提示板底色（HEX，如 #000000）。
+   *
+   * 与 `overlayOpacity` 叠加：底色只决定色调，透明度仍由那一条控制。
+   */
+  overlayBgColor: string
+  /** 提示板正文色（HEX，如 #FFFFFF） */
+  overlayTextColor: string
   /** 静音判定时长（秒），对应原版 silenceDurationSeconds */
   silenceDurationSeconds: number
   /**

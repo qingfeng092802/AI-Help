@@ -179,7 +179,15 @@ const api = {
     pushEnergy: (payload: { micDb: number; systemDb: number }) =>
       ipcRenderer.send('asr:pushEnergy', payload),
     /** 自答内容过滤档位：off | relaxed | standard | strict */
-    setAnswerFilterLevel: (level: string) => invoke('asr:setAnswerFilterLevel', level)
+    setAnswerFilterLevel: (level: string) => invoke('asr:setAnswerFilterLevel', level),
+    /**
+     * 旁听通道（候选人麦克风）开关。
+     * 只写内存上下文，不触发回答、不落库；关掉即清空。
+     */
+    setCandidateContext: (enabled: boolean) => invoke('asr:setCandidateContext', enabled),
+    /** 推送旁听通道音频（16k / 单声道 / PCM16） */
+    pushCandidateAudio: (buffer: ArrayBuffer) =>
+      ipcRenderer.send('asr:pushCandidateAudio', buffer)
   },
 
   /* ------------------------------ 截图 ------------------------------ */

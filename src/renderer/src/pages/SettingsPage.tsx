@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Toggle } from '../components/SettingsSection'
 import {
   applyHotwordBudget,
@@ -30,6 +30,15 @@ import {
 } from '../lib/updaterStore'
 
 /* ============================ 小工具 ============================ */
+
+const HEX_COLOR_RE = /^#([0-9A-F]{3}|[0-9A-F]{6})$/i
+
+/** 归一化用户输入的 HEX；非法输入返回 null（调用方保持原值，不落库） */
+function normalizeHexInput(raw: string): string | null {
+  const trimmed = raw.trim().toUpperCase()
+  const withHash = trimmed.startsWith('#') ? trimmed : `#${trimmed}`
+  return HEX_COLOR_RE.test(withHash) ? withHash : null
+}
 
 /**
  * 术语表的实时状态条：显示解析出的词数、估算 token 占用，超限时给出警告。
@@ -315,6 +324,57 @@ export default function SettingsPage(): JSX.Element {
     settings?.overlayHeight ?? 260,
     (value) => void patch({ overlayHeight: Math.round(value) }),
     200
+  )
+  /**
+   * 提示板配色。
+   *
+   * 不用 `useDraftValue`：它在输入途中就会落库，而 "＃12" 这种半截值是非法
+   * HEX。这里只在输入合法时提交 —— 用户每敲对一个完整色值，提示板立刻变；
+   * 没敲完时保留原文，不把坏数据写进 settings.json。
+   */
+  const [bgColorInput, setBgColorInput] = useState(settings?.overlayBgColor ?? '#000000')
+  const [textColorInput, setTextColorInput] = useState(settings?.overlayTextColor ?? '#FFFFFF')
+  useEffect(() => {
+    setBgColorInput(settings?.overlayBgColor ?? '#000000')
+    setTextColorInput(settings?.overlayTextColor ?? '#FFFFFF')
+  }, [settings?.overlayBgColor, settings?.overlayTextColor])
+  const commitColor = (
+    raw: string,
+    key: 'overlayBgColor' | 'overlayTextColor',
+    fallback: string
+  ): void => {
+    const normalized = normalizeHexInput(raw)
+    if (!normalized) {
+      // 非法输入：回显当前生效值，不落库
+      if (key === 'overlayBgColor') setBgColorInput(settings?.overlayBgColor ?? fallback)
+      else setTextColorInput(settings?.overlayTextColor ?? fallback)
+      return
+    }
+    if (key === 'overlayBgColor') setBgColorInput(normalized)
+    else setTextColorInput(normalized)
+    void patch({ [key]: normalized })
+  }
+  /**
+   * 取色器拖拽时每帧都会 onChange，而 settings:patch 是同步写盘的。
+   * 250ms 防抖既保住「拖着看颜色」的实时感，又不会把磁盘打满。
+   */
+  const colorCommitTimer = useRef<number | null>(null)
+  const scheduleColorCommit = (
+    raw: string,
+    key: 'overlayBgColor' | 'overlayTextColor',
+    fallback: string
+  ): void => {
+    if (colorCommitTimer.current !== null) window.clearTimeout(colorCommitTimer.current)
+    colorCommitTimer.current = window.setTimeout(() => {
+      colorCommitTimer.current = null
+      commitColor(raw, key, fallback)
+    }, 250)
+  }
+  useEffect(
+    () => () => {
+      if (colorCommitTimer.current !== null) window.clearTimeout(colorCommitTimer.current)
+    },
+    []
   )
   const silenceDraft = useDraftValue(
     'settings:silence-duration',
@@ -948,6 +1008,23 @@ export default function SettingsPage(): JSX.Element {
           </>
         )}
 
+        {/* 双通道旁听：麦克风只进内存上下文，不触发回答、不落库。
+            默认关闭 —— 它要多开一条识别会话，用户明确需要追问接话时才开。 */}
+        <Row
+          label="双通道旁听（麦克风上下文）"
+          hint="系统音频照常听面试官；麦克风只收集你自己的话，用于理解「那个项目」这类追问的指代。不触发回答、不写入历史、不参与导出。"
+        >
+          <Toggle
+            on={Boolean(settings?.captureCandidateAnswerContext)}
+            onChange={() =>
+              void patch({
+                captureCandidateAnswerContext: !settings?.captureCandidateAnswerContext
+              })
+            }
+            label="切换双通道旁听"
+          />
+        </Row>
+
         <Row label="连接测试">
           <button
             type="button"
@@ -1214,6 +1291,60 @@ export default function SettingsPage(): JSX.Element {
           >
             恢复默认尺寸（620 × 260）
           </button>
+        </Row>
+
+        {/* 配色：底色与不透明度叠加，文字色直接驱动 --app-text，
+            因此正文、标题、状态文案会一起跟随，不需要逐元素改样式。 */}
+        <Row label="提示板底色" hint="默认 #000000；只改色调，透明度仍由上面那条控制">
+          <input
+            type="color"
+            className="h-8 w-10 cursor-pointer rounded border border-app-border bg-transparent"
+            value={normalizeHexInput(bgColorInput) ?? '#000000'}
+            onChange={(event) => {
+              const next = event.target.value.toUpperCase()
+              setBgColorInput(next)
+              scheduleColorCommit(next, 'overlayBgColor', '#000000')
+            }}
+            onBlur={() => commitColor(bgColorInput, 'overlayBgColor', '#000000')}
+          />
+          <input
+            className="input w-[110px]"
+            spellCheck={false}
+            value={bgColorInput}
+            onChange={(event) => {
+              const next = event.target.value
+              setBgColorInput(next)
+              const normalized = normalizeHexInput(next)
+              if (normalized) void patch({ overlayBgColor: normalized })
+            }}
+            onBlur={() => commitColor(bgColorInput, 'overlayBgColor', '#000000')}
+          />
+        </Row>
+
+        <Row label="提示板文字色" hint="默认 #FFFFFF">
+          <input
+            type="color"
+            className="h-8 w-10 cursor-pointer rounded border border-app-border bg-transparent"
+            value={normalizeHexInput(textColorInput) ?? '#FFFFFF'}
+            onChange={(event) => {
+              const next = event.target.value.toUpperCase()
+              setTextColorInput(next)
+              scheduleColorCommit(next, 'overlayTextColor', '#FFFFFF')
+            }}
+            onBlur={() => commitColor(textColorInput, 'overlayTextColor', '#FFFFFF')}
+          />
+          <input
+            className="input w-[110px]"
+            spellCheck={false}
+            value={textColorInput}
+            onChange={(event) => {
+              const next = event.target.value
+              setTextColorInput(next)
+              const normalized = normalizeHexInput(next)
+              if (normalized) void patch({ overlayTextColor: normalized })
+            }}
+            onBlur={() => commitColor(textColorInput, 'overlayTextColor', '#FFFFFF')}
+          />
         </Row>
 
         <Row label="静音判定时长" hint="连续静音超过该时长后，提示板会显示「转写中」">
