@@ -1,6 +1,6 @@
 # 更新日志
 
-**当前版本 3.0**（2026-12-01）｜**最新需求版本 2.0.41**（2026-12-05）
+**当前版本 3.0**（2026-12-01）｜**最新需求版本 2.0.43**（2026-12-07）
 
 这份文档记录**每一个版本改了什么、为什么改、改完的实测数字**。写法统一成四段：
 
@@ -17,6 +17,7 @@
 
 | 版本 | 日期 | 主题 | 单测 |
 | --- | --- | --- | --- |
+| [2.0.43](#2043--语音作答--自定义题库--动态追问--快捷键面板) | 12-07 | 语音作答 / 自定义题库 / 动态追问 / 快捷键面板 | 744 + 1058 |
 | [2.0.42](#2042--双通道旁听上下文--语气词过滤--文本判回声--提示板配色) | 12-05 | 双通道旁听 / 语气词过滤 / 文本判回声 / 提示板配色 | 683 + 1058 |
 | [2.0.41](#2041--温度策略封版全局默认-07) | 12-05 | 温度策略封版 / 全局默认 0.7 | 661 + 1058 |
 | [2.0.40](#2040--首句句式模板--终极毕业考) | 12-01 | 首句句式模板 / 终极毕业考 | 656 + 1058 |
@@ -82,6 +83,33 @@
 | [1.0.0](#100--首个可分发版本) | 10-19 | 提示词分层 + 转写过滤 + 导出 | 303 |
 
 ---
+
+## 2.0.43 · 语音作答 · 自定义题库 · 动态追问 · 快捷键面板
+
+**起因**：模拟面试原本只有一条「AI 出题 → 键盘打字作答」的路。三处实测卡点：一是不管练什么岗位都只能拿到 AI 随机出的题，想练自己那道真题没有入口；二是答完一题只有评分，面试官不会像真人那样咬住回答追一句，练不出临场接话；三是打字作答比说话慢一个数量级，练的是打字不是表达。另有一处是 P3 的动机：热键清单写死在提示板页里，已经漂移两次 —— 第 5 张急救卡 `Alt+5` 主进程一直注册着但清单只列到 `Alt+4`（能用但用户不知道），截图键和语音源三键干脆不在清单里；而且面试中要看清单得切回主窗口，那一刻主窗口可能已经最小化或在别的虚拟桌面。
+
+**根因**：
+- 题库：`mock:start` 里题目只有一条来源 —— `callAIModel` 按岗位随机出题，没有任何旁路能让用户直接给定题目。
+- 追问：`mock:feedback` 只做「给这段回答打分」，没有「基于这段回答再问一句」的通道，也没有对应的提示词。
+- 语音作答：ASR 只有两条会话（主路听面试官、旁听路进上下文），两条都是为「听别人」设计的：主路被说话人门控与 answer-only 内容层过滤管着，旁听路结果只进内存缓冲不上屏，都不能直接拿来当输入法。
+- 快捷键：按键常量散在三处（`src/main/ipc.ts`、`src/main/store/settings.ts`、`src/renderer/src/pages/OverlayPage.tsx` 的 `HOTKEYS` 数组），靠人工同步，必然漂移。
+
+**改动**：
+- `src/main/ipc.ts` 新增 `mock:followup`：取本题题干 + 本份回答喂 `buildMockFollowupSystemPrompt`（`src/main/ai/prompts/v232.ts`），返回 `{"question","category"}` 经 `normalizeMockFollowup`（新增 `src/shared/mockFollowup.ts`，6–120 字、换行压空格、非法结构判 null）后落成一条空答案的新轮次。空答案或找不到题都给明确中文报错。`MockPage.tsx` 提交按钮旁新增「让面试官追问」。
+- 自定义题库：新增 `src/shared/mockQuestions.ts`（`parseCustomQuestions` 按行切、剥 `1.`/`-`/`一、` 等前缀、去空行去重、封顶 20 道）。`mock:start` 有自定义题时跳过模型调用直接成题（`category: '自定义'`），省一次 API 钱。
+- 语音作答：新增 `src/shared/pcm.ts`（把 `resample`/`floatToPCM16` 从 `useAudioCapture.ts` 提出来，第二个调用方出现后不能再有两份真相）、`src/shared/dictation.ts`（`appendDictation` 拼接：中英边界才补空格、重复尾句不追加、4000 字上限）。`src/main/asr/index.ts` 加第三条独立会话「口述」：不检查 `this.running`（模拟面试页不必在听面试官）、Whisper 分支静音阈值硬编码 1200ms（刻意不读 `silenceDurationSeconds` —— 那个设置是给「面试官说完」调的，用户调到 20 秒不该让口述憋 20 秒）、`emitDictation` 只拦语气词**不**走 `shouldDropAsAnswer`（口述的全部内容就是候选人在答）。新增 `src/renderer/src/lib/useDictation.ts`（`getUserMedia` + `ScriptProcessor` + 零增益节点防啸叫）。`MockPage.tsx` 加「用嘴说」按钮。
+- 快捷键提示窗：新增 `src/shared/hotkeys.ts` 作唯一真相源（按键常量 + `buildHotkeyEntries(settings)` + `groupHotkeyEntries`），主进程 import 常量去注册、提示板页与提示窗都 import 函数去渲染 —— 两边读同一份数据，物理上不可能再漂。删除 `ipc.ts` 里的四组重复常量与 `OverlayPage.tsx` 的 `HOTKEYS` 数组。新增第 4 个渲染入口 `shortcuts.html` + `ShortcutsApp`：`Alt+Shift+K` 全局唤起，透明、置顶、**`focusable: false`**（抢焦点会让面试页面掉焦），因此 Esc 收不到 —— 收起靠三条路：再按一次 / 点关闭 / 12 秒自动收起（忘了关会一直盖在屏幕上被面试官看见）。提示窗与提示板一起纳入内容保护与广播。
+- **防穿帮过滤**：清单只渲染短标签，绝不渲染 `PANIC_SLOTS[i].hint` —— 那些 hint 写着「被问『是不是全靠 AI 写的』」这种整句，屏幕共享时被看到就是当场穿帮。这条写成测试断言（rescue 组 label ≤8 字且不含「？」）。
+
+**实测**：
+- `npm run typecheck` node + web 双工程通过。
+- `npm run test:unit` **744 passed / 16 skipped（55 文件）**，新增 36 条：`tests/mock-followup.test.ts` 7、`tests/mock-questions.test.ts` 5、`tests/dictation.test.ts` 9、`tests/hotkeys.test.ts` 15（含「覆盖主进程真正注册的每一条热键」与「急救卡 label 不泄露整句 hint」两条回归点）。
+- `npm run test:legacy` **1058/1058**。
+- `npm run build` 主/preload/renderer 三包通过，新增产物 `out/renderer/shortcuts.html 1.03 kB` + `assets/shortcuts-*.js 4.46 kB`。
+- e2e `shortcut-sheet-main.js` **15/15**：用真按键 `SendKeys "%+k"` 验唤起 → 再按收起 → 第三次仍能唤起 → 13 秒后自动收起；另验四分组齐全、`Alt+5` / 截图键 / 语音三键 / 纠偏双键都在表里、清单里没有 hint 整句。主验收 `main.js` **25/25** 未回归。
+- 截图核对：提示窗 933×1248 一屏看完无滚动（内容实高 814，窗口高由 700 调到 `Math.min(840, workArea.height-80)`）。
+
+**边界**：自定义题库上限 20 道、不做持久化（粘一次用一次）；追问只基于本题与本次回答，不跨题串联；`shortcuts.show` 不对渲染进程暴露 —— 它只该由全局热键唤起，误调会让这张写着「静默中止」的清单凭空弹出。
 
 ## 2.0.42 · 双通道旁听上下文 · 语气词过滤 · 文本判回声 · 提示板配色
 
