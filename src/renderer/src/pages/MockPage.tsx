@@ -16,6 +16,7 @@ import {
   type MockDifficulty
 } from '@shared/mock'
 import type { ConversationTurn, InterviewSession } from '@shared/types'
+import { MAX_CUSTOM_MOCK_QUESTIONS, parseCustomQuestions } from '@shared/mockQuestions'
 
 /**
  * 模拟面试页。
@@ -123,6 +124,8 @@ function MockSetup({ onStarted }: { onStarted: () => void }): JSX.Element {
   const [count, setCount] = useState<number>(DEFAULT_MOCK_COUNT)
   const [difficulty, setDifficulty] = useState<MockDifficulty>(DEFAULT_MOCK_DIFFICULTY)
   const [starting, setStarting] = useState(false)
+  const [customText, setCustomText] = useState('')
+  const customQuestions = useMemo(() => parseCustomQuestions(customText), [customText])
 
   const toggleKB = (id: string): void => {
     const next = draft.activeKBIds.includes(id)
@@ -143,11 +146,17 @@ function MockSetup({ onStarted }: { onStarted: () => void }): JSX.Element {
         context: buildInterviewContext(draft),
         activeKBIds: draft.activeKBIds,
         count,
-        difficulty
+        difficulty,
+        customQuestions
       })
       await reloadSessions()
       onStarted()
-      showToast(`已出好 ${count} 道题，开始作答吧`, 'success')
+      showToast(
+        customQuestions.length > 0
+          ? `已按你的 ${customQuestions.length} 道题开始，答完可让面试官追问`
+          : `已出好 ${count} 道题，开始作答吧`,
+        'success'
+      )
     } catch (error) {
       showToast(error instanceof Error ? error.message : '出题失败，请重试', 'error')
     } finally {
@@ -275,6 +284,26 @@ function MockSetup({ onStarted }: { onStarted: () => void }): JSX.Element {
               )
             })}
           </div>
+        )}
+      </section>
+
+      <section className="mb-10">
+        <h2 className="mb-2 text-[13px] font-semibold tracking-[0.01em] text-app-muted">自定义题目</h2>
+        <p className="mb-3 text-xs text-app-muted">
+          一行一道，序号（1. / - / •）会自动去掉；填了就跳过 AI 出题，直接用你的题库，最多{' '}
+          {MAX_CUSTOM_MOCK_QUESTIONS} 道
+        </p>
+        <textarea
+          className="input min-h-[120px] font-normal leading-relaxed"
+          data-testid="mock-custom-questions"
+          placeholder={'例如：\n1. 介绍你最近做的项目，重点说你的贡献\n2. 为什么选择我们团队'}
+          value={customText}
+          onChange={(event) => setCustomText(event.target.value)}
+        />
+        {customQuestions.length > 0 && (
+          <p className="mt-2 text-xs text-app-muted">
+            将按这 {customQuestions.length} 道题面试，上方题量与难度会自动忽略
+          </p>
         )}
       </section>
 

@@ -19,6 +19,7 @@ import { redactSensitive } from '../shared/redact'
 import { normalizeLevel, type AnswerFilterLevel } from '../shared/answerIntent'
 import { withAnswerOnlyMode } from '../shared/answerOnly'
 import { normalizeMockFollowup } from '../shared/mockFollowup'
+import { MAX_CUSTOM_MOCK_QUESTIONS } from '../shared/mockQuestions'
 import { isAllowedExternalUrl, isLoopbackHost } from '../shared/url'
 import { ASK_COMMAND_LABELS, type AskCommand } from '../shared/askCommands'
 import {
@@ -3186,6 +3187,7 @@ interface MockStartInput {
   activeKBIds?: string[]
   count?: number
   difficulty?: MockDifficulty
+  customQuestions?: string[]
 }
 
 interface MockEvaluateInput {
@@ -3224,20 +3226,32 @@ function registerMockHandlers(): void {
         : []
 
       const startedAt = Date.now()
-      const raw = await callAIModel(
-        currentAPIConfig(),
-        buildMockQuestionSystemPrompt(mockOutputLanguage(), count, difficulty),
-        buildMockMaterial({ role, context, activeKBIds }),
-        2000
-      )
-      const questions = normalizeQuestions(parseJsonLoose(raw), count)
-
-      if (questions.length === 0) {
-        writeDiagLog(`[mock_questions_failed] chars=${raw.length}`)
-        throw new Error(
-          '没能生成题目（模型返回的内容不是题目列表）。请再试一次；' +
-            '如果反复失败，把目标岗位和岗位描述写得更具体一些。'
+      const customQuestions = Array.isArray(input.customQuestions)
+        ? input.customQuestions
+            .map((item) => String(item ?? '').trim())
+            .filter(Boolean)
+            .slice(0, MAX_CUSTOM_MOCK_QUESTIONS)
+        : []
+      let questions: ReturnType<typeof normalizeQuestions>
+      if (customQuestions.length > 0) {
+        questions = customQuestions.map((question) => ({ question, category: '自定义' }))
+        writeDiagLog(`[mock_start] custom questions=${questions.length}`)
+      } else {
+        const raw = await callAIModel(
+          currentAPIConfig(),
+          buildMockQuestionSystemPrompt(mockOutputLanguage(), count, difficulty),
+          buildMockMaterial({ role, context, activeKBIds }),
+          2000
         )
+        questions = normalizeQuestions(parseJsonLoose(raw), count)
+
+        if (questions.length === 0) {
+          writeDiagLog(`[mock_questions_failed] chars=${raw.length}`)
+          throw new Error(
+            '没能生成题目（模型返回的内容不是题目列表）。请再试一次；' +
+              '如果反复失败，把目标岗位和岗位描述写得更具体一些。'
+          )
+        }
       }
 
       endActiveMockSessions()
@@ -3266,7 +3280,7 @@ function registerMockHandlers(): void {
 
       writeDiagLog(
         `[mock_start] difficulty=${difficulty} asked=${questions.length} requested=${count}` +
-          ` chars=${raw.length}`
+          ` custom=${customQuestions.length}`
       )
       return session
     })

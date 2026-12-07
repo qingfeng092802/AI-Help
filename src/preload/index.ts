@@ -157,6 +157,7 @@ const api = {
       activeKBIds?: string[]
       count?: number
       difficulty?: 'easy' | 'normal' | 'hard'
+      customQuestions?: string[]
     }) => invoke('mock:start', payload),
     /**
      * 给一道题打分。答案先落库再评分——评分失败时返回
