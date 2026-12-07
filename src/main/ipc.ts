@@ -389,6 +389,15 @@ export function initServices(): void {
       }
 
       broadcastToAll('data:changed')
+    },
+    /**
+     * 语音作答定稿：只是把用户自己说的话转成文字，广播给模拟面试页。
+     *
+     * 与 `onUtterance`（触发模型生成答案）**完全不同**：这里一个字都不该发问，
+     * 也不进历史库 —— 用户看到文字后自己决定提交还是继续改。
+     */
+    onDictation: (text) => {
+      broadcastToAll('asr:dictation', { text })
     }
   })
   asr.setSpeakerGating(settings.get('speakerGating'))
@@ -3528,6 +3537,32 @@ function registerAsrHandlers(): void {
     if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) return
     const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer)
     asr.pushCandidateAudio(buffer)
+  })
+
+  /**
+   * 语音作答（模拟面试口述）开关。
+   *
+   * 独立于 `asr:start`：模拟面试页不需要听面试官，只想要一支麦克风把
+   * 用户口述的回答转成文字。所以这条通道不检查主路是否在跑。
+   */
+  ipcMain.handle('asr:setDictation', async (_event, enabled: boolean) => {
+    asr.setWhisperConfig(whisperConfig())
+    const ok = await asr.setDictationEnabled(
+      Boolean(enabled),
+      volcanoConfig(),
+      settings.get('asrProvider')
+    )
+    writeDiagLog(
+      `[dictation] enabled=${Boolean(enabled)} active=${ok} provider=${settings.get('asrProvider')}`
+    )
+    return ok
+  })
+
+  // 语音作答音频：与主路同一套 16k/单声道/PCM16 约定
+  ipcMain.on('asr:pushDictationAudio', (_event, data: ArrayBuffer | Uint8Array) => {
+    if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) return
+    const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer)
+    asr.pushDictationAudio(buffer)
   })
 
   ipcMain.handle('asr:testConnection', (_event, provider: ASRProvider) =>

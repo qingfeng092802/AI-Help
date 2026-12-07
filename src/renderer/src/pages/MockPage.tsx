@@ -17,6 +17,8 @@ import {
 } from '@shared/mock'
 import type { ConversationTurn, InterviewSession } from '@shared/types'
 import { MAX_CUSTOM_MOCK_QUESTIONS, parseCustomQuestions } from '@shared/mockQuestions'
+import { appendDictation } from '@shared/dictation'
+import { useDictation } from '../lib/useDictation'
 
 /**
  * 模拟面试页。
@@ -349,6 +351,65 @@ function MockSession({
   /** 追问成功后要跳到末尾那道新题：等 store 刷新带回来再跳 */
   const pendingFollowupRef = useRef(false)
 
+  /**
+   * 语音作答：口述直接进答题框。
+   *
+   * 只追加不覆盖 —— 用户可能已经手敲了半句，语音是接着说的。
+   * 拼接规则（中英文之间补空格、重复句去重、超长截断）在 `shared/dictation`，
+   * 那是纯函数，单测覆盖了边界，不靠这里的手感。
+   */
+  const dictation = useDictation((chunk) => {
+    window.api.asr.pushDictationAudio(chunk)
+  })
+  const [dictating, setDictating] = useState(false)
+
+  /**
+   * 订阅口述定稿。
+   *
+   * 用 `api.on` 而不是 `onState` 那种返回取消函数的写法：这个页面是唯一的
+   * 口述消费者，不存在两处同时订阅互相顶掉的问题。
+   */
+  useEffect(() => {
+    window.api.on('asr:dictation', (payload) => {
+      const text = String((payload as { text?: string })?.text ?? '')
+      if (!text) return
+      setAnswerDraft((prev) => appendDictation(prev, text))
+    })
+  }, [])
+
+  const toggleDictation = async (): Promise<void> => {
+    if (dictating) {
+      dictation.stop()
+      await window.api.asr.setDictation(false)
+      setDictating(false)
+      showToast('语音作答已停止')
+      return
+    }
+    const connected = await window.api.asr.setDictation(true)
+    if (!connected) {
+      showToast('语音识别没连上，请检查语音设置或改用键盘输入', 'error')
+      return
+    }
+    const ok = await dictation.start()
+    if (!ok) {
+      await window.api.asr.setDictation(false)
+      showToast(dictation.error || '打不开麦克风', 'error')
+      return
+    }
+    setDictating(true)
+    showToast('开始听写，说完一句会自动上屏')
+  }
+
+  /** 离开这一题 / 这一页就别再占着麦克风了 */
+  useEffect(() => {
+    return () => {
+      dictation.stop()
+      void window.api.asr.setDictation(false)
+    }
+    // dictation 的方法引用是稳定的 useCallback，但对象每轮都新——只依赖 stop
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dictation.stop])
+
   const current = turns[activeIndex] ?? turns[0]
 
   /**
@@ -569,6 +630,34 @@ function MockSession({
           >
             {evaluating ? '正在评分…' : scored ? '重新评分' : '提交评分'}
           </button>
+          {/*
+            语音作答。放在「提交」右边而不是塞进输入框内：口述期间用户可能还想
+            手动改字，两者共用同一个 textarea，不抢位置。
+            样式跟着状态走 —— 正在听写时必须是显眼的红点，否则用户不知道
+            麦克风还开着（这是隐私问题，不只是体验问题）。
+          */}
+          <button
+            type="button"
+            className={`btn ${
+              dictating
+                ? 'bg-red-500/15 text-red-400 hover:bg-red-500/25'
+                : 'bg-app-border/10 text-app-text hover:bg-app-surface-2'
+            }`}
+            data-testid="mock-dictate"
+            data-active={dictating}
+            aria-pressed={dictating}
+            disabled={evaluating}
+            onClick={toggleDictation}
+          >
+            <span className="flex items-center gap-2">
+              <span
+                className={`inline-block h-2 w-2 rounded-full ${
+                  dictating ? 'animate-pulse bg-red-500' : 'bg-app-muted/50'
+                }`}
+              />
+              {dictating ? '正在听写，点此停止' : '用嘴说'}
+            </span>
+          </button>
           {current.answer.trim() && (
             <button
               type="button"
@@ -585,6 +674,9 @@ function MockSession({
             {evaluating ? ' · 评分要几秒，答案已经保存' : ''}
           </span>
         </div>
+        {dictation.error && (
+          <p className="mt-2 text-xs text-red-400">{dictation.error}</p>
+        )}
 
         {/* 评分结果 */}
         {scored && (

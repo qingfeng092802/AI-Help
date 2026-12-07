@@ -39,6 +39,13 @@ export interface AsrManagerEvents {
   onDropped?: (text: string, reason: string) => void
   /** 被说话人判定为候选人的转写：静默留档，不触发模型 */
   onCandidate?: (text: string) => void
+  /**
+   * 语音作答（模拟面试口述）定稿的一句。
+   *
+   * 与 `onUtterance` 完全分开：那条链路的出口会触发模型生成答案，
+   * 而这里只是把用户自己说的话转成文字填进输入框，一个字都不该发问。
+   */
+  onDictation?: (text: string) => void
   /** 每次判定都回报一次（真机验收靠它取证） */
   onSpeaker?: (speaker: EnergySpeaker, text: string, db: { micDb: number; systemDb: number }) => void
 }
@@ -159,6 +166,33 @@ export class AsrManager {
   private recentSystemTexts: string[] = []
   /** 上一次 start 的火山配置：旁听通道共用同一份凭证 */
   private lastVolcanoConfig: VolcanoASRConfig | null = null
+
+  /**
+   * 语音作答通道（模拟面试口述）。
+   *
+   * 第三条独立会话，只在「模拟面试」页面里开启：听的是候选人自己的麦克风，
+   * 定稿文本通过 `onDictation` 回渲染端填进答题框。
+   *
+   * 为什么不能复用主路：主路一旦跑起来，每句定稿都会触发一次模型生成——
+   * 在模拟面试里那是「AI 替你答」，与这个页面的语义正好相反。
+   * 也不能复用旁听路：旁听路永远不向界面回传文本，它就是设计成静默的。
+   */
+  private dictationEngine: VolcanoASREngine | null = null
+  private dictationPending = Buffer.alloc(0)
+  /** 用户是否要求口述；主路 stop 后保留意图，重新开麦时自动恢复 */
+  private dictationWanted = false
+  /**
+   * 口述通道的 Whisper 分段状态。
+   *
+   * 火山是流式、自带断句；Whisper 只能自己攒一段再上传。两套状态分开存，
+   * 免得和主路的 `whisperSegment` 互相污染 —— 主路可能在听系统音频，
+   * 口述在听麦克风，混在一起会把人声和面试官的声音拼成一段。
+   */
+  private dictationWhisperSegment: Buffer[] = []
+  private dictationWhisperSilenceMs = 0
+  private dictationWhisperVoice = false
+  /** 口述通道用哪个服务商：取主路当前选择，但不受主路运行状态影响 */
+  private dictationProvider: ASRProvider = 'volcano'
 
   constructor(events: AsrManagerEvents) {
     this.events = events
@@ -318,6 +352,183 @@ export class AsrManager {
       return
     }
     this.candidateBuffer.push(trimmed)
+  }
+
+  /* ------------------------------ 语音作答（口述） ------------------------------ */
+
+  /**
+   * 开/关语音作答通道。
+   *
+   * 与主路**完全解耦**：模拟面试页可能根本没开主路识别（那里不需要听面试官），
+   * 只想要一个麦克风把回答转成文字。所以这里不看 `this.running`。
+   *
+   * @returns 是否真的连上了火山会话
+   */
+  async setDictationEnabled(
+    enabled: boolean,
+    volcano?: VolcanoASRConfig,
+    provider?: ASRProvider
+  ): Promise<boolean> {
+    this.dictationWanted = enabled
+    if (volcano) this.lastVolcanoConfig = volcano
+    if (provider) this.dictationProvider = provider
+
+    if (!enabled) {
+      this.stopDictationEngine()
+      this.resetDictationWhisper()
+      return false
+    }
+    this.resetDictationWhisper()
+    if (this.dictationProvider === 'whisper') {
+      // Whisper 没有长连接：分段、静音判定、上传都在 pushDictationAudio 里做，
+      // 「连上」等价于「配置齐了」
+      const ready = !!this.whisperConfig?.apiURL?.trim()
+      if (!ready) {
+        this.events.onStatus({ state: 'error', message: 'Whisper 识别地址为空，请先在设置里填写' })
+      }
+      return ready
+    }
+    return this.startDictationEngine(volcano ?? this.lastVolcanoConfig)
+  }
+
+  get isDictationActive(): boolean {
+    if (this.dictationProvider === 'whisper') {
+      return this.dictationWanted && !!this.whisperConfig?.apiURL?.trim()
+    }
+    return this.dictationEngine?.isConnected === true
+  }
+
+  /** 接收语音作答通道的 16k / 单声道 / PCM16 音频 */
+  pushDictationAudio(pcm: Buffer): void {
+    if (this.dictationProvider === 'whisper') {
+      this.handleDictationWhisper(pcm)
+      return
+    }
+    if (!this.dictationEngine) return
+    this.dictationPending = Buffer.concat([this.dictationPending, pcm])
+    while (this.dictationPending.length >= CHUNK_BYTES) {
+      const chunk = this.dictationPending.subarray(0, CHUNK_BYTES)
+      this.dictationPending = this.dictationPending.subarray(CHUNK_BYTES)
+      this.dictationEngine?.sendAudio(Buffer.from(chunk))
+    }
+  }
+
+  /**
+   * 口述通道的 Whisper 分段。
+   *
+   * 与主路 `handleWhisperChunk` 的差别只有一处：静音判定用固定 1.2 秒，
+   * 不读 `silenceDurationSeconds`。那个设置是给「面试官什么时候说完一句」调的，
+   * 用户把它改成 20 秒是为了不漏问题，没人希望自己口述的答案憋 20 秒才出字。
+   */
+  private handleDictationWhisper(pcm: Buffer): void {
+    if (!this.dictationWanted || !this.whisperConfig) return
+    this.dictationWhisperSegment.push(pcm)
+    const rms = rmsInt16(pcm)
+    const threshold = Math.max(55, this.noiseFloor * 1.6)
+
+    if (rms > threshold) {
+      this.dictationWhisperVoice = true
+      this.dictationWhisperSilenceMs = 0
+      return
+    }
+    if (!this.dictationWhisperVoice) {
+      // 还没听到人声：只留最近 0.5 秒，别把整段静音攒起来
+      const keep = SAMPLE_RATE * 0.5 * 2
+      const joined = Buffer.concat(this.dictationWhisperSegment)
+      this.dictationWhisperSegment = joined.length > keep ? [joined.subarray(-keep)] : [joined]
+      return
+    }
+    this.dictationWhisperSilenceMs += CHUNK_SECONDS * 1000
+    if (this.dictationWhisperSilenceMs >= 1200) {
+      void this.flushDictationWhisper()
+    }
+  }
+
+  private resetDictationWhisper(): void {
+    this.dictationWhisperSegment = []
+    this.dictationWhisperSilenceMs = 0
+    this.dictationWhisperVoice = false
+  }
+
+  private async flushDictationWhisper(): Promise<void> {
+    const segments = this.dictationWhisperSegment
+    const config = this.whisperConfig
+    this.resetDictationWhisper()
+    if (segments.length === 0 || !config) return
+
+    const pcm = Buffer.concat(segments)
+    // 少于 0.4 秒的片段基本是噪声
+    if (pcm.length < SAMPLE_RATE * 0.4 * 2) return
+
+    try {
+      const text = await transcribeWithWhisper(pcmToWav(pcm), config)
+      if (!this.dictationWanted) return
+      if (text) this.emitDictation(text)
+    } catch (error) {
+      if (!this.dictationWanted) return
+      this.events.onStatus({
+        state: 'error',
+        message:
+          error instanceof Error ? `语音作答识别失败：${error.message}` : '语音作答识别失败'
+      })
+    }
+  }
+
+  private async startDictationEngine(config: VolcanoASRConfig | null): Promise<boolean> {
+    if (!config) return false
+    if (this.dictationEngine) return this.dictationEngine.isConnected
+
+    const engine = new VolcanoASREngine(config, {
+      // 状态不外广播：主路与口述可能同时活着，界面上的「正在识别」只能有一条来源
+      onStatus: () => {},
+      onUtterance: (text) => {
+        if (this.dictationEngine !== engine) return
+        this.emitDictation(text)
+      },
+      onDisconnected: () => {
+        if (this.dictationEngine !== engine) return
+        this.dictationEngine = null
+        this.dictationPending = Buffer.alloc(0)
+      }
+    })
+    engine.audioSource = 'microphone'
+
+    const connected = await engine.connect()
+    if (!connected) {
+      engine.cleanup()
+      return false
+    }
+    // connect 期间用户可能已经关掉麦克风
+    if (!this.dictationWanted) {
+      engine.cleanup()
+      return false
+    }
+    engine.markListening()
+    this.dictationEngine = engine
+    return true
+  }
+
+  private stopDictationEngine(): void {
+    this.dictationEngine?.cleanup()
+    this.dictationEngine = null
+    this.dictationPending = Buffer.alloc(0)
+  }
+
+  /**
+   * 口述定稿出口。
+   *
+   * 只拦纯语气词：用户在答题框里口述时，「嗯」「对」既不构成句子，
+   * 追加进去反而要在编辑框里手动删。内容层过滤（判「这是不是候选人在答」）
+   * 在这里**绝不能开** —— 口述的全部内容就是候选人在答。
+   */
+  private emitDictation(text: string): void {
+    const trimmed = String(text ?? '').trim()
+    if (!trimmed) return
+    if (isFillerOnly(trimmed)) {
+      this.events.onDropped?.(trimmed, '口述语气词')
+      return
+    }
+    this.events.onDictation?.(trimmed)
   }
 
   /** 渲染端每 250ms 推一次双路电平；超过 3 秒的旧数据不参与判定 */
@@ -535,6 +746,18 @@ export class AsrManager {
      * 就会留下一个「连着但永远收不到音频」的引擎，服务端超时后才报错。
      */
     this.lifecycle += 1
+
+    /**
+     * 口述通道一起收。
+     *
+     * `stop()` 的语义是「别再听我说话了」，而口述那条会话听的也是麦克风。
+     * 意图（dictationWanted）一并清掉，避免下次开会时它自己又连回来。
+     *
+     * 反过来不成立：口述自己断开**不**影响主路，所以清理口述不能放进
+     * `teardownRunningState()`（那里每次主路掉线都会跑）。
+     */
+    this.dictationWanted = false
+    this.stopDictationEngine()
 
     if (!this.running) {
       // 在途连接由 start() 里的 token 校验负责收尾，这里只清理已经存在的引擎

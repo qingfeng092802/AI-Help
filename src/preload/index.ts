@@ -190,7 +190,17 @@ const api = {
     setCandidateContext: (enabled: boolean) => invoke('asr:setCandidateContext', enabled),
     /** 推送旁听通道音频（16k / 单声道 / PCM16） */
     pushCandidateAudio: (buffer: ArrayBuffer) =>
-      ipcRenderer.send('asr:pushCandidateAudio', buffer)
+      ipcRenderer.send('asr:pushCandidateAudio', buffer),
+    /**
+     * 语音作答（模拟面试口述）开关。
+     *
+     * 与 `start` 完全独立：模拟面试页不听面试官，只要一支麦克风把口述变成文字。
+     * 返回是否真的连上了识别服务。
+     */
+    setDictation: (enabled: boolean) => invoke<boolean>('asr:setDictation', enabled),
+    /** 推送语音作答音频（16k / 单声道 / PCM16） */
+    pushDictationAudio: (buffer: ArrayBuffer) =>
+      ipcRenderer.send('asr:pushDictationAudio', buffer)
   },
 
   /* ------------------------------ 截图 ------------------------------ */

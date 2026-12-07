@@ -1,37 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { trailingPeak, type EnergySample } from '@shared/speakerGate'
+import { TARGET_SAMPLE_RATE, floatToPCM16, resample } from '@shared/pcm'
 
 export type CaptureSource = 'microphone' | 'system' | 'mute'
-
-/** 目标采样率，与原版 VAD / 识别管线一致 */
-const TARGET_SAMPLE_RATE = 16_000
-
-/** 线性插值重采样（够用且开销低，避免引入额外依赖） */
-function resample(input: Float32Array, fromRate: number, toRate: number): Float32Array {
-  if (fromRate === toRate) return input
-  const ratio = fromRate / toRate
-  const outputLength = Math.floor(input.length / ratio)
-  const output = new Float32Array(outputLength)
-  for (let i = 0; i < outputLength; i += 1) {
-    const position = i * ratio
-    const index = Math.floor(position)
-    const fraction = position - index
-    const a = input[index] ?? 0
-    const b = input[index + 1] ?? a
-    output[i] = a + (b - a) * fraction
-  }
-  return output
-}
-
-/** Float32 [-1,1] → PCM16 */
-function floatToPCM16(input: Float32Array): Int16Array {
-  const output = new Int16Array(input.length)
-  for (let i = 0; i < input.length; i += 1) {
-    const sample = Math.max(-1, Math.min(1, input[i]))
-    output[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff
-  }
-  return output
-}
 
 /** 从分析器读一帧并换算成 dBFS；全是 0 时返回 -Infinity（未知） */
 function dbFromAnalyser(analyser: AnalyserNode): number {
