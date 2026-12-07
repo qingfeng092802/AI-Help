@@ -7,6 +7,7 @@ import { DEFAULT_SPEAKER_GATING } from '../../shared/speakerGate'
 import { DEFAULT_ANSWER_FILTER_LEVEL } from '../../shared/answerIntent'
 import { DEFAULT_ENABLE_BM25 } from '../../shared/kbLimits'
 import { DEFAULT_ANSWER_TEMPERATURE } from '../../shared/answerSampling'
+import { DEFAULT_ASR_SHORTCUTS, DEFAULT_SCREENSHOT_SHORTCUT } from '../../shared/hotkeys'
 
 /** 默认设置。dataDir 在 app ready 后才能求值，故用函数生成。 */
 export function defaultSettings(): AppSettings {
@@ -21,11 +22,11 @@ export function defaultSettings(): AppSettings {
     asrProvider: 'volcano',
     asrLanguage: 'zh-CN',
     volcanoResourceId: 'volc.seedasr.sauc.duration',
-    screenshotShortcut: 'CommandOrControl+Shift+S',
+    screenshotShortcut: DEFAULT_SCREENSHOT_SHORTCUT,
     screenshotMode: 'manual',
     screenshotRegion: null,
     // 默认避开常见软件的占用；留空字符串表示不注册
-    asrShortcuts: { microphone: 'Alt+Shift+M', system: 'Alt+Shift+S', mute: 'Alt+Shift+X' },
+    asrShortcuts: { ...DEFAULT_ASR_SHORTCUTS },
     // 默认开启：本产品的前提是「共享屏幕时提示板不能被看到」，默认关闭等于
     // 让用户裸奔——忘了开的代价（当场穿帮）远大于想录提词板的不便（手动关一下）。
     // 相关防泄露细节见 shared/contentProtection 与 overlay/OverlayApp 的 tooltip 注释。

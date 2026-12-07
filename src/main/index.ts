@@ -26,9 +26,7 @@ import {
   toggleOverlay
 } from './windows'
 import { initUpdater } from './updater'
-
-/** 截图热键默认值，与设置页里的默认值保持一致 */
-const DEFAULT_SCREENSHOT_SHORTCUT = 'CommandOrControl+Shift+S'
+import { DEFAULT_SCREENSHOT_SHORTCUT } from '../shared/hotkeys'
 
 /**
  * 默认关闭硬件加速。

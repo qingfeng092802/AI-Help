@@ -1,0 +1,19 @@
+  PASS  Alt+Shift+K 已注册  -> isRegistered=true
+  PASS  提示窗热键不与既有热键撞车  -> 冲突=无
+  PASS  提示窗标题渲染出来  -> 快捷键 |  | 再按一次 Alt+Shift+K 收起，12 秒后自动关闭。 |  | 关闭 | 
+  PASS  四个分组都在  -> groups=提示板/嘴瓢急救/语音源/截图
+  PASS  第 5 张急救卡 Alt+5 出现在清单里  -> caps=Ctrl+Enter,Alt+X,Alt+E / Alt+Shift+E,Alt+Shift+R,Alt+Shift+D,Alt+1,Alt+2,Alt+3,Alt+4,Alt+5,Alt+Shift+M,Alt+Shift+S,Alt+Shift+X,Ctrl+Alt+Q
+  PASS  截图键用设置里的自定义值  -> caps=Ctrl+Enter,Alt+X,Alt+E / Alt+Shift+E,Alt+Shift+R,Alt+Shift+D,Alt+1,Alt+2,Alt+3,Alt+4,Alt+5,Alt+Shift+M,Alt+Shift+S,Alt+Shift+X,Ctrl+Alt+Q
+  PASS  语音源三键都在清单里  -> caps=Ctrl+Enter,Alt+X,Alt+E / Alt+Shift+E,Alt+Shift+R,Alt+Shift+D,Alt+1,Alt+2,Alt+3,Alt+4,Alt+5,Alt+Shift+M,Alt+Shift+S,Alt+Shift+X,Ctrl+Alt+Q
+  PASS  极速纠偏两个键都列出  -> caps=Ctrl+Enter,Alt+X,Alt+E / Alt+Shift+E,Alt+Shift+R,Alt+Shift+D,Alt+1,Alt+2,Alt+3,Alt+4,Alt+5,Alt+Shift+M,Alt+Shift+S,Alt+Shift+X,Ctrl+Alt+Q
+  PASS  清单没有泄露急救卡 hint 整句  -> leak=false
+  PASS  isVisible 通道可用（窗口未显示应为 false）  -> isVisible=false
+  PASS  hide 通道返回 false  -> hide=false
+  PASS  真按 Alt+Shift+K 后提示窗出现  -> isVisible=true
+  PASS  再按一次即收起（切换语义）  -> isVisible=false
+  PASS  第三次按下又出现（可重复唤起）  -> isVisible=true
+  等待 13 秒验证自动收起…
+  PASS  12 秒后自动收起（不会一直盖着屏幕）  -> isVisible=false
+
+==================== 汇总 ====================
+共 15 项，通过 15，失败 0

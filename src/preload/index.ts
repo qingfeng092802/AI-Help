@@ -241,6 +241,18 @@ const api = {
     setInputMode: (enabled: boolean) => invoke('overlay:setInputMode', enabled)
   },
 
+  /* ------------------------------ 快捷键提示窗 ------------------------------ */
+  /**
+   * 快捷键提示窗（Alt+Shift+K）。
+   *
+   * 只暴露「收起来」：这个窗口没有任何操作，就是一张按键清单，
+   * `focusable: false` 也点不了别的。用户唯一的动作是关掉它。
+   */
+  shortcuts: {
+    hide: () => invoke('shortcuts:hide'),
+    isVisible: () => invoke('shortcuts:isVisible')
+  },
+
   /* ------------------------------ 窗口 ------------------------------ */
   window: {
     minimize: () => invoke('window:minimize'),

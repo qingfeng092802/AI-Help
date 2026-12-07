@@ -51,6 +51,7 @@ function currentWorkArea(): { width: number; height: number } | undefined {
 let mainWindow: BrowserWindow | null = null
 let overlayWindow: BrowserWindow | null = null
 let regionWindow: BrowserWindow | null = null
+let shortcutSheetWindow: BrowserWindow | null = null
 
 /**
  * 托盘「检查更新」的回调，由 index.ts 注入。
@@ -534,7 +535,11 @@ export function snapOverlayToTop(): void {
 }
 
 /**
- * 复位提示板的鼠标命中测试区域。
+ * 复位「透明窗口在 hide → showInactive 之后点不到」的命中测试区。
+ *
+ * 提示板与快捷键提示窗都是透明无边框窗口，都踩这个坑：隐藏再显示后
+ * Chromium 会把整窗判成可穿透，所有按钮都点不到。修复办法是让它真的
+ * 位移 1px —— 忽略鼠标事件单独调用不管用。
  *
  * 提示板是「透明 + 无边框 + 不抢焦点 + 置顶」窗口，用 `showInactive()` 显示（不能抢焦点，
  * 否则会把面试页面顶下去）。实测在 Windows 上，`hide()` 之后再 `showInactive()`，
@@ -698,7 +703,9 @@ export function applyContentProtection(enabled: boolean): ContentProtectionOutco
   const outcome = applyContentProtectionTo(
     [
       { name: 'mainWindow', window: getMainWindow() },
-      { name: 'overlayWindow', window: getOverlayWindow() }
+      { name: 'overlayWindow', window: getOverlayWindow() },
+      // 快捷键清单也列着「静默中止 / 嘴瓢急救」，共享屏幕时同样要藏
+      { name: 'shortcutSheetWindow', window: getShortcutSheetWindow() }
     ],
     contentProtection
   )
@@ -840,10 +847,143 @@ export function submitRegionSelection(region: {
   regionSelectionResolver = null
 }
 
+/* ============================== 快捷键提示窗 ============================== */
+
+/**
+ * 提示窗自动收起计时器。
+ *
+ * 为什么必须自动收起：这个窗口是「按键时临时瞟一眼」，不是常驻面板。
+ * 忘了关就会一直盖在屏幕上，面试官一扭头就看见了。12 秒够看完一遍清单。
+ */
+const SHORTCUT_SHEET_AUTO_HIDE_MS = 12_000
+let shortcutSheetTimer: NodeJS.Timeout | null = null
+
+function clearShortcutSheetTimer(): void {
+  if (shortcutSheetTimer) {
+    clearTimeout(shortcutSheetTimer)
+    shortcutSheetTimer = null
+  }
+}
+
+/**
+ * 快捷键提示窗。
+ *
+ * 刻意做成**第四个独立窗口**而不是主窗口里的一个弹层：面试时主窗口
+ * 可能是最小化的、也在别的虚拟桌面上，用户按热键的那一刻主窗口根本
+ * 不在眼前。提示窗必须自己就能置顶出现。
+ *
+ * 也刻意 `focusable: false`：它一抢焦点，面试页面（浏览器/会议软件）就
+ * 掉焦，用户按完热键接着打字会打空。代价是它收不到 Esc，所以收起靠三条
+ * 路：再按一次热键、点窗口里的关闭按钮、12 秒自动收起。
+ */
+export function createShortcutSheetWindow(): BrowserWindow {
+  if (shortcutSheetWindow && !shortcutSheetWindow.isDestroyed()) return shortcutSheetWindow
+  const { workArea } = screen.getPrimaryDisplay()
+  const width = Math.min(620, workArea.width - 80)
+  /**
+   * 高度按「一屏看完」定：清单有 15 条 + 4 个分组标题（实测内容高约 814
+   * CSS px），窗口太矮就变成滚动列表 —— 面试中滚轮找热键是反人性的。
+   * 840 是在常见 1080p / 1200p 工作区下的取值，仍留 80px 边距不贴边。
+   */
+  const height = Math.min(840, workArea.height - 80)
+  shortcutSheetWindow = new BrowserWindow({
+    width,
+    height,
+    x: Math.round(workArea.x + (workArea.width - width) / 2),
+    y: Math.round(workArea.y + (workArea.height - height) / 2),
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    focusable: false,
+    alwaysOnTop: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false
+    }
+  })
+  shortcutSheetWindow.setAlwaysOnTop(true, 'screen-saver')
+  shortcutSheetWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  // 屏幕共享时这张清单同样会露馅（它写着「静默中止」「嘴瓢急救」）。
+  // 用户既然开了内容保护，提示窗就必须一起排除在捕获之外。
+  {
+    const outcome = applyContentProtectionTo(
+      [{ name: 'shortcutSheetWindow', window: shortcutSheetWindow }],
+      contentProtection
+    )
+    const issue = describeProtectionOutcome(outcome)
+    if (issue) logger.warn(`[内容保护] ${issue}`)
+  }
+  hardenWindow(shortcutSheetWindow, { openExternal: false })
+  shortcutSheetWindow.on('closed', () => {
+    shortcutSheetWindow = null
+    clearShortcutSheetTimer()
+  })
+  loadRenderer(shortcutSheetWindow, 'shortcuts.html')
+  return shortcutSheetWindow
+}
+
+export function getShortcutSheetWindow(): BrowserWindow | null {
+  return shortcutSheetWindow && !shortcutSheetWindow.isDestroyed() ? shortcutSheetWindow : null
+}
+
+export function isShortcutSheetVisible(): boolean {
+  return getShortcutSheetWindow()?.isVisible() ?? false
+}
+
+export function showShortcutSheet(): void {
+  const window = createShortcutSheetWindow()
+  // 窗口可能是复用的、页面早就加载好了，所以不能只靠 did-finish-load：
+  // 每次显示都推一次「重新读设置」，这样改了截图键/语音键立刻反映。
+  if (!window.webContents.isLoading()) {
+    window.webContents.send('shortcuts:refresh')
+  } else {
+    window.webContents.once('did-finish-load', () => {
+      if (!window.isDestroyed()) window.webContents.send('shortcuts:refresh')
+    })
+  }
+  window.showInactive() // 不抢焦点
+  // 与提示板同一个坑：hide 后 showInactive，透明窗口的命中测试会失效
+  // （关闭按钮点不到），必须做一次真实位移复位。
+  resetOverlayHitTest(window)
+  clearShortcutSheetTimer()
+  shortcutSheetTimer = setTimeout(() => {
+    shortcutSheetTimer = null
+    const current = getShortcutSheetWindow()
+    if (current?.isVisible()) current.hide()
+  }, SHORTCUT_SHEET_AUTO_HIDE_MS)
+}
+
+export function hideShortcutSheet(): void {
+  clearShortcutSheetTimer()
+  getShortcutSheetWindow()?.hide()
+}
+
+export function toggleShortcutSheet(): boolean {
+  if (isShortcutSheetVisible()) {
+    hideShortcutSheet()
+    return false
+  }
+  showShortcutSheet()
+  return true
+}
+
 /* ============================== 生命周期 ============================== */
 
 export function broadcastToAll(channel: string, payload?: unknown): void {
-  for (const window of [mainWindow, overlayWindow]) {
+  // 快捷键提示窗也在这里：设置一变（改了截图键 / 语音键）它要能立刻跟着刷新，
+  // 否则用户改完按键、按热键看到的还是旧值——那正是这次要修的那类漂移。
+  for (const window of [mainWindow, overlayWindow, shortcutSheetWindow]) {
     if (window && !window.isDestroyed()) {
       window.webContents.send(channel, payload)
     }
@@ -851,6 +991,7 @@ export function broadcastToAll(channel: string, payload?: unknown): void {
 }
 
 export function closeAllWindows(): void {
+  shortcutSheetWindow?.destroy()
   overlayWindow?.destroy()
   regionWindow?.destroy()
   mainWindow?.destroy()

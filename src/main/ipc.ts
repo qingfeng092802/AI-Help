@@ -21,7 +21,16 @@ import { withAnswerOnlyMode } from '../shared/answerOnly'
 import { normalizeMockFollowup } from '../shared/mockFollowup'
 import { MAX_CUSTOM_MOCK_QUESTIONS } from '../shared/mockQuestions'
 import { isAllowedExternalUrl, isLoopbackHost } from '../shared/url'
-import { ASK_COMMAND_LABELS, type AskCommand } from '../shared/askCommands'
+import { ASK_COMMAND_LABELS } from '../shared/askCommands'
+import {
+  ASK_COMMAND_SHORTCUTS,
+  OVERLAY_TOGGLE_SHORTCUT,
+  OVERRIDE_SHORTCUTS,
+  SHORTCUT_SHEET_SHORTCUT,
+  SILENT_ABORT_SHORTCUT,
+  panicAccelerator
+} from '../shared/hotkeys'
+import { PANIC_SLOTS } from '../shared/rescueCards'
 import {
   ANSWER_REPEAT_THRESHOLD,
   classifyUtterance,
@@ -172,6 +181,9 @@ import {
   setOverlayRebuildHandler,
   showOverlay,
   submitRegionSelection,
+  hideShortcutSheet,
+  isShortcutSheetVisible,
+  toggleShortcutSheet,
   toggleOverlay
 } from './windows'
 
@@ -320,6 +332,7 @@ export function initServices(): void {
   registerOverlayToggleShortcut()
   registerAskCommandShortcuts()
   registerOverlayPanicShortcuts()
+  registerShortcutSheetShortcut()
 
   const asrKeyConflicts = applyAsrShortcuts(settings.get('asrShortcuts'))
   if (asrKeyConflicts.length) {
@@ -689,9 +702,10 @@ function stopRecognitionAndNotify(): void {
  *
  * 为什么必须是全局热键：提示板是 `focusable: false` 的窗口，收不到键盘事件。
  * 提示板被隐藏时按下它，会先把窗口显示出来，再走收起逻辑。
+ *
+ * 常量本身搬到了 `shared/hotkeys.ts`：提示板页与快捷键提示窗都要展示这个按键，
+ * 三处各写一份字符串必然会漂（已经漂过）。
  */
-const OVERLAY_TOGGLE_SHORTCUT = 'Control+Enter'
-
 function toggleOverlayCollapsedFromAnywhere(): boolean {
   const window = getOverlayWindow()
   if (!window) return false
@@ -718,12 +732,9 @@ function registerOverlayToggleShortcut(): void {
 /**
  * 免鼠标微调：提示板不抢焦点，用户没法点按钮重答。
  * 两条热键只把指令发给提示板，真正生成仍走 `ai:ask` 那条链路（saveTurn:false）。
+ *
+ * `ASK_COMMAND_SHORTCUTS` 本身在 `shared/hotkeys.ts`（见上方 import）。
  */
-const ASK_COMMAND_SHORTCUTS: Array<[string, AskCommand]> = [
-  ['Alt+Shift+R', 'regenerate'],
-  ['Alt+Shift+D', 'expand']
-]
-
 function registerAskCommandShortcuts(): void {
   for (const [accelerator, action] of ASK_COMMAND_SHORTCUTS) {
     try {
@@ -757,13 +768,10 @@ function registerAskCommandShortcuts(): void {
  * （同一原因见 `applyAsrShortcuts` 的注释）。候选人此时焦点在会议软件里，
  * 要求他先点一下提示板再按键，在真实面试里等于没有这个功能。
  */
-const PANIC_ACCELERATORS: Array<[string, number]> = [
-  ['Alt+1', 1],
-  ['Alt+2', 2],
-  ['Alt+3', 3],
-  ['Alt+4', 4],
-  ['Alt+5', 5]
-]
+const PANIC_ACCELERATORS: Array<[string, number]> = PANIC_SLOTS.map((spec) => [
+  panicAccelerator(spec.slot),
+  spec.slot
+])
 
 /**
  * Alt+E：极速纠偏。
@@ -775,7 +783,7 @@ const PANIC_ACCELERATORS: Array<[string, number]> = [
  * 全局热键会把它吞掉，个别机器上还可能注册不上（被输入法或截图工具占用）。
  * 两个都注册，任意一个能按就行 —— 纠偏这种事不能有「按了没反应」的余地。
  */
-const OVERLAY_OVERRIDE_SHORTCUTS = ['Alt+E', 'Alt+Shift+E']
+const OVERLAY_OVERRIDE_SHORTCUTS = OVERRIDE_SHORTCUTS
 
 /**
  * Alt+X：静默中止 + 掐断生成（防「被打断社死」）。
@@ -788,7 +796,7 @@ const OVERLAY_OVERRIDE_SHORTCUTS = ['Alt+E', 'Alt+Shift+E']
  *
  * 用 X 而不是 Esc：Esc 在会议软件里常是「退出全屏/关闭弹窗」，全局吞掉会误伤。
  */
-const OVERLAY_CLEAR_SHORTCUT = 'Alt+X'
+const OVERLAY_CLEAR_SHORTCUT = SILENT_ABORT_SHORTCUT
 
 function registerOverlayPanicShortcuts(): void {
   for (const [accelerator, slot] of PANIC_ACCELERATORS) {
@@ -839,6 +847,36 @@ function registerOverlayPanicShortcuts(): void {
     }
   } catch (error) {
     logger.warn(`[hotkey] 注册 ${OVERLAY_CLEAR_SHORTCUT} 失败:`, error)
+  }
+}
+
+/* ==========================================================================
+ * 快捷键提示窗（Alt+Shift+K）
+ * ========================================================================== */
+
+/**
+ * 一张「所有热键都是什么」的浮窗。
+ *
+ * 为什么值得单独开一个窗口：这套软件的热键有十几条，全塞在提示板页里，
+ * 面试前根本记不住；真到面试中卡壳想找「那个掐断的键」，翻设置页已经来不及了。
+ *
+ * 窗口是 `focusable: false`（`windows.ts createShortcutSheetWindow`），
+ * 所以这里不可能收到 Esc —— 收起靠「再按一次热键」「点窗口里的按钮」「12 秒自动」。
+ */
+function registerShortcutSheetShortcut(): void {
+  try {
+    const ok = globalShortcut.register(SHORTCUT_SHEET_SHORTCUT, () => {
+      const visible = toggleShortcutSheet()
+      // 物理按键无法自动断言，留一行日志供现场排查
+      writeDiagLog(`[hotkey] shortcut-sheet visible=${visible}`)
+    })
+    if (!ok) {
+      logger.warn(
+        `[hotkey] ${SHORTCUT_SHEET_SHORTCUT} 被其他程序占用，快捷键提示窗不可用`
+      )
+    }
+  } catch (error) {
+    logger.warn(`[hotkey] 注册快捷键提示窗热键失败:`, error)
   }
 }
 
@@ -3829,6 +3867,20 @@ function registerAppHandlers(): void {
     rebuildOverlayWindow()
     return true
   })
+
+  /**
+   * 快捷键提示窗：收起 / 查询可见性。
+   *
+   * 没有对应的 `show`：它只该由全局热键（Alt+Shift+K）唤起。
+   * 若对外开放 show，渲染进程任何一处误调都会让这张清单凭空弹出——
+   * 它写着「静默中止」「嘴瓢急救」，屏幕共享时弹出来是直接事故。
+   */
+  ipcMain.handle('shortcuts:hide', () => {
+    hideShortcutSheet()
+    return false
+  })
+
+  ipcMain.handle('shortcuts:isVisible', () => isShortcutSheetVisible())
 
   ipcMain.handle('app:setScreenshotShortcut', (_event, accelerator: string) => {
     if (!shortcutUpdater) return false

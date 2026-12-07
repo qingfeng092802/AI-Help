@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      窗口标题刻意用中性词：这张窗口无边框也不在任务栏，但万一被 Alt+Tab
+      或某些录屏工具读到标题，「快捷键」三个字就是线索。与 index.html 同理。
+    -->
+    <title>Notes</title>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' ws://localhost:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+    />
+  </head>
+  <body class="bg-transparent overflow-hidden">
+    <div id="root"></div>
+    <script type="module" src="/src/shortcuts.tsx"></script>
+  </body>
+</html>

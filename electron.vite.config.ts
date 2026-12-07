@@ -27,10 +27,11 @@ function strictCspOnBuild(): Plugin {
 }
 
 /**
- * 三个渲染入口：
- *  - index.html  主窗口（设置 / 知识库 / 历史 / 模拟面试）
- *  - overlay.html 提示板悬浮窗（透明、置顶、不抢焦点）
- *  - region.html  框选截图的选区窗口
+ * 四个渲染入口：
+ *  - index.html     主窗口（设置 / 知识库 / 历史 / 模拟面试）
+ *  - overlay.html   提示板悬浮窗（透明、置顶、不抢焦点）
+ *  - region.html    框选截图的选区窗口
+ *  - shortcuts.html 快捷键提示窗（透明、置顶、不抢焦点，Alt+Shift+K 唤起）
  *
  * 主进程按文件名加载（`windows.ts` 的 loadRenderer），改名要两边一起改。
  */
@@ -60,7 +61,8 @@ export default defineConfig({
         input: {
           index: resolve('src/renderer/index.html'),
           overlay: resolve('src/renderer/overlay.html'),
-          region: resolve('src/renderer/region.html')
+          region: resolve('src/renderer/region.html'),
+          shortcuts: resolve('src/renderer/shortcuts.html')
         }
       }
     }

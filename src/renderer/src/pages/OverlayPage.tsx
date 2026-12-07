@@ -1,3 +1,9 @@
+import {
+  SHORTCUT_SHEET_SHORTCUT,
+  buildHotkeyEntries,
+  formatAccelerator,
+  groupHotkeyEntries
+} from '@shared/hotkeys'
 import { Field, Section, Toggle } from '../components/SettingsSection'
 import { useAppStore } from '../lib/store'
 
@@ -8,26 +14,6 @@ const ANSWER_FILTER_LABELS: Record<string, string> = {
   standard: '标准',
   strict: '严格'
 }
-
-/**
- * 提示板页的热键清单：`[按键, 说明]`。
- *
- * 提到模块顶层是为了让下面能排成远端 v1.3.0「快捷键设置」那种两列表格
- * （`Views/SettingsView.xaml:269-296` 的 Action / Shortcut），
- * 文字与原内联数组一字不差，只是排版换了。
- */
-const HOTKEYS: Array<[string, string]> = [
-  ['Ctrl+Enter', '收起 / 展开（收起后是一个透明小圆环，点它或再按一次即可展开）'],
-  ['Alt+X', '静默中止：掐断正在生成的答案，留一句收尾垫话'],
-  ['Alt+E / Alt+Shift+E', '极速纠偏：说错了口头改一句（如「其实是 Codex」），回车即按你的实际口述重刷这一题'],
-  ['Alt+1', '嘴瓢急救 · 防AI质疑（静态卡，零延迟）'],
-  ['Alt+2', '嘴瓢急救 · 交互细节（静态卡，零延迟）'],
-  ['Alt+3', '嘴瓢急救 · 前端架构（静态卡，零延迟）'],
-  ['Alt+4', '嘴瓢急救 · 极简重述（把屏幕上这段压成 ≤50 字）'],
-  ['Alt+Shift+R', '换角度重答'],
-  ['Alt+Shift+D', '展开技术细节'],
-  ['Alt+Shift+M / S / X', '麦克风 / 系统音频 / 静音（设置页可改）']
-]
 
 /**
  * 提示板（悬浮板）专用页。
@@ -108,22 +94,58 @@ export default function OverlayPage(): JSX.Element {
         <h2 className="mb-3 px-1 text-[13px] font-semibold tracking-[0.01em] text-app-muted">
           全局热键
         </h2>
+        {/*
+          清单来自 `@shared/hotkeys`（唯一真相源），不再本地维护：
+          原来这里硬编码 10 行，已经漂过两次 —— Alt+5 能用但没列、截图键与
+          语音作答键完全不在表里。现在与快捷键提示窗读同一份数据。
+        */}
         <div className="overflow-hidden rounded-[20px] border border-app-border/[0.07] bg-app-surface">
           <table className="w-full border-collapse text-[13px]">
             <tbody>
-              {HOTKEYS.map(([keys, description]) => (
-                <tr key={keys} className="border-b border-app-border/[0.06] last:border-b-0">
-                  <td className="px-7 py-3.5 leading-relaxed text-app-muted">{description}</td>
-                  <td className="whitespace-nowrap px-7 py-3.5 text-right align-top">
-                    <span className="rounded-md bg-app-border/[0.14] px-2 py-1 font-mono text-[12px] text-app-text">
-                      {keys}
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {groupHotkeyEntries(
+                buildHotkeyEntries({
+                  screenshotShortcut: settings.screenshotShortcut,
+                  asrShortcuts: settings.asrShortcuts
+                })
+              ).map((section) =>
+                [
+                  <tr key={`group-${section.group}`} className="bg-app-border/[0.04]">
+                    <td
+                      colSpan={2}
+                      className="px-7 pb-1.5 pt-4 text-[11px] font-semibold uppercase tracking-[0.08em] text-app-muted"
+                    >
+                      {section.title}
+                    </td>
+                  </tr>,
+                  ...section.items.map((entry) => (
+                    <tr
+                      key={`${section.group}-${entry.accelerator}`}
+                      className="border-b border-app-border/[0.06] last:border-b-0"
+                    >
+                      <td className="px-7 py-3.5 leading-relaxed text-app-muted">{entry.label}</td>
+                      <td className="whitespace-nowrap px-7 py-3.5 text-right align-top">
+                        <span className="rounded-md bg-app-border/[0.14] px-2 py-1 font-mono text-[12px] text-app-text">
+                          {entry.keys}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                ]
+              )}
             </tbody>
           </table>
         </div>
+        {/*
+          告诉用户「有张随身的清单」：面试中卡壳想找某个键，翻设置页已经来不及了。
+          这张清单本身由 Alt+Shift+K 唤起（独立浮窗，不抢焦点）。
+        */}
+        <p className="mt-2 px-1 text-[12px] leading-relaxed text-app-muted">
+          面试中随时按{' '}
+          <span className="rounded-md bg-app-border/[0.14] px-1.5 py-0.5 font-mono text-[11px] text-app-text">
+            {formatAccelerator(SHORTCUT_SHEET_SHORTCUT)}
+          </span>{' '}
+          弹出同样这份清单，不用切回本窗口。
+        </p>
       </div>
 
       <Section title="当前状态">
