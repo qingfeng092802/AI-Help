@@ -3,6 +3,8 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { selectActiveSession } from '@shared/sessions'
 import type { AppSettings, ConversationTurn, InterviewSession } from '@shared/types'
 import OverlayAnswer from '../components/OverlayAnswer'
+import { pickReadableTextColor } from '@shared/overlayColor'
+import { DIM_FACTOR, shouldDim } from '@shared/overlayIdle'
 import { applyThemeToDom, watchSystemTheme } from '../lib/theme'
 import {
   buildCommandQuestion,
@@ -199,8 +201,16 @@ export default function OverlayApp(): JSX.Element {
   /** 提示板配色：默认黑底白字，设置页可改 */
   const [overlayBgColor, setOverlayBgColor] = useState('#000000')
   const [overlayTextColor, setOverlayTextColor] = useState('#FFFFFF')
+  /** 显示强度：与不透明度相乘 */
+  const [overlayVisibility, setOverlayVisibility] = useState(1)
+  /** 闲置淡出秒数（0 = 关闭）与当前是否已淡 */
+  const [autoHideSeconds, setAutoHideSeconds] = useState(0)
+  const [dimmed, setDimmed] = useState(false)
+  const lastActivityRef = useRef(Date.now())
   /** 双通道旁听：麦克风只作上下文，不触发回答 */
   const [candidateContextEnabled, setCandidateContextEnabled] = useState(false)
+  /** 仅答案模式：提示词与渲染层同时生效 */
+  const [answerOnlyMode, setAnswerOnlyMode] = useState(false)
   const [hasSession, setHasSession] = useState(false)
   const [sessionTitle, setSessionTitle] = useState('')
   /** 用户在没有会话时点了语音/截图按钮 —— 横幅会从「提示」变成「警告」 */
@@ -1001,7 +1011,12 @@ export default function OverlayApp(): JSX.Element {
     setOpacity(settings.overlayOpacity)
     setOverlayBgColor(normalizeHexColor(settings.overlayBgColor, '#000000'))
     setOverlayTextColor(normalizeHexColor(settings.overlayTextColor, '#FFFFFF'))
+    setOverlayVisibility(
+      Math.max(0.2, Math.min(1, Number(settings.overlayVisibility ?? 1)))
+    )
+    setAutoHideSeconds(Math.max(0, Math.min(600, Number(settings.overlayAutoHideSeconds ?? 0))))
     setCandidateContextEnabled(Boolean(settings.captureCandidateAnswerContext))
+    setAnswerOnlyMode(Boolean(settings.answerOnlyMode))
   }, [])
 
   /** 旁听开关实时生效：主进程开/关第二条 ASR，采集侧开/关麦克风 */
@@ -1052,6 +1067,40 @@ export default function OverlayApp(): JSX.Element {
       unwatchTheme()
     }
   }, [applySettingsToView])
+
+  /** 闲置淡出：新答案/流式状态变化都算活动，立即恢复 */
+  useEffect(() => {
+    lastActivityRef.current = Date.now()
+    setDimmed(false)
+  }, [answer, streaming])
+
+  useEffect(() => {
+    if (autoHideSeconds <= 0) {
+      setDimmed(false)
+      return
+    }
+    const bump = (): void => {
+      lastActivityRef.current = Date.now()
+      setDimmed(false)
+    }
+    window.addEventListener('mousemove', bump)
+    window.addEventListener('pointerdown', bump)
+    const timer = window.setInterval(() => {
+      setDimmed(
+        shouldDim({
+          now: Date.now(),
+          lastActivity: lastActivityRef.current,
+          autoHideSeconds,
+          streaming
+        })
+      )
+    }, 1000)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('mousemove', bump)
+      window.removeEventListener('pointerdown', bump)
+    }
+  }, [autoHideSeconds, streaming])
 
   useEffect(() => {
     window.api.on('asr:status', (payload) => {
@@ -1489,17 +1538,27 @@ export default function OverlayApp(): JSX.Element {
     )
   }
 
+  /**
+   * 显示强度与不透明度相乘；下限 5% 只防「完全不可见」这种不可恢复状态。
+   * 文字色过一道对比度守护：浅底白字这类读不清的组合自动换黑字。
+   */
+  const effectiveOpacity = Math.max(
+    0.05,
+    Math.min(1, opacity * overlayVisibility * (dimmed ? DIM_FACTOR : 1))
+  )
+  const readableTextColor = pickReadableTextColor(overlayBgColor, overlayTextColor)
+
   return (
     <div className="fixed inset-0 p-1.5">
       <div
         className="overlay-shell flex h-full w-full min-w-0 flex-col overflow-hidden rounded-[18px]"
         style={
           {
-            ['--overlay-alpha' as string]: opacity,
+            ['--overlay-alpha' as string]: effectiveOpacity,
             // 文字色走 RGB 三元组变量：所有 text-app-* 自动跟随，连 muted 的
             // 透明度修饰也保持一致（改成给某个元素写死 color 会漏掉大半文本）
-            ['--app-text' as string]: hexToRgbTriplet(overlayTextColor),
-            background: hexToRgba(overlayBgColor, opacity)
+            ['--app-text' as string]: hexToRgbTriplet(readableTextColor),
+            background: hexToRgba(overlayBgColor, effectiveOpacity)
           } as CSSProperties
         }
         data-testid="overlay-shell"
@@ -1743,6 +1802,7 @@ export default function OverlayApp(): JSX.Element {
                       <OverlayAnswer
                         text={item.answer}
                         fontSize={fontSize}
+                        answerOnly={answerOnlyMode}
                         onLinkBlocked={(url) => showToast(`已拦截非 http(s) 链接：${url}`)}
                       />
                     </div>

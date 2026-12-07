@@ -17,6 +17,7 @@ import {
 import { modelSupportsVision, PROVIDERS } from '../shared/providers'
 import { redactSensitive } from '../shared/redact'
 import { normalizeLevel, type AnswerFilterLevel } from '../shared/answerIntent'
+import { withAnswerOnlyMode } from '../shared/answerOnly'
 import { isAllowedExternalUrl, isLoopbackHost } from '../shared/url'
 import { ASK_COMMAND_LABELS, type AskCommand } from '../shared/askCommands'
 import {
@@ -1830,8 +1831,9 @@ function registerAiHandlers(): void {
          */
         const answerMaxTokens = recommendedMaxTokens(prepared, maxTokens)
 
-        const systemPrompt = appendCandidateVoiceContext(
-          buildSystemPrompt({
+        const systemPrompt = withAnswerOnlyMode(
+          appendCandidateVoiceContext(
+            buildSystemPrompt({
             context: sessionContext,
             knowledgeBases: kbPlan.knowledgeBases,
             activeIDs: kbPlan.activeIDs,
@@ -1852,7 +1854,9 @@ function registerAiHandlers(): void {
             register,
             preparedBlock
           }),
-          buildCandidateVoiceContext(asr.getCandidateContextEntries())
+            buildCandidateVoiceContext(asr.getCandidateContextEntries())
+          ),
+          settings.get('answerOnlyMode')
         )
 
         const config = currentAPIConfig()

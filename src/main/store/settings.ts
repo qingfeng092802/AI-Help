@@ -43,6 +43,9 @@ export function defaultSettings(): AppSettings {
     // 答案采样温度：默认 0.7（表达有变化但不飘）。0 = 最稳、2 = 最散，
     // 上界受各家 OpenAI 兼容接口的公共区间约束，见 shared/answerSampling。
     answerTemperature: DEFAULT_ANSWER_TEMPERATURE,
+    // 仅答案模式：默认关。线上面试的「为什么这样答」多数时候是噪声，
+    // 但原理题仍需要机制，所以交给用户按场景开。
+    answerOnlyMode: false,
     overlayOpaque: false,
     // 置顶是默认行为（原版也是），但用户可以关掉，关掉之后必须记住
     overlayPinned: true,
@@ -57,6 +60,10 @@ export function defaultSettings(): AppSettings {
     // 提示板配色：默认高对比（黑底白字），与不透明度叠加
     overlayBgColor: '#000000',
     overlayTextColor: '#FFFFFF',
+    // 显示强度：默认 100%，与不透明度相乘；用户想「再淡一点」时才动它
+    overlayVisibility: 1,
+    // 闲置淡出默认关：面试中答案被压淡是高风险行为，用户明确要才开
+    overlayAutoHideSeconds: 0,
     silenceDurationSeconds: 8,
     // 预置几条技术面试高频术语，用户可直接增删。
     // 实测 Whisper 会把 Kubernetes 听成 "CubairNets"，这类术语不干预就会错。

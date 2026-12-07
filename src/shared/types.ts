@@ -293,6 +293,11 @@ export interface AppSettings {
    */
   answerTemperature: number
   /**
+   * 仅答案模式：提示词只给可念的答案，渲染层剥掉斜体解释段。
+   * 默认关闭 —— 默认行为仍是「带机制解析」，用户手动开。
+   */
+  answerOnlyMode: boolean
+  /**
    * 提示板兼容模式：关闭透明窗口，改用普通不透明窗口。
    *
    * 透明窗口在 Windows 上走的是分层窗口 + 透明像素命中测试这条特殊路径，
@@ -326,6 +331,16 @@ export interface AppSettings {
   overlayBgColor: string
   /** 提示板正文色（HEX，如 #FFFFFF） */
   overlayTextColor: string
+  /**
+   * 显示强度（0.2–1）：与 `overlayOpacity` 相乘，用来「把提示板再压淡一点」
+   * 而不改用户已调好的基础不透明度。
+   */
+  overlayVisibility: number
+  /**
+   * 闲置淡出秒数：0 = 关闭（默认）。到点后压到 15% 显示强度，
+   * 鼠标移动或新答案进来立即恢复；流式输出期间不淡。
+   */
+  overlayAutoHideSeconds: number
   /** 静音判定时长（秒），对应原版 silenceDurationSeconds */
   silenceDurationSeconds: number
   /**

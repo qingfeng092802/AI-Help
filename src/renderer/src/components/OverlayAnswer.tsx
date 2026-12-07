@@ -1,6 +1,7 @@
 import Markdown from './Markdown'
 import { segmentHighlight, splitFirstSentence } from '@shared/highlightAnswer'
 import { hasCodeFence } from '@shared/telegramText'
+import { stripAnswerOnlyExplanation } from '@shared/answerOnly'
 
 /**
  * 提示板回答渲染：**提词器级连续段落**。
@@ -40,22 +41,27 @@ function renderSegments(text: string, maxPills = 8): JSX.Element[] {
 export default function OverlayAnswer({
   text,
   fontSize,
-  onLinkBlocked
+  onLinkBlocked,
+  answerOnly = false
 }: {
   text: string
   fontSize: number
   onLinkBlocked: (url: string) => void
+  /** 仅答案模式：剥掉星号斜体解释段 */
+  answerOnly?: boolean
 }): JSX.Element | null {
-  if (!text.trim()) return null
-  if (hasCodeFence(text)) return <Markdown onLinkBlocked={onLinkBlocked}>{text}</Markdown>
+  // 剥完为空说明整段都是斜体（模型没按要求写），退回原文而不是让答案消失
+  const shown = answerOnly ? stripAnswerOnlyExplanation(text) || text : text
+  if (!shown.trim()) return null
+  if (hasCodeFence(shown)) return <Markdown onLinkBlocked={onLinkBlocked}>{shown}</Markdown>
 
   const bodyFont = Math.max(fontSize, MIN_BODY_FONT)
-  const { lead } = splitFirstSentence(text)
+  const { lead } = splitFirstSentence(shown)
   const useLead = Boolean(lead) && lead.length <= LEAD_MAX_CHARS
   const leadText = useLead ? lead.trim() : ''
-  const leadIndex = useLead ? text.indexOf(lead) : -1
+  const leadIndex = useLead ? shown.indexOf(lead) : -1
   const restText =
-    useLead && leadIndex >= 0 ? text.slice(leadIndex + lead.length).trim() : text.trim()
+    useLead && leadIndex >= 0 ? shown.slice(leadIndex + lead.length).trim() : shown.trim()
 
   return (
     <>

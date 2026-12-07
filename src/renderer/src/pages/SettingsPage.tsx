@@ -313,6 +313,20 @@ export default function SettingsPage(): JSX.Element {
     (value) => void patch({ overlayOpacity: value }),
     200
   )
+  /** 显示强度：与不透明度相乘，给「再压淡一点」留一格滑杆 */
+  const visibilityDraft = useDraftValue(
+    'settings:overlay-visibility',
+    settings?.overlayVisibility ?? 1,
+    (value) => void patch({ overlayVisibility: value }),
+    200
+  )
+  /** 闲置淡出：0 = 关闭 */
+  const autoHideDraft = useDraftValue(
+    'settings:overlay-auto-hide',
+    settings?.overlayAutoHideSeconds ?? 0,
+    (value) => void patch({ overlayAutoHideSeconds: value }),
+    200
+  )
   const overlayWidthDraft = useDraftValue(
     'settings:overlay-width',
     settings?.overlayWidth ?? 620,
@@ -1229,6 +1243,46 @@ export default function SettingsPage(): JSX.Element {
           </span>
         </Row>
 
+        <Row
+          label="显示强度"
+          hint="与不透明度相乘：想把提示板压得更淡又不改基础透明度时用；最低 20%，避免彻底看不见"
+        >
+          <input
+            type="range"
+            min={0.2}
+            max={1}
+            step={0.02}
+            className="w-[220px]"
+            value={visibilityDraft.value}
+            onChange={(event) => visibilityDraft.setValue(Number(event.target.value))}
+            onPointerUp={visibilityDraft.flush}
+            onBlur={visibilityDraft.flush}
+          />
+          <span className="w-14 text-right text-[13px] text-app-muted">
+            {Math.round(visibilityDraft.value * 100)}%
+          </span>
+        </Row>
+
+        <Row
+          label="闲置淡出"
+          hint="停手一段时间后把提示板压到 15%，鼠标一动或新答案进来立即恢复；流式输出期间不淡。0 = 关闭"
+        >
+          <input
+            type="range"
+            min={0}
+            max={120}
+            step={5}
+            className="w-[220px]"
+            value={autoHideDraft.value}
+            onChange={(event) => autoHideDraft.setValue(Number(event.target.value))}
+            onPointerUp={autoHideDraft.flush}
+            onBlur={autoHideDraft.flush}
+          />
+          <span className="w-16 text-right text-[13px] text-app-muted">
+            {autoHideDraft.value > 0 ? `${autoHideDraft.value} 秒` : '关闭'}
+          </span>
+        </Row>
+
         {/* 尺寸：既能拖动提示板右下角的手柄，也能在这里精确设置。
             两者写同一份设置，滑块改动同样会立即作用到窗口上。
             窗口缩放**立即**生效（跟手），设置落库走防抖。 */}
@@ -1344,6 +1398,19 @@ export default function SettingsPage(): JSX.Element {
               if (normalized) void patch({ overlayTextColor: normalized })
             }}
             onBlur={() => commitColor(textColorInput, 'overlayTextColor', '#FFFFFF')}
+          />
+        </Row>
+
+        {/* 仅答案：提示词与渲染层同时收掉「解析 / 思路」这类元说明。
+            默认关闭 —— 原理题仍需要机制，用户按场景手动开。 */}
+        <Row
+          label="仅答案模式"
+          hint="只给能直接念出口的答案，不展开「解析 / 思路 / 为什么」。适合追问与快问快答；原理题建议关闭。"
+        >
+          <Toggle
+            on={Boolean(settings?.answerOnlyMode)}
+            onChange={() => void patch({ answerOnlyMode: !settings?.answerOnlyMode })}
+            label="切换仅答案模式"
           />
         </Row>
 
