@@ -75,6 +75,7 @@ export {
   buildBoundedKnowledgeBaseSection,
   buildCompanyResearchSystemPrompt,
   buildMockFeedbackSystemPrompt,
+  buildMockFollowupSystemPrompt,
   buildMockQuestionSystemPrompt,
   buildMockSummarySystemPrompt,
   buildSelfIntroPrompt,

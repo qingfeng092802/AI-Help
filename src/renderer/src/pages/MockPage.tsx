@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '../lib/store'
 import { buildInterviewContext } from '../lib/context'
 import { selectActiveSession } from '@shared/sessions'
@@ -315,7 +315,10 @@ function MockSession({
   })
   const [answerDraft, setAnswerDraft] = useState('')
   const [evaluating, setEvaluating] = useState(false)
+  const [followingUp, setFollowingUp] = useState(false)
   const [summarizing, setSummarizing] = useState(false)
+  /** 追问成功后要跳到末尾那道新题：等 store 刷新带回来再跳 */
+  const pendingFollowupRef = useRef(false)
 
   const current = turns[activeIndex] ?? turns[0]
 
@@ -327,6 +330,19 @@ function MockSession({
   useEffect(() => {
     setAnswerDraft(current?.answer ?? '')
   }, [current?.id])
+
+  /**
+   * 追问成功 → 会话多出一轮。等这一轮真的出现在 turns 里再跳过去，
+   * 否则会先跳到越界下标、被兜底回第一题，界面闪一下。
+   */
+  useEffect(() => {
+    if (!pendingFollowupRef.current) return
+    const lastIndex = turns.length - 1
+    const last = turns[lastIndex]
+    if (!last || last.answer.trim()) return
+    pendingFollowupRef.current = false
+    setActiveIndex(lastIndex)
+  }, [turns])
 
   if (!current) {
     return (
@@ -372,6 +388,28 @@ function MockSession({
       showToast(error instanceof Error ? error.message : '评分失败', 'error')
     } finally {
       setEvaluating(false)
+    }
+  }
+
+  /**
+   * 让面试官基于这道题的回答追一句。
+   * 成功后由 pendingFollowupRef 等会话刷新完再跳题，避免下标越界闪回第一题。
+   */
+  const askFollowup = async (): Promise<void> => {
+    if (!current.answer.trim()) {
+      showToast('先提交答案，再让面试官追问', 'error')
+      return
+    }
+    setFollowingUp(true)
+    try {
+      await window.api.mock.followup({ sessionId: session.id, turnId: current.id })
+      pendingFollowupRef.current = true
+      await reloadSessions()
+      showToast('面试官追问了一句，已切到新题')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '追问生成失败', 'error')
+    } finally {
+      setFollowingUp(false)
     }
   }
 
@@ -502,6 +540,17 @@ function MockSession({
           >
             {evaluating ? '正在评分…' : scored ? '重新评分' : '提交评分'}
           </button>
+          {current.answer.trim() && (
+            <button
+              type="button"
+              className="btn-secondary"
+              data-testid="mock-followup"
+              disabled={followingUp || evaluating}
+              onClick={askFollowup}
+            >
+              {followingUp ? '面试官在想…' : '让面试官追问'}
+            </button>
+          )}
           <span className="text-xs text-app-muted">
             {answerDraft.trim().replace(/\s/g, '').length} 字
             {evaluating ? ' · 评分要几秒，答案已经保存' : ''}

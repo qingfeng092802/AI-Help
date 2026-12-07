@@ -18,6 +18,7 @@ import { modelSupportsVision, PROVIDERS } from '../shared/providers'
 import { redactSensitive } from '../shared/redact'
 import { normalizeLevel, type AnswerFilterLevel } from '../shared/answerIntent'
 import { withAnswerOnlyMode } from '../shared/answerOnly'
+import { normalizeMockFollowup } from '../shared/mockFollowup'
 import { isAllowedExternalUrl, isLoopbackHost } from '../shared/url'
 import { ASK_COMMAND_LABELS, type AskCommand } from '../shared/askCommands'
 import {
@@ -122,6 +123,7 @@ import { ScreenshotStore } from './store/shots'
 import {
   buildCompanyResearchSystemPrompt,
   buildMockFeedbackSystemPrompt,
+  buildMockFollowupSystemPrompt,
   buildMockQuestionSystemPrompt,
   buildMockSummarySystemPrompt,
   buildQuestionPrompt,
@@ -3346,6 +3348,55 @@ function registerMockHandlers(): void {
           ` dims=${evaluation.dimensions ? 'yes' : 'no'} ms=${Date.now() - startedAt}`
       )
       return { ok: true, evaluation, turn: updated }
+    })
+  )
+
+  /**
+   * 动态追问：只基于「这一题 + 这份回答」追一句。
+   *
+   * 与出题分开：出题看岗位与 JD，追问必须咬住候选人刚说的话，
+   * 否则模型会退回通用题库，追问就退化成「再来一题」。
+   * 解析失败不落库半截文本——题库里混进坏题比少一题更糟。
+   */
+  ipcMain.handle(
+    'mock:followup',
+    mutatingAsync(DATA_CHANGED, async (_event, payload: { sessionId?: string; turnId?: string }) => {
+      const sessionId = String(payload?.sessionId ?? '')
+      const turnId = String(payload?.turnId ?? '')
+      const session = database.listSessions().find((item) => item.id === sessionId)
+      const turn = session?.turns.find((item) => item.id === turnId)
+      if (!session || !turn) throw new Error('找不到这道题，这场模拟面试可能已被删除')
+      const answer = turn.answer.trim()
+      if (!answer) throw new Error('先回答这道题，再让面试官追问')
+
+      const material = [
+        session.role && `目标岗位：${session.role}`,
+        `面试官问的问题：${turn.question}`,
+        `候选人的回答：\n${answer}`
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+
+      const raw = await callAIModel(
+        currentAPIConfig(),
+        buildMockFollowupSystemPrompt(mockOutputLanguage()),
+        material,
+        400
+      )
+      const followup = normalizeMockFollowup(parseJsonLoose(raw))
+      if (!followup) {
+        writeDiagLog(`[mock_followup_failed] unparsable chars=${raw.length}`)
+        throw new Error('没生成出可用的追问，请再点一次')
+      }
+
+      const created = database.addTurn(session.id, {
+        question: followup.question,
+        answer: '',
+        speakerLabel: 'interviewer',
+        category: followup.category
+      })
+      writeDiagLog(`[mock_followup] chars=${followup.question.length} category=${followup.category}`)
+      return { ok: true, turn: created }
     })
   )
 

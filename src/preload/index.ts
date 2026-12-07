@@ -164,6 +164,8 @@ const api = {
      */
     evaluate: (payload: { sessionId: string; turnId: string; answer: string }) =>
       invoke('mock:evaluate', payload),
+    /** 动态追问：基于这一题的回答再追一句，成功则追加一轮 */
+    followup: (payload: { sessionId: string; turnId: string }) => invoke('mock:followup', payload),
     /** 整场总评，并结束这场模拟面试 */
     summary: (sessionId: string) => invoke('mock:summary', sessionId)
   },

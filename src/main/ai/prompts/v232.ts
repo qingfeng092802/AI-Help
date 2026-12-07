@@ -1925,6 +1925,26 @@ Return exactly this shape:
  *     只给总分时，模型几乎总是把两者混成一个印象分。
  *  3. **feedback 必须点名具体句子**。这是「有用」和「废话」的分界线。
  */
+/**
+ * 动态追问：面试官听完回答后追一刀。
+ *
+ * 与「出题」分开的理由：出题看 JD 与岗位，追问**只能看这一题和这一份回答**。
+ * 混在一起会让模型回头再问一遍 JD 上的通用题，追问就失去意义。
+ * 规则里三条硬约束：必须引用候选人原话、不许换话题、不许替候选人回答。
+ */
+export function buildMockFollowupSystemPrompt(outputLanguage: string): string {
+  return `You are the interviewer. You just heard the candidate's answer to one question. Ask ONE follow-up. Return valid JSON only. Write all content in ${outputLanguage}.
+
+Rules:
+- The follow-up must point at something the candidate actually said: a vague claim, a missing number, an unstated trade-off, or a decision that needs justification. Quote or paraphrase their words so they know what you are probing.
+- Do NOT introduce a new topic, and do NOT re-ask the original question.
+- Do NOT answer the question yourself, do NOT coach, do NOT praise.
+- One sentence, 15–40 Chinese characters (or equivalent length). It must sound like a real interviewer speaking, not a written prompt.
+- \`category\` is a 2–6 character label such as 项目 / 技术 / 行为 / 追问.
+
+JSON shape: {"question": "...", "category": "..."}`
+}
+
 export function buildMockFeedbackSystemPrompt(outputLanguage: string): string {
   return `You are a senior interview coach scoring one answer. Return valid JSON only. Write all content in ${outputLanguage}.
 
