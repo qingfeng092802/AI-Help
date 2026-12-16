@@ -6,6 +6,9 @@
 
 import type { ConversationTurn, KnowledgeBase } from '../../../shared/types'
 import { buildChoiceDirective, detectChoiceQuestion } from '../../../shared/choiceQuestion'
+import { ANSWER_ONLY_SHOT_RULES } from '../../../shared/answerOnly'
+import { answerLanguageLine } from '../../../shared/answerLanguage'
+import type { AnswerLanguageOptions } from '../../../shared/answerLanguage'
 import type { MockDifficulty } from '../../../shared/mock'
 import type { InterviewRegister, QuestionType } from '../../../shared/promptTypes'
 import type { PresetTip } from '../../../shared/presets'
@@ -1496,9 +1499,20 @@ export function buildStructuredTechnicalSystemPrompt(params: {
   kbLimits?: KnowledgeBaseLimits
   /** 发生裁剪时回调，供上层通过 IPC 提示用户 */
   onKbTruncated?: (info: KbTruncationInfo) => void
+  /**
+   * 仅答案模式：把 STRICT RULES 换成「只给答案」的硬规则。
+   * 默认 false，行为与改造前逐字一致。
+   */
+  answerOnly?: boolean
 }): string {
   const { context, knowledgeBases, activeIDs, kbLimits, onKbTruncated } = params
-  const parts: string[] = [
+  const parts: string[] = params.answerOnly
+    ? [
+        `You are a technical interview assistant. The following text was captured from a screen during an interview or exam. Answer it.
+
+${ANSWER_ONLY_SHOT_RULES}`
+      ]
+    : [
     `You are a technical interview assistant. For screenshot OCR questions, output a practical structured answer.
 
 STRICT RULES:
@@ -1508,7 +1522,7 @@ STRICT RULES:
 - 不要输出推理过程、角色分析或"我需要回答"这类话
 - 不要只给口语概括；算法题必须给可运行代码
 - 解释要简洁，代码要清晰，适合面试时快速讲解`
-  ]
+      ]
 
   if (context.trim()) {
     parts.push(`\n--- Candidate Background ---\n${context}`)
@@ -1719,14 +1733,15 @@ function buildQuestionPromptCore(
   rawText: string,
   answerLanguage = 'zh-CN',
   codeLanguage = 'python',
-  questionType: QuestionType = 'general'
+  questionType: QuestionType = 'general',
+  languageOptions?: AnswerLanguageOptions
 ): string {
   const lower = rawText.toLowerCase()
   const techParse = buildNamedTechDirective(rawText, questionType)
   const multiPart = buildMultiPartDirective(rawText, questionType)
   const designClosing = buildDesignClosingDirective(questionType)
   const choice = buildChoiceDirective(detectChoiceQuestion(rawText), answerLanguage)
-  const languageInstruction = answerLanguage === 'zh-CN' ? '必须用中文回答。' : 'Answer in English.'
+  const languageInstruction = answerLanguageLine(answerLanguage, languageOptions)
   const algorithm = isAlgorithmQuestion(rawText)
   const isBaguwen = [
     '原理',
@@ -1822,9 +1837,16 @@ export function buildQuestionPrompt(
   answerLanguage = 'zh-CN',
   codeLanguage = 'python',
   questionType: QuestionType = 'general',
-  subjectPrefix = ''
+  subjectPrefix = '',
+  languageOptions?: AnswerLanguageOptions
 ): string {
-  const prompt = buildQuestionPromptCore(rawText, answerLanguage, codeLanguage, questionType)
+  const prompt = buildQuestionPromptCore(
+    rawText,
+    answerLanguage,
+    codeLanguage,
+    questionType,
+    languageOptions
+  )
   let withPrefix = prompt
   if (subjectPrefix) {
     const at = prompt.lastIndexOf(rawText)

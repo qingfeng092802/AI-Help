@@ -1,7 +1,11 @@
 import Markdown from './Markdown'
 import { segmentHighlight, splitFirstSentence } from '@shared/highlightAnswer'
 import { hasCodeFence } from '@shared/telegramText'
-import { stripAnswerOnlyExplanation } from '@shared/answerOnly'
+import {
+  stripAnswerOnlyExplanation,
+  stripAnswerOnlyLabel,
+  stripAnswerOnlySection
+} from '@shared/answerOnly'
 
 /**
  * 提示板回答渲染：**提词器级连续段落**。
@@ -50,8 +54,12 @@ export default function OverlayAnswer({
   /** 仅答案模式：剥掉星号斜体解释段 */
   answerOnly?: boolean
 }): JSX.Element | null {
-  // 剥完为空说明整段都是斜体（模型没按要求写），退回原文而不是让答案消失
-  const shown = answerOnly ? stripAnswerOnlyExplanation(text) || text : text
+  // 三步净化（截图题的「答案：A / 解析：…」与口播题的斜体解释段都要收掉）：
+  //   1) 斜体解释段；2) 行首「解析：/Explanation:」整段；3) 「答案：B. 快速排序」→「B」
+  // 全剥完为空说明模型整段都在解释（没按要求给答案），退回原文而不是让答案消失。
+  const shown = answerOnly
+    ? stripAnswerOnlyLabel(stripAnswerOnlySection(stripAnswerOnlyExplanation(text))) || text
+    : text
   if (!shown.trim()) return null
   if (hasCodeFence(shown)) return <Markdown onLinkBlocked={onLinkBlocked}>{shown}</Markdown>
 

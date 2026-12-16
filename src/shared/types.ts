@@ -332,8 +332,8 @@ export interface AppSettings {
   /** 提示板正文色（HEX，如 #FFFFFF） */
   overlayTextColor: string
   /**
-   * 显示强度（0.2–1）：与 `overlayOpacity` 相乘，用来「把提示板再压淡一点」
-   * 而不改用户已调好的基础不透明度。
+   * 显示强度（0–1）：与 `overlayOpacity` 相乘，用来「把提示板再压淡一点」
+   * 而不改用户已调好的基础不透明度。**0 = 完全不渲染**（面试共享屏幕时抹掉整块面板）。
    */
   overlayVisibility: number
   /**

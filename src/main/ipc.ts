@@ -18,6 +18,13 @@ import { modelSupportsVision, PROVIDERS } from '../shared/providers'
 import { redactSensitive } from '../shared/redact'
 import { normalizeLevel, type AnswerFilterLevel } from '../shared/answerIntent'
 import { withAnswerOnlyMode } from '../shared/answerOnly'
+import {
+  AUTO_ANSWER_LANGUAGE,
+  createAnswerLanguageState,
+  isAnswerLanguageCode,
+  resolveAnswerLanguage
+} from '../shared/answerLanguage'
+import type { AnswerLanguageState } from '../shared/answerLanguage'
 import { normalizeMockFollowup } from '../shared/mockFollowup'
 import { MAX_CUSTOM_MOCK_QUESTIONS } from '../shared/mockQuestions'
 import { isAllowedExternalUrl, isLoopbackHost } from '../shared/url'
@@ -553,10 +560,23 @@ function volcanoConfig(): VolcanoASRConfig {
     accessToken: secrets.read('asr-volcano-access-key'),
     apiKey: secrets.read('asr-volcano-api-key'),
     resourceId: settings.get('volcanoResourceId') || 'volc.seedasr.sauc.duration',
+    // 原样传：'auto' 交给豆包（bigmodel_async 支持中英一起识别，此时不发送 language 字段）
     language: settings.get('asrLanguage') || 'zh-CN',
     hotwords: context.hotwords,
     corrections: context.corrections
   }
+}
+
+/**
+ * 需要「确切语言」的场合（Whisper、模拟面试输出）用这个：
+ * 设置选了 auto（跟随面试官）时回落 App 语言，因为没有具体题面可判。
+ */
+function resolvedAsrLanguage(): string {
+  const value = settings.get('asrLanguage') || 'zh-CN'
+  if (value === AUTO_ANSWER_LANGUAGE || !isAnswerLanguageCode(value)) {
+    return settings.get('language') === 'en' ? 'en-US' : 'zh-CN'
+  }
+  return value
 }
 
 function whisperConfig(): WhisperASRConfig {
@@ -564,7 +584,8 @@ function whisperConfig(): WhisperASRConfig {
     apiURL: settings.get('apiURLs')['whisper'] || 'https://api.openai.com/v1',
     apiKey: secrets.read('asr-whisper-api-key'),
     model: settings.get('apiModels')['whisper'] || 'whisper-1',
-    language: settings.get('asrLanguage') || 'zh-CN',
+    // Whisper 一次只能指定一种语言：auto（跟随面试官）时回落 App 语言
+    language: resolvedAsrLanguage(),
     hotwords: currentHotwords()
   }
 }
@@ -1212,6 +1233,13 @@ function registerAiHandlers(): void {
    * 的单飞与取消机制（结束面试也停不下来，会跑满 120 秒继续烧 token），
    * 且渲染进程里零调用方 —— 已删除。需要新链路请走 `ai:ask` / `ai:askScreenshot`。
    */
+  /**
+   * 「回答语言」的会话内状态（仅内存，不落库）：
+   * 记住每场面试里的持久语言切换（「接下来用英文」）与上一题判出的面试官语言。
+   * 放在进程级 Map 里，是因为 `ai:ask` 每次都是新的 IPC 调用，没有常驻的会话对象。
+   */
+  const answerLanguageStates = new Map<string, AnswerLanguageState>()
+
   ipcMain.handle(
     'ai:ask',
     mutatingAsync(
@@ -1715,13 +1743,33 @@ function registerAiHandlers(): void {
         if (subjectPrefix) {
           writeDiagLog(`[subject] inherit=${subjectPrefix} question=${askedQuestion}`)
         }
+        /**
+         * 回答语言：先按「显式请求 / 会话覆盖 / 自动跟随面试官」解析出本题语言，
+         * 再把解析结果交给 prompt。设置里的 asrLanguage 可为 'auto'（跟随面试官）。
+         */
+        const appLanguageCode = settings.get('language') === 'en' ? 'en-US' : 'zh-CN'
+        let languageState = answerLanguageStates.get(sessionId)
+        if (!languageState) {
+          languageState = createAnswerLanguageState()
+          answerLanguageStates.set(sessionId, languageState)
+        }
+        const resolvedLanguage = resolveAnswerLanguage(
+          settings.get('asrLanguage') || 'zh-CN',
+          askedQuestion,
+          languageState,
+          appLanguageCode
+        )
         const userPrompt =
           buildQuestionPrompt(
             askedQuestion,
-            settings.get('asrLanguage'),
+            resolvedLanguage.languageCode,
             codeLanguage,
             questionType,
-            subjectPrefix
+            subjectPrefix,
+            {
+              explicitlyRequested: resolvedLanguage.explicitlyRequested,
+              followsInterviewer: resolvedLanguage.followsInterviewer
+            }
           ) + (extraRules.length ? `\n\n${extraRules.join('\n')}` : '')
         /**
          * token 预算与提示词里的字数上限同向，映射表在 shared/promptTypes.ts。
@@ -2399,7 +2447,10 @@ function registerAiHandlers(): void {
           knowledgeBases: shotPlan.knowledgeBases,
           activeIDs: shotPlan.activeIDs,
           kbLimits: DEFAULT_KB_LIMITS,
-          onKbTruncated: notifyKbTruncated
+          onKbTruncated: notifyKbTruncated,
+          // 仅答案模式下截图链路也走「只给答案」，否则 STRICT RULES 里的
+          // 「思路/步骤/代码/复杂度」会把 answer-only 冲掉（上游 2b5765d 修的就是这个）。
+          answerOnly: Boolean(settings.get('answerOnlyMode'))
         })
 
         const signal = beginAskRequest()
@@ -3190,7 +3241,8 @@ function registerSessionHandlers(): void {
  * `nextUnansweredIndex`），主窗口、历史页、重启恢复看的是同一份数据。
  */
 function mockOutputLanguage(): string {
-  return settings.get('asrLanguage') || 'zh-CN'
+  // 模拟面试只说一种语言，没有「跟随面试官」可言 → auto 时用 App 语言
+  return resolvedAsrLanguage()
 }
 
 /** 出题素材：岗位、JD、公司调研、知识库。顺序即优先级 */

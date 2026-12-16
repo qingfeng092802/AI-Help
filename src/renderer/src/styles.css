@@ -355,6 +355,13 @@ body.resizing {
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
 }
 
+/* 提示板不显示滚动条：低可见度时那 10px 的滑块是整块面板上最扎眼的东西，
+   而滚轮/触控板照样能滚。 */
+.overlay-shell ::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
 /* 光标闪烁，表示正在流式输出 */
 .caret::after {
   content: '▍';

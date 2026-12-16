@@ -1011,8 +1011,9 @@ export default function OverlayApp(): JSX.Element {
     setOpacity(settings.overlayOpacity)
     setOverlayBgColor(normalizeHexColor(settings.overlayBgColor, '#000000'))
     setOverlayTextColor(normalizeHexColor(settings.overlayTextColor, '#FFFFFF'))
+    // 0 = 完全不显示（面试共享屏幕时想彻底抹掉提示板）。旧配置最低 20% 的下限已放开。
     setOverlayVisibility(
-      Math.max(0.2, Math.min(1, Number(settings.overlayVisibility ?? 1)))
+      Math.max(0, Math.min(1, Number(settings.overlayVisibility ?? 1)))
     )
     setAutoHideSeconds(Math.max(0, Math.min(600, Number(settings.overlayAutoHideSeconds ?? 0))))
     setCandidateContextEnabled(Boolean(settings.captureCandidateAnswerContext))
@@ -1539,11 +1540,26 @@ export default function OverlayApp(): JSX.Element {
   }
 
   /**
-   * 显示强度与不透明度相乘；下限 5% 只防「完全不可见」这种不可恢复状态。
+   * 显示强度 0%：**完全不渲染**。
+   *
+   * 不能靠把 `--overlay-alpha` 设为 0 —— 那个变量只喂底色，正文文字仍是满不透明，
+   * `.overlay-shell` 的 1px 边框与 48px 投影也照画不误，屏幕上会留一圈虚线框。
+   * 直接不渲染 shell：窗口本身 transparent，透明像素在 Windows 上点击穿透，
+   * 缩放手柄是 shell 的子节点，也一并消失。
+   *
+   * 放在 collapsed 之后：收起态的透明小圆环是用户唯一的收放入口，不该被显示强度吃掉。
+   */
+  if (overlayVisibility <= 0) {
+    return <div className="fixed inset-0 p-1.5" data-testid="overlay-hidden" />
+  }
+
+  /**
+   * 显示强度与不透明度相乘；下限 0 允许彻底透明（此时上面的早返回已接管，
+   * 这里的 0 只是数学上的兜底，避免出现负值）。
    * 文字色过一道对比度守护：浅底白字这类读不清的组合自动换黑字。
    */
   const effectiveOpacity = Math.max(
-    0.05,
+    0,
     Math.min(1, opacity * overlayVisibility * (dimmed ? DIM_FACTOR : 1))
   )
   const readableTextColor = pickReadableTextColor(overlayBgColor, overlayTextColor)

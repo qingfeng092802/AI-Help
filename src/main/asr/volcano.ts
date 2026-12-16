@@ -440,7 +440,9 @@ export class VolcanoASREngine {
         rate: 16_000,
         bits: 16,
         channel: 1,
-        language: this.config.language
+        // 'auto' = 跟随面试官：bigmodel_async 支持中英混合识别，此时**不发** language
+        // 字段（发了会被锁定成单一语言）。其它值照旧。
+        ...(this.config.language === 'auto' ? {} : { language: this.config.language })
       },
       request
     }

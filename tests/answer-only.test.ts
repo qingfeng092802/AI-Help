@@ -7,6 +7,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   stripAnswerOnlyExplanation,
+  stripAnswerOnlyLabel,
+  stripAnswerOnlySection,
   withAnswerOnlyMode
 } from '../src/shared/answerOnly'
 
@@ -56,5 +58,52 @@ describe('withAnswerOnlyMode', () => {
     expect(out.startsWith(base)).toBe(true)
     expect(out).toContain('answer-only')
     expect(out).toContain('不要写「解析：」')
+  })
+})
+
+describe('stripAnswerOnlySection', () => {
+  it('剥掉行首「解析：」起的整段', () => {
+    expect(stripAnswerOnlySection('B. 快速排序\n解析：快排平均 O(nlogn)。')).toBe('B. 快速排序')
+  })
+
+  it('剥掉行首「Explanation:」起的整段', () => {
+    expect(stripAnswerOnlySection('B\n**Explanation:** because it is faster')).toBe('B')
+  })
+
+  it('正文里的「解析几何」不受影响（无冒号）', () => {
+    expect(stripAnswerOnlySection('答案先讲解析几何的基本思路。')).toBe('答案先讲解析几何的基本思路。')
+  })
+
+  it('代码围栏里原样保留', () => {
+    const input = '```ts\n// Reason: 这里是注释\nconst a = 1\n```'
+    expect(stripAnswerOnlySection(input)).toBe(input)
+  })
+
+  it('第一行就是「解析：」时不剥（避免把答案整段吞掉）', () => {
+    expect(stripAnswerOnlySection('解析：这是答案本身')).toBe('解析：这是答案本身')
+  })
+})
+
+describe('stripAnswerOnlyLabel', () => {
+  it('「答案：B. 快速排序」→「B」', () => {
+    expect(stripAnswerOnlyLabel('答案：B. 快速排序')).toBe('B')
+  })
+
+  it('「Answer: B」→「B」', () => {
+    expect(stripAnswerOnlyLabel('Answer: B')).toBe('B')
+  })
+
+  it('「B. 快速排序」→「B」', () => {
+    expect(stripAnswerOnlyLabel('B. 快速排序')).toBe('B')
+  })
+
+  it('非选项答案只去标签前缀，保留内容', () => {
+    expect(stripAnswerOnlyLabel('答案：O(nlogn)')).toBe('O(nlogn)')
+  })
+
+  it('普通口播句不误伤', () => {
+    expect(stripAnswerOnlyLabel('A lot of teams use Redis here.')).toBe(
+      'A lot of teams use Redis here.'
+    )
   })
 })

@@ -11,6 +11,8 @@
 
 import type { ConversationTurn, KnowledgeBase } from '../../../shared/types'
 import { buildChoiceDirective, detectChoiceQuestion } from '../../../shared/choiceQuestion'
+import { answerLanguageLine } from '../../../shared/answerLanguage'
+import type { AnswerLanguageOptions } from '../../../shared/answerLanguage'
 import type { InterviewRegister, QuestionType } from '../../../shared/promptTypes'
 import type { PresetTip } from '../../../shared/presets'
 import {
@@ -431,9 +433,15 @@ function buildQuestionPromptCore(
   rawText: string,
   answerLanguage = 'zh-CN',
   codeLanguage = 'python',
-  questionType: QuestionType = 'general'
+  questionType: QuestionType = 'general',
+  languageOptions?: AnswerLanguageOptions
 ): string {
-  const languageInstruction = answerLanguage === 'zh-CN' ? '用中文口述作答。' : `Answer in ${answerLanguage}.`
+  const languageInstruction = answerLanguageLine(
+    answerLanguage,
+    languageOptions,
+    '用中文口述作答。',
+    `Answer in ${answerLanguage}.`
+  )
   const lower = rawText.toLowerCase()
   const algorithm = questionType === 'algorithm' || isAlgorithmQuestion(rawText)
   const isBaguwen = [
@@ -504,9 +512,16 @@ export function buildQuestionPrompt(
   answerLanguage = 'zh-CN',
   codeLanguage = 'python',
   questionType: QuestionType = 'general',
-  subjectPrefix = ''
+  subjectPrefix = '',
+  languageOptions?: AnswerLanguageOptions
 ): string {
-  const prompt = buildQuestionPromptCore(rawText, answerLanguage, codeLanguage, questionType)
+  const prompt = buildQuestionPromptCore(
+    rawText,
+    answerLanguage,
+    codeLanguage,
+    questionType,
+    languageOptions
+  )
   let withPrefix = prompt
   if (subjectPrefix) {
     const at = prompt.lastIndexOf(rawText)

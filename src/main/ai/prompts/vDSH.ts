@@ -6,6 +6,8 @@
 
 import type { ConversationTurn, KnowledgeBase } from '../../../shared/types'
 import { buildChoiceDirective, detectChoiceQuestion } from '../../../shared/choiceQuestion'
+import { answerLanguageLine } from '../../../shared/answerLanguage'
+import type { AnswerLanguageOptions } from '../../../shared/answerLanguage'
 import type { MockDifficulty } from '../../../shared/mock'
 import type { InterviewRegister, QuestionType } from '../../../shared/promptTypes'
 import type { PresetTip } from '../../../shared/presets'
@@ -1776,7 +1778,8 @@ function buildQuestionPromptCore(
   rawText: string,
   answerLanguage = 'zh-CN',
   codeLanguage = 'python',
-  questionType: QuestionType = 'general'
+  questionType: QuestionType = 'general',
+  languageOptions?: AnswerLanguageOptions
 ): string {
   const lower = rawText.toLowerCase()
   const techParse = buildNamedTechDirective(rawText, questionType)
@@ -1784,7 +1787,7 @@ function buildQuestionPromptCore(
   const experienceFirst = buildExperienceFirstSentenceDirective(questionType)
   const designClosing = buildDesignClosingDirective(questionType)
   const choice = buildChoiceDirective(detectChoiceQuestion(rawText), answerLanguage)
-  const languageInstruction = answerLanguage === 'zh-CN' ? '必须用中文回答。' : 'Answer in English.'
+  const languageInstruction = answerLanguageLine(answerLanguage, languageOptions)
   const algorithm = isAlgorithmQuestion(rawText)
   const isBaguwen = [
     '原理',
@@ -1883,9 +1886,16 @@ export function buildQuestionPrompt(
   answerLanguage = 'zh-CN',
   codeLanguage = 'python',
   questionType: QuestionType = 'general',
-  subjectPrefix = ''
+  subjectPrefix = '',
+  languageOptions?: AnswerLanguageOptions
 ): string {
-  const prompt = buildQuestionPromptCore(rawText, answerLanguage, codeLanguage, questionType)
+  const prompt = buildQuestionPromptCore(
+    rawText,
+    answerLanguage,
+    codeLanguage,
+    questionType,
+    languageOptions
+  )
   let withPrefix = prompt
   if (subjectPrefix) {
     const at = prompt.lastIndexOf(rawText)

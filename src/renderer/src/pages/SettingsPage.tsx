@@ -814,6 +814,7 @@ export default function SettingsPage(): JSX.Element {
           >
             <option value="zh-CN">中文（普通话）</option>
             <option value="en-US">English</option>
+            <option value="auto">自动（跟随面试官，中英）</option>
           </select>
         </Row>
 
@@ -1245,11 +1246,11 @@ export default function SettingsPage(): JSX.Element {
 
         <Row
           label="显示强度"
-          hint="与不透明度相乘：想把提示板压得更淡又不改基础透明度时用；最低 20%，避免彻底看不见"
+          hint="与不透明度相乘：想把提示板压得更淡又不改基础透明度时用；0% 完全不显示（共享屏幕时彻底抹掉），拖回去即可恢复"
         >
           <input
             type="range"
-            min={0.2}
+            min={0}
             max={1}
             step={0.02}
             className="w-[220px]"
