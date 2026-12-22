@@ -198,6 +198,7 @@ export function registerAppHandlers(): void {
   ipcMain.handle('overlay:isCollapsed', () => isOverlayCollapsed())
   ipcMain.handle('overlay:isAlwaysOnTop', () => isOverlayPinned())
   ipcMain.handle('app:isTrayReady', () => isTrayReady())
+  ipcMain.handle('app:getRecoveryWarning', () => services.database.getRecoveryWarning())
 
   ipcMain.handle('app:applyAsrShortcuts', () =>
     applyAsrShortcuts(services.settings.get('asrShortcuts'))

@@ -281,7 +281,9 @@ const api = {
     /** 重新注册语音源全局热键，返回未生效的条目 */
     applyAsrShortcuts: () => invoke('app:applyAsrShortcuts'),
     /** 完全退出当前进程并重新启动（换到新版本后用它切过去） */
-    restart: () => invoke('app:restart')
+    restart: () => invoke('app:restart'),
+    /** 若本次启动发生过数据损坏恢复，返回告警文案供主窗口提示 */
+    getRecoveryWarning: () => invoke<string | null>('app:getRecoveryWarning')
   },
 
   /* ------------------------------ 应用更新 ------------------------------ */

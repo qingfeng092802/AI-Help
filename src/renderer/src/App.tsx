@@ -25,6 +25,9 @@ export default function App(): JSX.Element {
      * 托盘右键的「检查更新」在任意页面都可能触发，弹窗需要全局可见。
      */
     initUpdaterStore()
+    void window.api.app.getRecoveryWarning().then((warning) => {
+      if (warning) useAppStore.getState().showToast(warning, 'error')
+    })
   }, [loadAll])
 
   useEffect(() => {
