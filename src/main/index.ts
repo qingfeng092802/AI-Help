@@ -14,7 +14,8 @@ import {
   initServices,
   readSettings,
   registerIpcHandlers,
-  setShortcutUpdater
+  setShortcutUpdater,
+  stopDuoServer
 } from './ipc'
 import {
   createMainWindow,
@@ -304,6 +305,7 @@ app.on('before-quit', () => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
+  void stopDuoServer()
   closeDatabase()
 })
 

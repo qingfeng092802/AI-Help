@@ -61,15 +61,33 @@ export function registerOverlayToggleShortcut(): void {
   }
 }
 
+export function triggerOverlayCommand(action: 'regenerate' | 'expand'): void {
+  const window = getOverlayWindow()
+  if (!window) return
+  if (!window.isVisible()) showOverlay()
+  window.webContents.send('overlay:command', { action })
+}
+
+export function triggerOverlayPanic(slot: number): void {
+  const window = getOverlayWindow()
+  if (!window) return
+  if (!window.isVisible()) showOverlay()
+  window.webContents.send('overlay:panic', { slot })
+}
+
+export function triggerScreenshotCapture(): void {
+  const window = getOverlayWindow()
+  if (!window) return
+  if (!window.isVisible()) showOverlay()
+  window.webContents.send('shortcut:screenshot')
+}
+
 export function registerAskCommandShortcuts(hooks: Pick<HotkeyHooks, 'writeDiagLog'>): void {
   for (const [accelerator, action] of ASK_COMMAND_SHORTCUTS) {
     try {
       const ok = globalShortcut.register(accelerator, () => {
         hooks.writeDiagLog(`[hotkey] ${action} accelerator=${accelerator}`)
-        const window = getOverlayWindow()
-        if (!window) return
-        if (!window.isVisible()) showOverlay()
-        window.webContents.send('overlay:command', { action })
+        triggerOverlayCommand(action as 'regenerate' | 'expand')
       })
       if (!ok) {
         logger.warn(
@@ -87,10 +105,7 @@ export function registerOverlayPanicShortcuts(hooks: HotkeyHooks): void {
     try {
       const ok = globalShortcut.register(accelerator, () => {
         hooks.writeDiagLog(`[hotkey] panic slot=${slot} accelerator=${accelerator}`)
-        const window = getOverlayWindow()
-        if (!window) return
-        if (!window.isVisible()) showOverlay()
-        window.webContents.send('overlay:panic', { slot })
+        triggerOverlayPanic(slot)
       })
       if (!ok) {
         logger.warn(`[hotkey] ${accelerator} 被其他程序占用，急救卡 ${slot} 不可用`)

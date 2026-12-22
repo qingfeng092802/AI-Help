@@ -5,8 +5,12 @@ import { isAllowedExternalUrl } from '../../../shared/url'
 import { captureFullScreen, captureRegion, downscaleForModel } from '../../capture'
 import {
   flushDatabase,
+  getDuoStatus,
+  refreshDuoToken,
   scheduleOverlaySizePersist,
   services,
+  startDuoServer,
+  stopDuoServer,
   stopRecognitionAndNotify,
   writeDiagLog
 } from '../../container'
@@ -244,4 +248,9 @@ export function registerAppHandlers(): void {
   ipcMain.on('diag:log', (_event, msg: string) => {
     writeDiagLog(msg)
   })
+
+  handleTyped('duo:status', () => getDuoStatus())
+  handleTyped('duo:start', async (_event, preferredHost?: string) => startDuoServer(preferredHost))
+  handleTyped('duo:stop', async () => stopDuoServer())
+  handleTyped('duo:refreshToken', () => refreshDuoToken())
 }

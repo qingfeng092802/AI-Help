@@ -262,6 +262,11 @@ export interface IpcInvokeMap {
   'updater:download': { args: []; return: ActionResult }
   'updater:install': { args: []; return: ActionResult }
   'updater:state': { args: []; return: UpdaterState }
+
+  'duo:status': { args: []; return: any }
+  'duo:start': { args: [preferredHost?: string]; return: any }
+  'duo:stop': { args: []; return: any }
+  'duo:refreshToken': { args: []; return: any }
 }
 
 /**
@@ -297,5 +302,6 @@ export interface IpcEventMap {
   'asr:dictation': unknown
   'shortcuts:refresh': unknown
   'updater:state': unknown
+  'duo:status-changed': unknown
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */

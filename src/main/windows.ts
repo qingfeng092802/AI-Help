@@ -1022,6 +1022,14 @@ export function toggleShortcutSheet(): boolean {
 
 /* ============================== 生命周期 ============================== */
 
+let broadcastObserver: ((channel: string, payload?: unknown) => void) | null = null
+
+export function setBroadcastObserver(
+  fn: ((channel: string, payload?: unknown) => void) | null
+): void {
+  broadcastObserver = fn
+}
+
 export function broadcastToAll(channel: string, payload?: unknown): void {
   // 快捷键提示窗也在这里：设置一变（改了截图键 / 语音键）它要能立刻跟着刷新，
   // 否则用户改完按键、按热键看到的还是旧值——那正是这次要修的那类漂移。
@@ -1030,6 +1038,7 @@ export function broadcastToAll(channel: string, payload?: unknown): void {
       window.webContents.send(channel, payload)
     }
   }
+  broadcastObserver?.(channel, payload)
 }
 
 export function closeAllWindows(): void {

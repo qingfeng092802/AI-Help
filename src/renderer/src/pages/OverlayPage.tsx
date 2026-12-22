@@ -31,13 +31,62 @@ export default function OverlayPage(): JSX.Element {
   const setOverlayVisible = useAppStore((state) => state.setOverlayVisible)
   const showToast = useAppStore((state) => state.showToast)
   const [clickThrough, setClickThrough] = useState(false)
+  const [duo, setDuo] = useState<{
+    running: boolean
+    host: string | null
+    hosts: string[]
+    url: string | null
+    qrSvg: string | null
+    connectedClients: number
+  } | null>(null)
+  const [duoBusy, setDuoBusy] = useState(false)
 
   useEffect(() => {
     void window.api.overlay.isClickThrough().then((value) => setClickThrough(value === true))
-    return window.api.subscribe('overlay:click-through-changed', (value) =>
+    void window.api.duo.status().then((status) => setDuo(status))
+    const unsubClick = window.api.subscribe('overlay:click-through-changed', (value) =>
       setClickThrough(value === true)
     )
+    const unsubDuo = window.api.subscribe('duo:status-changed', (status) =>
+      setDuo(status as typeof duo)
+    )
+    return () => {
+      unsubClick()
+      unsubDuo()
+    }
   }, [])
+
+  const toggleDuo = async (preferredHost?: string): Promise<void> => {
+    if (duoBusy) return
+    setDuoBusy(true)
+    try {
+      const next = duo?.running && !preferredHost
+        ? await window.api.duo.stop()
+        : await window.api.duo.start(preferredHost)
+      setDuo(next)
+      showToast(next.running ? '手机副屏已开启（纯内网）' : '手机副屏已关闭', 'info')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '手机副屏操作失败', 'error')
+    } finally {
+      setDuoBusy(false)
+    }
+  }
+
+  const refreshDuo = async (): Promise<void> => {
+    const next = await window.api.duo.refreshToken()
+    setDuo(next)
+    showToast('已刷新访问令牌，旧连接已断开', 'success')
+  }
+
+  const copyDuoUrl = async (): Promise<void> => {
+    if (!duo?.url) return
+    try {
+      await navigator.clipboard.writeText(duo.url)
+      showToast('已复制局域网链接', 'success')
+    } catch {
+      showToast('复制失败，请手动选中复制', 'error')
+    }
+  }
 
   const toggleClickThrough = async (): Promise<void> => {
     const next = await window.api.overlay.setClickThrough(!clickThrough)
@@ -177,6 +226,70 @@ export default function OverlayPage(): JSX.Element {
             <span className="text-[13px] text-app-muted">{clickThrough ? '穿透中' : '可交互'}</span>
           </div>
         </Field>
+      </Section>
+
+      <Section
+        title="手机副屏（Duo Mode）"
+        description="默认关闭；仅在同一可信局域网 Wi-Fi 下镜像答案到手机/平板，零云端中转"
+      >
+        <Field
+          label="开启局域网副屏"
+          hint="开启后监听随机端口与 128-bit 一次性令牌；Windows 首次弹防火墙提示时请仅勾选「专用网络」。"
+        >
+          <div className="flex items-center gap-3">
+            <Toggle
+              on={Boolean(duo?.running)}
+              onChange={() => void toggleDuo()}
+              label="切换手机副屏"
+            />
+            <span className="text-[13px] text-app-muted">
+              {duo?.running ? `运行中 · 已连接 ${duo.connectedClients} 台设备` : '已关闭'}
+            </span>
+          </div>
+        </Field>
+
+        {duo?.running && duo.url && (
+          <div className="mt-3 flex flex-wrap items-start gap-4 rounded-xl border border-app-border/[0.08] bg-app-surface-2/60 p-4">
+            {duo.qrSvg ? (
+              <div
+                className="shrink-0 overflow-hidden rounded-lg bg-white p-1"
+                // eslint-disable-next-line react/no-danger
+                dangerouslySetInnerHTML={{ __html: duo.qrSvg }}
+              />
+            ) : (
+              <div className="flex h-[180px] w-[180px] shrink-0 items-center justify-center rounded-lg border border-app-border/15 text-xs text-app-muted">
+                请复制下方链接打开
+              </div>
+            )}
+            <div className="min-w-0 flex-1 space-y-2.5 text-[13px]">
+              <div className="break-all rounded-lg border border-app-border/10 bg-app-bg px-3 py-2 font-mono text-xs text-app-text">
+                {duo.url}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" className="btn-secondary" onClick={() => void copyDuoUrl()}>
+                  复制链接
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => void refreshDuo()}>
+                  刷新令牌
+                </button>
+                {(duo.hosts?.length ?? 0) > 1 && (
+                  <select
+                    className="h-9 rounded-lg border border-app-border/20 bg-app-surface-2 px-2 text-xs text-app-text"
+                    value={duo.host ?? ''}
+                    onChange={(event) => void toggleDuo(event.target.value)}
+                    aria-label="选择局域网网卡"
+                  >
+                    {duo.hosts.map((ip) => (
+                      <option key={ip} value={ip}>
+                        {ip}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </Section>
 
       <Section

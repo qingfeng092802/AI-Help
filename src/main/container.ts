@@ -12,12 +12,20 @@ import {
   applyContentProtection,
   broadcastToAll,
   rememberOverlaySize,
+  setBroadcastObserver,
   setOverlayAlwaysOnTop,
   setOverlayOpaque,
   setOverlayRebuildHandler
 } from './windows'
+import { DuoServer, type DuoCommand, type DuoStatus } from './duo/server'
 import { MAX_TURN_TEXT } from './ipc/guards'
-import { applyAsrShortcuts, registerAllStaticShortcuts } from './services/hotkeyManager'
+import {
+  applyAsrShortcuts,
+  registerAllStaticShortcuts,
+  triggerOverlayCommand,
+  triggerOverlayPanic,
+  triggerScreenshotCapture
+} from './services/hotkeyManager'
 import { warmKbCache } from '../shared/kbMatch'
 import { redactSensitive } from '../shared/redact'
 import { selectActiveSession } from '../shared/sessions'
@@ -336,4 +344,65 @@ export function initServices(): void {
   setOverlayRebuildHandler(() => {
     _asr?.stop()
   })
+
+  initDuoServer()
+}
+
+let _duoServer: DuoServer | null = null
+
+function handleDuoCommand(command: DuoCommand): void {
+  writeDiagLog(`[duo] cmd action=${command.action}${command.slot ? ` slot=${command.slot}` : ''}`)
+  if (command.action === 'regenerate' || command.action === 'expand') {
+    triggerOverlayCommand(command.action)
+  } else if (command.action === 'panic' && command.slot) {
+    triggerOverlayPanic(command.slot)
+  } else if (command.action === 'screenshot') {
+    triggerScreenshotCapture()
+  } else if (command.action === 'abort') {
+    abortActiveAsk()
+    broadcastToAll('overlay:clear')
+  }
+}
+
+function initDuoServer(): void {
+  if (_duoServer) return
+  _duoServer = new DuoServer({
+    onCommand: handleDuoCommand,
+    onStatusChange: (status) => {
+      broadcastToAll('duo:status-changed', status)
+    }
+  })
+  setBroadcastObserver((channel, payload) => {
+    _duoServer?.broadcastEvent(channel, payload)
+  })
+}
+
+export function getDuoStatus(): DuoStatus {
+  if (!_duoServer) initDuoServer()
+  return _duoServer!.getStatus()
+}
+
+export async function startDuoServer(preferredHost?: string): Promise<DuoStatus> {
+  if (!_duoServer) initDuoServer()
+  return _duoServer!.start(preferredHost)
+}
+
+export async function stopDuoServer(): Promise<DuoStatus> {
+  if (!_duoServer) {
+    return {
+      running: false,
+      port: null,
+      host: null,
+      hosts: [],
+      url: null,
+      qrSvg: null,
+      connectedClients: 0
+    }
+  }
+  return _duoServer.stop()
+}
+
+export function refreshDuoToken(): DuoStatus {
+  if (!_duoServer) initDuoServer()
+  return _duoServer!.refreshToken()
 }

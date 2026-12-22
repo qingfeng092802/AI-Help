@@ -341,6 +341,14 @@ const api = {
     log: (msg: string) => ipcRenderer.send('diag:log', msg)
   },
 
+  /* ------------------------------ 手机副屏（Duo Mode） ------------------------------ */
+  duo: {
+    status: () => invoke('duo:status'),
+    start: (preferredHost?: string) => invoke('duo:start', preferredHost),
+    stop: () => invoke('duo:stop'),
+    refreshToken: () => invoke('duo:refreshToken')
+  },
+
   /* ------------------------------ 事件订阅 ------------------------------ */
   /** 安全订阅：只移除自身 listener，返回取消函数，不会顶掉同通道的其他订阅者 */
   subscribe: <K extends keyof IpcEventMap>(
