@@ -90,7 +90,10 @@ test('HR 城市题走内置速答卡：绕开模型、静态提纲落库、不�
   const turn = dbOrNull()!.sessions[0].turns[0]
   expect(turn.cuePoints).toHaveLength(3)
   expect(turn.kbMatched).not.toBe(true)
-  expect(readDiag(app.userDataDir).join('\n')).toContain('[rescue_card] id=hr-city')
+  // 诊断日志异步批量落盘（DIAG_FLUSH_MS=250），SQLite 即时落盘快于该窗口，改用轮询断言
+  await expect
+    .poll(() => readDiag(app.userDataDir).join('\n'), { timeout: 3_000 })
+    .toContain('[rescue_card] id=hr-city')
 
   await expect(app.overlay.locator('body')).toContainText('天津')
 })

@@ -19,6 +19,22 @@ import { writeFileAtomicSync } from './atomicWrite'
  *
  * 曾经只迁了 JSON，导致换目录后历史截图全部失效（报告 P2-1）。
  */
+function copyWithUniqueBackup(fromFile: string, toFile: string): void {
+  if (!fs.existsSync(fromFile)) return
+  fs.mkdirSync(path.dirname(toFile), { recursive: true })
+  if (fs.existsSync(toFile)) {
+    const stamp = Date.now()
+    let bak = `${toFile}.bak-${stamp}`
+    let seq = 1
+    while (fs.existsSync(bak)) {
+      bak = `${toFile}.bak-${stamp}-${seq}`
+      seq += 1
+    }
+    fs.copyFileSync(toFile, bak)
+  }
+  writeFileAtomicSync(toFile, fs.readFileSync(fromFile))
+}
+
 export function migrateDataDir(oldDir: string, newDir: string): void {
   const fromDir = path.resolve(oldDir)
   const toDir = path.resolve(newDir)
@@ -29,26 +45,29 @@ export function migrateDataDir(oldDir: string, newDir: string): void {
     throw new Error('新数据目录不能位于原数据目录内部')
   }
 
-  // 1) 数据文件
-  const fromJson = path.join(fromDir, 'interview-assistant.json')
-  const toJson = path.join(toDir, 'interview-assistant.json')
-  if (fs.existsSync(fromJson)) {
-    fs.mkdirSync(toDir, { recursive: true })
-    // 目标目录里已有会话库时，留唯一带时间戳的 .bak：不覆盖已有备份（含同毫秒连调）
-    if (fs.existsSync(toJson)) {
-      const stamp = Date.now()
-      let bak = `${toJson}.bak-${stamp}`
-      let seq = 1
-      while (fs.existsSync(bak)) {
-        bak = `${toJson}.bak-${stamp}-${seq}`
-        seq += 1
+  // 1) SQLite 主库（调用前应已完成 WAL checkpoint）；清理目标旧 -wal/-shm 防 WAL 错配
+  const fromSqlite = path.join(fromDir, 'interview-assistant.sqlite')
+  const toSqlite = path.join(toDir, 'interview-assistant.sqlite')
+  if (fs.existsSync(fromSqlite)) {
+    copyWithUniqueBackup(fromSqlite, toSqlite)
+    for (const suffix of ['-wal', '-shm']) {
+      const sidecar = `${toSqlite}${suffix}`
+      if (fs.existsSync(sidecar)) {
+        try {
+          fs.unlinkSync(sidecar)
+        } catch {
+          /* ignore */
+        }
       }
-      fs.copyFileSync(toJson, bak)
     }
-    writeFileAtomicSync(toJson, fs.readFileSync(fromJson))
   }
 
-  // 2) 截图目录（合并式：force=false 表示不覆盖已存在的文件）
+  // 2) 旧版 JSON 数据文件（向后兼容未迁移的目录）
+  const fromJson = path.join(fromDir, 'interview-assistant.json')
+  const toJson = path.join(toDir, 'interview-assistant.json')
+  copyWithUniqueBackup(fromJson, toJson)
+
+  // 3) 截图目录（合并式：force=false 表示不覆盖已存在的文件）
   const fromShots = path.join(fromDir, 'shots')
   const toShots = path.join(toDir, 'shots')
   if (fs.existsSync(fromShots) && fromShots !== toShots) {

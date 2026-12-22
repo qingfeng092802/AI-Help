@@ -71,10 +71,16 @@ export const services: MainServiceContainer = {
   }
 }
 
-/** 切换数据目录时原子替换存储实例 */
+/** 切换数据目录时原子替换存储实例，并关闭旧 SQLite 句柄释放文件锁 */
 export function replaceStorage(nextDatabase: Database, nextShots: ScreenshotStore): void {
+  const prevDatabase = _database
   _database = nextDatabase
   _shots = nextShots
+  try {
+    prevDatabase?.close()
+  } catch {
+    /* ignore */
+  }
 }
 
 /* ============================== 在途生成取消控制 ============================== */
@@ -231,6 +237,11 @@ export function flushDatabase(): void {
   _database?.flush()
   flushOverlaySizePersist()
   flushDiagLog()
+}
+
+export function closeDatabase(): void {
+  flushDatabase()
+  _database?.close()
 }
 
 export function readSettings(): AppSettings | null {

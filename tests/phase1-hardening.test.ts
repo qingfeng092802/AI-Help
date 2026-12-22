@@ -141,6 +141,8 @@ describe('Phase 1: Database 异步串行落盘', () => {
     // 确认无残留 .tmp 文件
     const leftovers = fs.readdirSync(dir).filter((f) => f.endsWith('.tmp'))
     expect(leftovers).toEqual([])
+    db.close()
+    reloaded.close()
   })
 })
 

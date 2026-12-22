@@ -86,6 +86,7 @@ describe('待机零出站', () => {
     expect(secrets.read('openai')).toBe('')
 
     expect(probe.counters.total).toBe(0)
+    db.close()
   })
 
   it('知识库检索 + 服务商解析：0 次出网', async () => {

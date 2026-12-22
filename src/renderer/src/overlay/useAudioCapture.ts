@@ -40,6 +40,81 @@ export interface AudioCaptureState {
  *
  * 采集到的数据重采样为 16kHz / 单声道 / PCM16 后经 IPC 推给主进程。
  */
+/** 优先走 AudioWorkletNode（独立音频线程 + Transferable 零拷贝），不可用或失败时无感降级 ScriptProcessorNode */
+const loadedWorkletContexts = new WeakSet<AudioContext>()
+
+interface CaptureNodeHandle {
+  node: AudioNode
+  dispose: () => void
+}
+
+async function createCaptureNode(
+  context: AudioContext,
+  onChunk: (pcmBuffer: ArrayBuffer, db: number) => void
+): Promise<CaptureNodeHandle> {
+  if (typeof AudioWorkletNode !== 'undefined' && context.audioWorklet) {
+    try {
+      if (!loadedWorkletContexts.has(context)) {
+        await context.audioWorklet.addModule('./audio-worklet-processor.js')
+        loadedWorkletContexts.add(context)
+      }
+      const workletNode = new AudioWorkletNode(context, 'ia-pcm-capture', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+        processorOptions: { targetSampleRate: TARGET_SAMPLE_RATE, chunkSamples: 3200 }
+      })
+      workletNode.port.onmessage = (event: MessageEvent<{ pcm: ArrayBuffer; db: number }>): void => {
+        const data = event.data
+        if (!data?.pcm) return
+        onChunk(data.pcm, data.db)
+      }
+      return {
+        node: workletNode,
+        dispose: () => {
+          workletNode.port.onmessage = null
+          try {
+            workletNode.port.close()
+          } catch {
+            /* ignore */
+          }
+          try {
+            workletNode.disconnect()
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    } catch {
+      /* file:// 或测试环境 mock 不支持 AudioWorklet 时静默降级 */
+    }
+  }
+
+  const processor = context.createScriptProcessor(4096, 1, 1)
+  processor.onaudioprocess = (event): void => {
+    const channel = event.inputBuffer.getChannelData(0)
+    let sum = 0
+    for (let i = 0; i < channel.length; i += 1) sum += channel[i] * channel[i]
+    const rms = Math.sqrt(sum / channel.length)
+    const db = rms ? Math.max(-100, 20 * Math.log10(rms)) : Number.NEGATIVE_INFINITY
+    const resampled = resample(channel, context.sampleRate, TARGET_SAMPLE_RATE)
+    const pcm = floatToPCM16(resampled)
+    const copy = new Int16Array(pcm)
+    onChunk(copy.buffer as ArrayBuffer, db)
+  }
+  return {
+    node: processor,
+    dispose: () => {
+      processor.onaudioprocess = null
+      try {
+        processor.disconnect()
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
 export function useAudioCapture(onError: (message: string) => void): AudioCaptureState {
   const [source, setSource] = useState<CaptureSource>('mute')
   const [running, setRunning] = useState(false)
@@ -47,7 +122,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
 
   const streamRef = useRef<MediaStream | null>(null)
   const contextRef = useRef<AudioContext | null>(null)
-  const processorRef = useRef<ScriptProcessorNode | null>(null)
+  const processorRef = useRef<CaptureNodeHandle | null>(null)
   const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null)
   const sinkRef = useRef<GainNode | null>(null)
   /** 当前主路 / 运行态镜像：供开关回调在闭包外读到最新值 */
@@ -61,7 +136,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
    */
   const candidateStreamRef = useRef<MediaStream | null>(null)
   const candidateSourceRef = useRef<MediaStreamAudioSourceNode | null>(null)
-  const candidateProcessorRef = useRef<ScriptProcessorNode | null>(null)
+  const candidateProcessorRef = useRef<CaptureNodeHandle | null>(null)
   /**
    * 说话人判定 v0：另一路音频只用来测电平，不进 ASR。
    * 主路是麦克风时补系统回环，主路是系统回环时补麦克风。
@@ -87,7 +162,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
 
   const detachCandidateMic = useCallback((): void => {
     try {
-      candidateProcessorRef.current?.disconnect()
+      candidateProcessorRef.current?.dispose()
       candidateSourceRef.current?.disconnect()
     } catch {
       /* ignore */
@@ -101,7 +176,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
   /**
    * 开旁听麦克风。
    *
-   * 必须复用主路的 AudioContext 与 sink：脚本处理器只有挂到 destination
+   * 必须复用主路的 AudioContext 与 sink：处理器只有挂到 destination
    * 才会被音频线程拉取；在主进程侧另建上下文会让两路时钟漂移。
    */
   const attachCandidateMic = useCallback(async (): Promise<void> => {
@@ -119,19 +194,18 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
       }
       candidateStreamRef.current = mic
       const source = context.createMediaStreamSource(mic)
-      const processor = context.createScriptProcessor(4096, 1, 1)
-      processor.onaudioprocess = (event): void => {
-        const channel = event.inputBuffer.getChannelData(0)
-        const resampled = resample(channel, context.sampleRate, TARGET_SAMPLE_RATE)
-        const pcm = floatToPCM16(resampled)
-        // 拷贝一份再发送，避免 buffer 被复用
-        const copy = new Int16Array(pcm)
-        window.api.asr.pushCandidateAudio(copy.buffer as ArrayBuffer)
+      const handle = await createCaptureNode(context, (pcmBuffer) => {
+        window.api.asr.pushCandidateAudio(pcmBuffer)
+      })
+      if (contextRef.current !== context || !sinkRef.current) {
+        handle.dispose()
+        mic.getTracks().forEach((track) => track.stop())
+        return
       }
-      source.connect(processor)
-      processor.connect(sink)
+      source.connect(handle.node)
+      handle.node.connect(sink)
       candidateSourceRef.current = source
-      candidateProcessorRef.current = processor
+      candidateProcessorRef.current = handle
     } catch {
       detachCandidateMic()
     }
@@ -156,7 +230,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
       energyTimerRef.current = null
     }
     try {
-      processorRef.current?.disconnect()
+      processorRef.current?.dispose()
       sourceNodeRef.current?.disconnect()
       sinkRef.current?.disconnect()
       otherSourceRef.current?.disconnect()
@@ -340,33 +414,25 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
           }
         }, 250)
 
-        const processor = context.createScriptProcessor(4096, 1, 1)
-        processorRef.current = processor
-
-        processor.onaudioprocess = (event): void => {
-          const channel = event.inputBuffer.getChannelData(0)
-          let sum = 0
-          for (let i = 0; i < channel.length; i += 1) sum += channel[i] * channel[i]
-          const rms = Math.sqrt(sum / channel.length)
-          primaryDbRef.current = rms
-            ? Math.max(-100, 20 * Math.log10(rms))
-            : Number.NEGATIVE_INFINITY
-          const resampled = resample(channel, context.sampleRate, TARGET_SAMPLE_RATE)
-          const pcm = floatToPCM16(resampled)
-          // 拷贝一份再发送，避免 buffer 被复用
-          const copy = new Int16Array(pcm)
-          probeBytesRef.current += copy.byteLength
-          window.api.asr.pushAudio(copy.buffer as ArrayBuffer)
+        const handle = await createCaptureNode(context, (pcmBuffer, db) => {
+          primaryDbRef.current = db
+          probeBytesRef.current += pcmBuffer.byteLength
+          window.api.asr.pushAudio(pcmBuffer)
+        })
+        if (startSeqRef.current !== seq) {
+          handle.dispose()
+          return false
         }
+        processorRef.current = handle
 
-        // 必须接到 destination 才会触发 onaudioprocess；
+        // 必须接到 destination 才会触发采集回调；
         // 用 0 增益的节点兜住，避免把自己的声音播出去造成回声。
         const sink = context.createGain()
         sink.gain.value = 0
         sinkRef.current = sink
 
-        mediaSource.connect(processor)
-        processor.connect(sink)
+        mediaSource.connect(handle.node)
+        handle.node.connect(sink)
         sink.connect(context.destination)
         /**
          * 分析器必须挂到 sink 才会被音频线程拉取；只从 source 接出来、没有下游时

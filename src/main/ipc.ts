@@ -1,5 +1,5 @@
 import { AIError } from './ai'
-import { flushDatabase, initServices, readSettings } from './container'
+import { closeDatabase, flushDatabase, initServices, readSettings } from './container'
 import { installSenderGuard } from './ipc/guards'
 import { registerAiHandlers } from './ipc/handlers/ai.ipc'
 import { registerAsrHandlers } from './ipc/handlers/asr.ipc'
@@ -17,7 +17,7 @@ import {
   setShortcutUpdater
 } from './ipc/handlers/window.ipc'
 
-export { AIError, flushDatabase, initServices, readSettings, setShortcutUpdater }
+export { AIError, closeDatabase, flushDatabase, initServices, readSettings, setShortcutUpdater }
 
 export function registerIpcHandlers(): void {
   installSenderGuard()

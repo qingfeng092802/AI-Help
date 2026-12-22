@@ -3,7 +3,6 @@ import { randomUUID } from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { normalizeAliases } from '../../shared/kbMatch'
-import { writeFileAtomicSync } from './atomicWrite'
 import type {
   ConversationTurn,
   InterviewSession,
@@ -12,41 +11,47 @@ import type {
   KnowledgeEntry,
   SpeakerLabel
 } from '../../shared/types'
+import { SqliteStore, type DatabaseShape } from './sqliteStore'
 
-interface DatabaseShape {
-  knowledgeBases: KnowledgeBase[]
-  sessions: InterviewSession[]
+const SQLITE_FILENAME = 'interview-assistant.sqlite'
+const LEGACY_JSON_FILENAME = 'interview-assistant.json'
+
+function uniqueBackupPath(targetPath: string, tag: string): string {
+  const stamp = Date.now()
+  let candidate = `${targetPath}.${tag}-${stamp}`
+  let seq = 1
+  while (fs.existsSync(candidate)) {
+    candidate = `${targetPath}.${tag}-${stamp}-${seq}`
+    seq += 1
+  }
+  return candidate
 }
 
 /**
- * 数据层。
+ * 数据层（C1：基于 Node 24 内置 `node:sqlite` 的零原生编译 SQLite 实现）。
  *
- * 原 Mac 版使用 SwiftData；Windows 版使用零原生依赖的 JSON 存储，
- * 原因是 `better-sqlite3` 在 Windows 上需要针对 Electron ABI 重编译，
- * 依赖 Visual Studio Build Tools，会让「装完就能跑」这件事变得不可靠。
- *
- * 表结构、字段名、级联删除语义都严格对齐原 `Models.swift`，
- * 因此后续若需要换成 SQLite，只需替换本文件的实现。
+ * - 内存保留工作集，读操作 O(1)；每次增删改直接执行单行预编译 SQL（WAL 模式），
+ *   彻底消除历史增长后的全量 `JSON.stringify` 写盘阻塞。
+ * - 首次启动若仅存在旧版 `interview-assistant.json`，自动事务性导入 SQLite
+ *   并将旧 JSON 重命名为 `.migrated-<ts>.bak` 留档。
+ * - 文件损坏时备份 `.corrupt-<ts>`，以内存空库启动并禁止自动落盘，直至用户主动修改。
  */
 export class Database {
   private dataDir: string
   private dataPath: string
+  private legacyJsonPath: string
+  private store: SqliteStore | null = null
   private data: DatabaseShape = { knowledgeBases: [], sessions: [] }
-  private saveTimer: NodeJS.Timeout | null = null
   private dirty = false
-  private writeInFlight = false
-  private writeVersion = 0
-  private committedVersion = 0
-  /** 每次同步 flush 自增，用于废止仍在途中的旧版本 flushAsync */
-  private syncFlushEpoch = 0
-  private asyncFailCount = 0
+  private closed = false
   /** 本次启动是从「损坏的数据文件」恢复的：此时禁止任何自动落盘 */
   private loadedFromCorrupt = false
   private recoveryWarning: string | null = null
 
   constructor(dataDir: string) {
     this.dataDir = dataDir
-    this.dataPath = path.join(dataDir, 'interview-assistant.json')
+    this.dataPath = path.join(dataDir, SQLITE_FILENAME)
+    this.legacyJsonPath = path.join(dataDir, LEGACY_JSON_FILENAME)
     this.load()
   }
 
@@ -65,44 +70,98 @@ export class Database {
     }
   }
 
-  /* ------------------------------ 持久化 ------------------------------ */
+  /** 若本次启动发生过损坏恢复，返回可读告警文案供界面提示 */
+  getRecoveryWarning(): string | null {
+    return this.recoveryWarning
+  }
+
+  /* ------------------------------ 加载与迁移 ------------------------------ */
 
   private load(): void {
-    try {
-      if (fs.existsSync(this.dataPath)) {
-        const raw = fs.readFileSync(this.dataPath, 'utf-8')
-        const parsed = JSON.parse(raw) as Partial<DatabaseShape>
-        this.data = {
-          knowledgeBases: parsed.knowledgeBases ?? [],
-          sessions: parsed.sessions ?? []
-        }
-      }
-    } catch (error) {
-      /**
-       * 解析失败绝不能「静默清空 + 继续跑」。
-       *
-       * 以前的写法是：catch 里把 data 置空，接着 `seedDefaultsIfNeeded()`
-       * 发现知识库为空、填入 2 个预置项、调 `markDirty()`，**400ms 后就把
-       * 空数据写回原文件** —— 一次 JSON 损坏（磁盘满、杀软锁文件、断电、
-       * 用户手改）等于全部面试历史 + 全部知识库永久消失，而界面上没有任何提示。
-       *
-       * 现在：先把坏文件改名留档，再以空库启动，并且**禁止**本次启动的
-       * 任何自动落盘（见 markDirty 的 internal 参数），直到用户真的改了数据。
-       */
-      logger.error('[db] 读取数据文件失败，将以空数据启动:', error)
-      this.backupCorruptFile()
+    if (fs.existsSync(this.dataPath)) {
+      this.loadFromSqlite()
+    } else if (fs.existsSync(this.legacyJsonPath)) {
+      this.migrateFromLegacyJson()
+    } else {
+      // 全新目录：推迟到 seedDefaultsIfNeeded 触发首次建库写入
       this.data = { knowledgeBases: [], sessions: [] }
-      this.loadedFromCorrupt = true
     }
     this.seedDefaultsIfNeeded()
   }
 
-  /** 把损坏的数据文件改名留档，绝不覆盖 */
-  private backupCorruptFile(): void {
+  private loadFromSqlite(): void {
     try {
-      if (!fs.existsSync(this.dataPath)) return
-      const backup = `${this.dataPath}.corrupt-${Date.now()}`
-      fs.renameSync(this.dataPath, backup)
+      const store = new SqliteStore(this.dataPath)
+      if (!store.verifyIntegrity()) {
+        store.close()
+        throw new Error('SQLite 完整性校验失败')
+      }
+      this.store = store
+      this.data = store.loadAll()
+    } catch (error) {
+      logger.error('[db] 读取 SQLite 数据文件失败，将以空数据启动:', error)
+      this.backupCorruptSqlite()
+      this.store = null
+      this.data = { knowledgeBases: [], sessions: [] }
+      this.loadedFromCorrupt = true
+    }
+  }
+
+  private migrateFromLegacyJson(): void {
+    let parsed: Partial<DatabaseShape>
+    try {
+      const raw = fs.readFileSync(this.legacyJsonPath, 'utf-8')
+      parsed = JSON.parse(raw) as Partial<DatabaseShape>
+    } catch (error) {
+      logger.error('[db] 读取旧版 JSON 数据文件失败，将以空数据启动:', error)
+      this.backupCorruptFile(this.legacyJsonPath)
+      this.data = { knowledgeBases: [], sessions: [] }
+      this.loadedFromCorrupt = true
+      return
+    }
+
+    const migrated: DatabaseShape = {
+      knowledgeBases: parsed.knowledgeBases ?? [],
+      sessions: parsed.sessions ?? []
+    }
+    try {
+      const store = new SqliteStore(this.dataPath)
+      store.replaceAll(migrated)
+      store.checkpoint()
+      this.store = store
+      this.data = migrated
+      const backup = uniqueBackupPath(this.legacyJsonPath, 'migrated') + '.bak'
+      fs.renameSync(this.legacyJsonPath, backup)
+      logger.info(`[db] 已将旧版 JSON 迁移到 SQLite，原文件备份为 ${backup}`)
+    } catch (error) {
+      logger.error('[db] 迁移旧版 JSON 到 SQLite 失败，保持内存模式运行:', error)
+      this.store?.close()
+      this.store = null
+      this.data = migrated
+      this.loadedFromCorrupt = true
+    }
+  }
+
+  private backupCorruptSqlite(): void {
+    this.backupCorruptFile(this.dataPath)
+    for (const suffix of ['-wal', '-shm']) {
+      const sidecar = `${this.dataPath}${suffix}`
+      if (fs.existsSync(sidecar)) {
+        try {
+          fs.renameSync(sidecar, uniqueBackupPath(sidecar, 'corrupt'))
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+
+  /** 把损坏的数据文件改名留档，绝不覆盖 */
+  private backupCorruptFile(filePath: string): void {
+    try {
+      if (!fs.existsSync(filePath)) return
+      const backup = uniqueBackupPath(filePath, 'corrupt')
+      fs.renameSync(filePath, backup)
       this.recoveryWarning = `检测到数据文件损坏，已备份至 ${path.basename(backup)} 并以空库启动`
       logger.warn(`[db] 已把损坏的数据文件备份为 ${backup}`)
     } catch (error) {
@@ -111,131 +170,76 @@ export class Database {
     }
   }
 
-  /** 若本次启动发生过损坏恢复，返回可读告警文案供界面提示 */
-  getRecoveryWarning(): string | null {
-    return this.recoveryWarning
-  }
-
-  /** 对应 Swift `ModelContext.seedDefaultsIfNeeded()`：首次运行预置两个知识库 */
+  /** 首次运行预置两个知识库 */
   private seedDefaultsIfNeeded(): void {
     if (this.data.knowledgeBases.length > 0) return
-    this.data.knowledgeBases = [
+    const defaults = [
       this.makeKB('UI/UX 经历', '你的 UI/UX 项目、方法论、作品集故事'),
       this.makeKB('其他经历', '其他岗位、项目或通用面试素材')
     ]
-    // internal=true：这是「预置数据」，不是用户改动。数据文件刚损坏时不能靠它落盘。
-    this.markDirty(true)
+    this.data.knowledgeBases = defaults
+    if (this.loadedFromCorrupt) return
+    this.persistWith((store) => {
+      store.runTransaction(() => {
+        for (const kb of defaults) store.upsertKB(kb)
+      })
+    })
   }
 
-  /** 防抖异步落盘，避免高频写入（流式回答、逐条转写）阻塞主进程事件循环 */
-  private markDirty(internal = false): void {
-    /**
-     * 数据文件损坏后的恢复态：只允许「用户真的改了数据」触发落盘。
-     * 否则 seed 这一行会在 400ms 后把空数据写回去，把证据一起抹掉。
-     */
-    if (internal && this.loadedFromCorrupt) return
-    this.loadedFromCorrupt = false
-    this.dirty = true
-    this.writeVersion += 1
-    if (this.saveTimer) clearTimeout(this.saveTimer)
-    this.saveTimer = setTimeout(() => {
-      this.saveTimer = null
-      void this.flushAsync()
-    }, 400)
+  /** 确保 SQLite 连接可用；从损坏恢复态首次由用户主动修改时全量补写当前内存数据 */
+  private ensureWritableStore(internal = false): SqliteStore | null {
+    if (this.closed) return null
+    if (internal && this.loadedFromCorrupt) return null
+    if (this.loadedFromCorrupt) {
+      this.loadedFromCorrupt = false
+      const store = new SqliteStore(this.dataPath)
+      store.replaceAll(this.data)
+      this.store = store
+      return store
+    }
+    if (!this.store) {
+      this.store = new SqliteStore(this.dataPath)
+    }
+    return this.store
   }
 
-  /** Windows 杀软/索引器瞬时占用目标文件时对 rename 做短暂退避重试 */
-  private async renameAsyncWithRetry(tmp: string, target: string): Promise<void> {
-    const delays = [15, 40, 100]
-    for (let attempt = 0; attempt <= delays.length; attempt += 1) {
-      try {
-        await fs.promises.rename(tmp, target)
-        return
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException)?.code
-        if ((code === 'EPERM' || code === 'EBUSY') && attempt < delays.length) {
-          await new Promise((resolve) => setTimeout(resolve, delays[attempt]))
-          continue
-        }
-        throw error
-      }
+  private persistWith(fn: (store: SqliteStore) => void, internal = false): void {
+    try {
+      const store = this.ensureWritableStore(internal)
+      if (!store) return
+      fn(store)
+      this.dirty = true
+    } catch (error) {
+      logger.error('[db] SQLite 写入失败:', error)
     }
   }
 
-  /** 串行化异步落盘：不阻塞主线程，且写盘期间若有新改动会自动续写；若期间触发同步 flush 则放弃覆盖 */
+  /* ------------------------------ 持久化接口（保持兼容） ------------------------------ */
+
+  /** 异步刷新 WAL checkpoint（SQLite 行级写入已即时持久，此方法保持调用兼容） */
   async flushAsync(): Promise<void> {
-    if (this.saveTimer) {
-      clearTimeout(this.saveTimer)
-      this.saveTimer = null
-    }
-    if (!this.dirty || this.writeInFlight) return
-    this.writeInFlight = true
-    const version = this.writeVersion
-    const epoch = this.syncFlushEpoch
-    const tmp = `${this.dataPath}.${process.pid}.${version}.tmp`
+    this.flush()
+  }
+
+  /** 同步执行 WAL checkpoint（退出前、切换数据目录前调用） */
+  flush(): void {
+    if (this.closed || !this.store) return
+    if (!this.dirty) return
     try {
-      await fs.promises.mkdir(path.dirname(this.dataPath), { recursive: true })
-      const payload = JSON.stringify(this.data)
-      await fs.promises.writeFile(tmp, payload, 'utf-8')
-      // 若写入期间发生了同步 flush 或已有更新版本落盘，直接丢弃本次旧快照避免回写覆盖
-      if (epoch !== this.syncFlushEpoch || version < this.committedVersion) {
-        try {
-          await fs.promises.rm(tmp, { force: true })
-        } catch {
-          /* ignore tmp cleanup */
-        }
-        return
-      }
-      await this.renameAsyncWithRetry(tmp, this.dataPath)
-      if (version > this.committedVersion) {
-        this.committedVersion = version
-      }
-      this.asyncFailCount = 0
-      if (this.writeVersion === this.committedVersion) {
-        this.dirty = false
-      }
+      this.store.checkpoint()
+      this.dirty = false
     } catch (error) {
-      this.asyncFailCount += 1
-      logger.error('[db] 异步写入数据文件失败:', error)
-      try {
-        await fs.promises.rm(tmp, { force: true })
-      } catch {
-        /* ignore tmp cleanup */
-      }
-    } finally {
-      this.writeInFlight = false
-      if (this.dirty && !this.saveTimer) {
-        const retryMs = this.asyncFailCount >= 3 ? 2000 : 100
-        this.saveTimer = setTimeout(() => {
-          this.saveTimer = null
-          void this.flushAsync()
-        }, retryMs)
-      }
+      logger.error('[db] SQLite checkpoint 失败:', error)
     }
   }
 
-  /** 立即同步写盘（退出前、切换数据目录前调用） */
-  flush(): void {
-    if (this.saveTimer) {
-      clearTimeout(this.saveTimer)
-      this.saveTimer = null
-    }
-    // 废止任何仍在途中的旧版本 flushAsync
-    this.syncFlushEpoch += 1
-    if (!this.dirty && this.writeVersion === this.committedVersion) return
-    const version = this.writeVersion
-    try {
-      writeFileAtomicSync(this.dataPath, JSON.stringify(this.data))
-      if (version > this.committedVersion) {
-        this.committedVersion = version
-      }
-      this.asyncFailCount = 0
-      if (this.writeVersion === this.committedVersion) {
-        this.dirty = false
-      }
-    } catch (error) {
-      logger.error('[db] 写入数据文件失败:', error)
-    }
+  /** 关闭 SQLite 句柄（切换目录或测试清理临时目录前调用，释放 Windows 文件锁） */
+  close(): void {
+    if (this.closed) return
+    this.flush()
+    this.closed = true
+    this.store?.close()
+    this.store = null
   }
 
   /* ------------------------------ 知识库 ------------------------------ */
@@ -252,26 +256,29 @@ export class Database {
   createKnowledgeBase(name: string, desc: string): KnowledgeBase {
     const kb = this.makeKB(name, desc)
     this.data.knowledgeBases.push(kb)
-    this.markDirty()
+    this.persistWith((store) => store.upsertKB(kb))
     return kb
   }
 
-  updateKnowledgeBase(id: string, patch: Partial<Pick<KnowledgeBase, 'name' | 'desc'>>): KnowledgeBase | null {
+  updateKnowledgeBase(
+    id: string,
+    patch: Partial<Pick<KnowledgeBase, 'name' | 'desc'>>
+  ): KnowledgeBase | null {
     const kb = this.data.knowledgeBases.find((item) => item.id === id)
     if (!kb) return null
     if (patch.name !== undefined) kb.name = patch.name
     if (patch.desc !== undefined) kb.desc = patch.desc
     kb.updatedAt = Date.now()
-    this.markDirty()
+    this.persistWith((store) => store.upsertKB(kb))
     return kb
   }
 
-  /** 删除知识库，级联删除其下所有条目（对应 `deleteRule: .cascade`） */
+  /** 删除知识库，级联删除其下所有条目 */
   deleteKnowledgeBase(id: string): boolean {
     const index = this.data.knowledgeBases.findIndex((item) => item.id === id)
     if (index === -1) return false
     this.data.knowledgeBases.splice(index, 1)
-    this.markDirty()
+    this.persistWith((store) => store.deleteKB(id))
     return true
   }
 
@@ -287,7 +294,7 @@ export class Database {
     list.push({ text: trimmed, speaker: 'candidate', at: Date.now() })
     session.candidateTranscripts = list.slice(-200)
     session.updatedAt = Date.now()
-    this.markDirty()
+    this.persistWith((store) => store.upsertSession(session))
   }
 
   addEntry(
@@ -308,7 +315,12 @@ export class Database {
     }
     kb.entries.push(entry)
     kb.updatedAt = now
-    this.markDirty()
+    this.persistWith((store) => {
+      store.runTransaction(() => {
+        store.upsertKB(kb)
+        store.upsertEntry(kb.id, entry)
+      })
+    })
     return entry
   }
 
@@ -319,16 +331,20 @@ export class Database {
   ): KnowledgeEntry | null {
     const kb = this.data.knowledgeBases.find((item) => item.id === kbId)
     const entry = kb?.entries.find((item) => item.id === entryId)
-    if (!entry) return null
+    if (!entry || !kb) return null
     if (patch.title !== undefined) entry.title = patch.title
     if (patch.content !== undefined) entry.content = patch.content
-    // 别名单独洗一遍：渲染进程传什么都不能全信，空串别名会命中一切
     if (patch.aliases !== undefined) entry.aliases = normalizeAliases(patch.aliases)
     if (patch.isEnabled !== undefined) entry.isEnabled = patch.isEnabled
     if (patch.verbatim !== undefined) entry.verbatim = patch.verbatim
     entry.updatedAt = Date.now()
-    if (kb) kb.updatedAt = entry.updatedAt
-    this.markDirty()
+    kb.updatedAt = entry.updatedAt
+    this.persistWith((store) => {
+      store.runTransaction(() => {
+        store.upsertKB(kb)
+        store.upsertEntry(kb.id, entry)
+      })
+    })
     return entry
   }
 
@@ -339,7 +355,12 @@ export class Database {
     if (index === -1) return false
     kb.entries.splice(index, 1)
     kb.updatedAt = Date.now()
-    this.markDirty()
+    this.persistWith((store) => {
+      store.runTransaction(() => {
+        store.upsertKB(kb)
+        store.deleteEntry(entryId)
+      })
+    })
     return true
   }
 
@@ -374,7 +395,7 @@ export class Database {
       turns: []
     }
     this.data.sessions.push(session)
-    this.markDirty()
+    this.persistWith((store) => store.upsertSession(session))
     return session
   }
 
@@ -382,7 +403,7 @@ export class Database {
     const session = this.data.sessions.find((item) => item.id === id)
     if (!session) return null
     Object.assign(session, patch, { id: session.id, updatedAt: Date.now() })
-    this.markDirty()
+    this.persistWith((store) => store.upsertSession(session))
     return session
   }
 
@@ -391,7 +412,7 @@ export class Database {
     const index = this.data.sessions.findIndex((item) => item.id === id)
     if (index === -1) return false
     this.data.sessions.splice(index, 1)
-    this.markDirty()
+    this.persistWith((store) => store.deleteSession(id))
     return true
   }
 
@@ -404,7 +425,6 @@ export class Database {
       answer: string
       speakerLabel?: SpeakerLabel
       screenshotData?: string | null
-      /** 模拟面试出题时带的分类标签 */
       category?: string
     }
   ): ConversationTurn | null {
@@ -421,33 +441,40 @@ export class Database {
       dimensions: null,
       speakerLabel: input.speakerLabel ?? 'unknown',
       screenshotData: input.screenshotData ?? null,
-      /**
-       * 默认「照念 AI 建议稿」。
-       *
-       * 只有两条路径会改写它：ASR 回声判定确认候选人自己说了别的
-       * （`mic_captured`），以及 Alt+E 手动纠偏（`manual_override`）。
-       * 显式写上而不是留给 undefined，是为了让导出/复盘能直接读到事实源。
-       */
       truthSource: 'ai_assumed',
       createdAt: Date.now()
     }
     session.turns.push(turn)
     session.updatedAt = turn.createdAt
-    this.markDirty()
+    this.persistWith((store) => {
+      store.runTransaction(() => {
+        store.upsertSession(session)
+        store.upsertTurn(session.id, turn)
+      })
+    })
     return turn
   }
 
-  updateTurn(sessionId: string, turnId: string, patch: Partial<ConversationTurn>): ConversationTurn | null {
+  updateTurn(
+    sessionId: string,
+    turnId: string,
+    patch: Partial<ConversationTurn>
+  ): ConversationTurn | null {
     const session = this.data.sessions.find((item) => item.id === sessionId)
     const turn = session?.turns.find((item) => item.id === turnId)
-    if (!turn) return null
+    if (!turn || !session) return null
     Object.assign(turn, patch, { id: turn.id })
-    if (session) session.updatedAt = Date.now()
-    this.markDirty()
+    session.updatedAt = Date.now()
+    this.persistWith((store) => {
+      store.runTransaction(() => {
+        store.upsertSession(session)
+        store.upsertTurn(session.id, turn)
+      })
+    })
     return turn
   }
 
-  /** 更新某轮次的截图引用（截图外置后 JSON 里存的是相对路径） */
+  /** 更新某轮次的截图引用 */
   setTurnScreenshot(sessionId: string, turnId: string, value: string | null): boolean {
     const session = this.data.sessions.find((item) => item.id === sessionId)
     if (!session) return false
@@ -455,7 +482,12 @@ export class Database {
     if (!turn) return false
     turn.screenshotData = value
     session.updatedAt = Date.now()
-    this.markDirty()
+    this.persistWith((store) => {
+      store.runTransaction(() => {
+        store.upsertSession(session)
+        store.upsertTurn(session.id, turn)
+      })
+    })
     return true
   }
 
@@ -466,56 +498,61 @@ export class Database {
     if (index === -1) return false
     session.turns.splice(index, 1)
     session.updatedAt = Date.now()
-    this.markDirty()
+    this.persistWith((store) => {
+      store.runTransaction(() => {
+        store.upsertSession(session)
+        store.deleteTurn(turnId)
+      })
+    })
     return true
   }
 
   /* ------------------------------ 维护 ------------------------------ */
 
-  /**
-   * 收尾「历史遗留的未结束会话」，返回处理条数。
-   *
-   * 应用崩溃、被任务管理器结束、或用户点「重启应用」时，会话往往来不及写 `endedAt`。
-   * 进程都没了，它当然不可能还在进行中 —— 但界面是**从 sessions 派生当前会话**的
-   * （见 `shared/sessions.ts` 的 `selectActiveSession`），于是这些幽灵会话会让
-   * 「面试准备」页一直显示「结束面试」而不是「开始面试」，
-   * 用户点一次只关掉最新那条，更旧的还在，得连点好几次才能恢复。
-   *
-   * 因此启动时统一收尾。`endedAt` 记为**最后一次活动时间**（`updatedAt`）而不是「现在」，
-   * 这样历史记录里显示的时间仍然真实。
-   */
+  /** 启动时收尾历史遗留的未结束会话 */
   endStaleSessions(): number {
     const now = Date.now()
-    let count = 0
+    const changed: InterviewSession[] = []
     for (const session of this.data.sessions) {
       if (session.endedAt) continue
       session.endedAt = session.updatedAt || session.startedAt || now
       session.updatedAt = now
-      count += 1
+      changed.push(session)
     }
-    if (count > 0) this.markDirty()
-    return count
+    if (changed.length > 0) {
+      this.persistWith((store) => {
+        store.runTransaction(() => {
+          for (const session of changed) store.upsertSession(session)
+        })
+      })
+    }
+    return changed.length
   }
 
-  /** 对应原版「清空全部数据」：删除历史与知识库，但保留设置与 API Key */
+  /** 清空全部数据：删除历史与知识库，保留设置与 API Key，并重新种入默认知识库 */
   clearAll(): void {
+    this.loadedFromCorrupt = false
     this.data = { knowledgeBases: [], sessions: [] }
-    this.seedDefaultsIfNeeded()
-    this.dirty = true
+    this.data.knowledgeBases = [
+      this.makeKB('UI/UX 经历', '你的 UI/UX 项目、方法论、作品集故事'),
+      this.makeKB('其他经历', '其他岗位、项目或通用面试素材')
+    ]
+    this.persistWith((store) => store.replaceAll(this.data))
     this.flush()
   }
 
-  /** 切换数据目录时，把当前数据整份导出用于迁移 */
+  /** 切换数据目录或导出时深拷贝当前数据 */
   exportRaw(): DatabaseShape {
-    return JSON.parse(JSON.stringify(this.data)) as DatabaseShape
+    return structuredClone(this.data)
   }
 
   importRaw(raw: DatabaseShape): void {
+    this.loadedFromCorrupt = false
     this.data = {
       knowledgeBases: raw.knowledgeBases ?? [],
       sessions: raw.sessions ?? []
     }
-    this.dirty = true
+    this.persistWith((store) => store.replaceAll(this.data))
     this.flush()
   }
 

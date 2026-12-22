@@ -407,16 +407,199 @@ export function readDiag(userDataDir: string): string[] {
   }
 }
 
-/** 读数据文件，用来断言「落库了」 */
+/** 读数据文件（优先只读打开 SQLite，不存在时回退旧版 JSON），用来断言「落库了」 */
 export function readDatabase(dataDir: string): {
-  knowledgeBases: Array<{ id: string; name: string; entries: Array<{ id: string; title: string }> }>
+  knowledgeBases: Array<{
+    id: string
+    name: string
+    desc: string
+    createdAt: number
+    updatedAt: number
+    entries: Array<{
+      id: string
+      title: string
+      content: string
+      source: string
+      aliases?: string[]
+      isEnabled: boolean
+      verbatim?: boolean
+      createdAt: number
+      updatedAt: number
+    }>
+  }>
   sessions: Array<{
     id: string
     title: string
+    role: string
+    context: string
+    activeKBIds: string[]
+    kind: string
     endedAt?: number | null
-    turns: Array<{ id: string; question: string; answer: string }>
+    startedAt: number
+    updatedAt: number
+    turns: Array<{
+      id: string
+      question: string
+      answer: string
+      category: string
+      feedback: string
+      suggestedAnswer: string
+      score: number
+      kbMatched?: boolean
+      kbImported?: boolean
+      cuePoints?: string[] | null
+      supersededAnswers?: string[]
+      actualSpokenAnswer?: string
+      truthSource?: string
+      isTruncated?: boolean
+      screenshotData?: string | null
+      createdAt: number
+    }>
   }>
 } {
+  const sqliteFile = path.join(dataDir, 'interview-assistant.sqlite')
+  if (fs.existsSync(sqliteFile)) {
+    const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite')
+    const conn = new DatabaseSync(sqliteFile, { readOnly: true })
+    const parse = <T>(raw: string | null | undefined, fallback: T): T => {
+      if (raw === null || raw === undefined) return fallback
+      try {
+        return JSON.parse(raw) as T
+      } catch {
+        return fallback
+      }
+    }
+    try {
+      const kbs = conn
+        .prepare('SELECT id, name, desc, created_at, updated_at FROM knowledge_bases ORDER BY rowid ASC')
+        .all() as Array<{
+        id: string
+        name: string
+        desc: string
+        created_at: number
+        updated_at: number
+      }>
+      const entries = conn
+        .prepare(
+          'SELECT id, kb_id, title, content, source, aliases_json, is_enabled, verbatim, created_at, updated_at ' +
+            'FROM knowledge_entries ORDER BY rowid ASC'
+        )
+        .all() as Array<{
+        id: string
+        kb_id: string
+        title: string
+        content: string
+        source: string
+        aliases_json: string | null
+        is_enabled: number
+        verbatim: number | null
+        created_at: number
+        updated_at: number
+      }>
+      const sessions = conn
+        .prepare(
+          'SELECT id, title, role, context, active_kb_ids_json, kind, started_at, ended_at, updated_at ' +
+            'FROM sessions ORDER BY rowid ASC'
+        )
+        .all() as Array<{
+        id: string
+        title: string
+        role: string
+        context: string
+        active_kb_ids_json: string
+        kind: string
+        started_at: number
+        ended_at: number | null
+        updated_at: number
+      }>
+      const turns = conn
+        .prepare(
+          'SELECT id, session_id, question, answer, category, feedback, suggested_answer, score, ' +
+            'screenshot_data, kb_matched, kb_imported, cue_points_json, superseded_answers_json, ' +
+            'actual_spoken_answer, truth_source, is_truncated, created_at ' +
+            'FROM turns ORDER BY rowid ASC'
+        )
+        .all() as Array<{
+        id: string
+        session_id: string
+        question: string
+        answer: string
+        category: string
+        feedback: string
+        suggested_answer: string
+        score: number
+        screenshot_data: string | null
+        kb_matched: number | null
+        kb_imported: number | null
+        cue_points_json: string | null
+        superseded_answers_json: string | null
+        actual_spoken_answer: string | null
+        truth_source: string | null
+        is_truncated: number | null
+        created_at: number
+      }>
+
+      return {
+        knowledgeBases: kbs.map((kb) => ({
+          id: kb.id,
+          name: kb.name,
+          desc: kb.desc,
+          createdAt: kb.created_at,
+          updatedAt: kb.updated_at,
+          entries: entries
+            .filter((entry) => entry.kb_id === kb.id)
+            .map((entry) => ({
+              id: entry.id,
+              title: entry.title,
+              content: entry.content,
+              source: entry.source,
+              ...(entry.aliases_json !== null ? { aliases: parse<string[]>(entry.aliases_json, []) } : {}),
+              isEnabled: entry.is_enabled === 1,
+              ...(entry.verbatim !== null ? { verbatim: entry.verbatim === 1 } : {}),
+              createdAt: entry.created_at,
+              updatedAt: entry.updated_at
+            }))
+        })),
+        sessions: sessions.map((session) => ({
+          id: session.id,
+          title: session.title,
+          role: session.role,
+          context: session.context,
+          activeKBIds: parse<string[]>(session.active_kb_ids_json, []),
+          kind: session.kind,
+          startedAt: session.started_at,
+          endedAt: session.ended_at,
+          updatedAt: session.updated_at,
+          turns: turns
+            .filter((turn) => turn.session_id === session.id)
+            .map((turn) => ({
+              id: turn.id,
+              question: turn.question,
+              answer: turn.answer,
+              category: turn.category,
+              feedback: turn.feedback,
+              suggestedAnswer: turn.suggested_answer,
+              score: turn.score,
+              screenshotData: turn.screenshot_data,
+              ...(turn.kb_matched !== null ? { kbMatched: turn.kb_matched === 1 } : {}),
+              ...(turn.kb_imported !== null ? { kbImported: turn.kb_imported === 1 } : {}),
+              ...(turn.cue_points_json !== null ? { cuePoints: parse(turn.cue_points_json, null) } : {}),
+              ...(turn.superseded_answers_json !== null
+                ? { supersededAnswers: parse<string[]>(turn.superseded_answers_json, []) }
+                : {}),
+              ...(turn.actual_spoken_answer !== null
+                ? { actualSpokenAnswer: turn.actual_spoken_answer }
+                : {}),
+              ...(turn.truth_source !== null ? { truthSource: turn.truth_source } : {}),
+              ...(turn.is_truncated !== null ? { isTruncated: turn.is_truncated === 1 } : {}),
+              createdAt: turn.created_at
+            }))
+        }))
+      }
+    } finally {
+      conn.close()
+    }
+  }
   const file = path.join(dataDir, 'interview-assistant.json')
   return JSON.parse(fs.readFileSync(file, 'utf-8'))
 }

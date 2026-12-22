@@ -9,6 +9,7 @@ import {
   webContents as webContentsModule
 } from 'electron'
 import {
+  closeDatabase,
   flushDatabase,
   initServices,
   readSettings,
@@ -302,6 +303,7 @@ app.on('before-quit', () => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
+  closeDatabase()
 })
 
 // 让托盘/任务栏图标的右键菜单不出现默认项

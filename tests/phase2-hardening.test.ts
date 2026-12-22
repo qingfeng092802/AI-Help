@@ -89,44 +89,120 @@ describe('Phase A1: toPcmBuffer 正确处理 ArrayBufferView 偏移与宽类型'
   })
 })
 
-describe('Phase A3: Database flushAsync 与同步 flush 竞态防护', () => {
-  it('挂起的旧版 flushAsync 恢复时不得用旧快照覆盖已同步落盘的新版本', async () => {
-    const dir = makeTempDir('ia-db-race-')
-    const db = new Database(dir)
-    db.createKnowledgeBase('版本一', 'v1')
-
-    let releaseWrite!: () => void
-    const realWriteFile = fs.promises.writeFile.bind(fs.promises)
-    vi.spyOn(fs.promises, 'writeFile').mockImplementationOnce(async (file, data, options) => {
-      await realWriteFile(file, data, options as BufferEncoding)
-      await new Promise<void>((resolve) => {
-        releaseWrite = resolve
-      })
-    })
-
-    const asyncFlush = db.flushAsync()
-    // 等 flushAsync 写完 tmp 并停在 rename 前
-    await new Promise((resolve) => setTimeout(resolve, 20))
-
-    // 期间发生新写入并执行同步 flush（v2）
-    db.createKnowledgeBase('版本二', 'v2')
-    db.flush()
-
-    // 放行旧版 flushAsync（v1）
-    releaseWrite()
-    await asyncFlush
-
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'interview-assistant.json'), 'utf-8')) as {
-      knowledgeBases: Array<{ name: string }>
+describe('Phase A3/C1: SQLite 存储、自动迁移与损坏恢复', () => {
+  it('行级写入重开后完整保留，且自动从旧版 JSON 迁移并保留 .migrated-*.bak', () => {
+    const dir = makeTempDir('ia-db-migrate-')
+    const legacy = {
+      knowledgeBases: [
+        {
+          id: 'kb-legacy',
+          name: '旧库',
+          desc: 'desc',
+          createdAt: 1,
+          updatedAt: 2,
+          entries: [
+            {
+              id: 'e-1',
+              title: '旧条目',
+              content: '旧正文',
+              source: 'manual',
+              aliases: ['别名A'],
+              verbatim: true,
+              isEnabled: true,
+              createdAt: 1,
+              updatedAt: 2
+            }
+          ]
+        }
+      ],
+      sessions: [
+        {
+          id: 's-legacy',
+          title: '旧场次',
+          role: '后端',
+          context: 'ctx',
+          activeKBIds: ['kb-legacy'],
+          kind: 'formal',
+          overallScore: 80,
+          summaryFeedback: '',
+          strengthsText: '',
+          improvementsText: '',
+          startedAt: 1,
+          endedAt: 5,
+          updatedAt: 5,
+          turns: [
+            {
+              id: 't-1',
+              question: '什么是事务',
+              answer: 'ACID',
+              category: '',
+              feedback: '',
+              suggestedAnswer: '',
+              score: 0,
+              dimensions: null,
+              speakerLabel: 'interviewer',
+              screenshotData: null,
+              truthSource: 'ai_assumed',
+              isTruncated: true,
+              createdAt: 3
+            }
+          ]
+        }
+      ]
     }
-    expect(saved.knowledgeBases.some((kb) => kb.name === '版本二')).toBe(true)
+    fs.writeFileSync(path.join(dir, 'interview-assistant.json'), JSON.stringify(legacy), 'utf-8')
+
+    const db = new Database(dir)
+    try {
+      expect(fs.existsSync(path.join(dir, 'interview-assistant.sqlite'))).toBe(true)
+      const baks = fs.readdirSync(dir).filter((f) => f.includes('.migrated-'))
+      expect(baks.length).toBe(1)
+      expect(db.listKnowledgeBases()[0].entries[0].verbatim).toBe(true)
+      expect(db.listKnowledgeBases()[0].entries[0].aliases).toEqual(['别名A'])
+      expect(db.listSessions()[0].turns[0].isTruncated).toBe(true)
+
+      db.createKnowledgeBase('版本二', 'v2')
+      db.flush()
+    } finally {
+      db.close()
+    }
+
+    const reopened = new Database(dir)
+    try {
+      expect(reopened.listKnowledgeBases().some((kb) => kb.name === '版本二')).toBe(true)
+    } finally {
+      reopened.close()
+    }
   })
 
-  it('损坏数据文件恢复时暴露告警文案', () => {
+  it('损坏 JSON 恢复暴露告警文案，且首次用户改动会安全落盘默认 KB 与新数据', () => {
     const dir = makeTempDir('ia-db-corrupt-')
     fs.writeFileSync(path.join(dir, 'interview-assistant.json'), '{bad json', 'utf-8')
     const db = new Database(dir)
-    expect(db.getRecoveryWarning()).toMatch(/损坏/)
+    try {
+      expect(db.getRecoveryWarning()).toMatch(/损坏/)
+      expect(fs.existsSync(path.join(dir, 'interview-assistant.sqlite'))).toBe(false)
+      db.createKnowledgeBase('新库', 'ok')
+      db.flush()
+      expect(fs.existsSync(path.join(dir, 'interview-assistant.sqlite'))).toBe(true)
+    } finally {
+      db.close()
+    }
+  })
+
+  it('损坏 SQLite 文件被备份为 .corrupt-* 并暴露告警文案', () => {
+    const dir = makeTempDir('ia-db-corrupt-sqlite-')
+    fs.writeFileSync(path.join(dir, 'interview-assistant.sqlite'), 'not a sqlite db', 'utf-8')
+    const db = new Database(dir)
+    try {
+      expect(db.getRecoveryWarning()).toMatch(/损坏/)
+      const backups = fs.readdirSync(dir).filter((f) => f.includes('.corrupt-'))
+      expect(backups.length).toBe(1)
+      expect(db.listSessions().length).toBe(0)
+      expect(db.listKnowledgeBases().length).toBe(2)
+    } finally {
+      db.close()
+    }
   })
 })
 

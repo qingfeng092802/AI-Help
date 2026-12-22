@@ -694,19 +694,23 @@ async function main(): Promise<void> {
   eq('clearAll 后重新种入默认知识库', db.listKnowledgeBases().length, 2)
   ok('clearAll 前的会话数已记录', before >= 0)
 
-  console.log('\n  -- 防抖落盘 --')
+  console.log('\n  -- SQLite 即时落盘 --')
   const dbDir2 = path.join(tmp, 'db2')
   const db2 = new Database(dbDir2)
-  const file2 = path.join(dbDir2, 'interview-assistant.json')
+  const file2 = path.join(dbDir2, 'interview-assistant.sqlite')
   db2.createSession({ title: 'debounce', role: '', activeKBIds: [] })
-  ok('防抖期内尚未落盘或已落盘（异步）', typeof db2.listSessions().length === 'number')
-  await sleep(700)
-  ok('防抖后数据文件已生成', fs.existsSync(file2))
-  const onDisk = JSON.parse(fs.readFileSync(file2, 'utf-8'))
-  ok('落盘内容包含新建会话', onDisk.sessions.some((x: { title: string }) => x.title === 'debounce'))
-  ok('无残留 .tmp 临时文件', !fs.existsSync(file2 + '.tmp'))
   db2.flush()
+  ok('SQLite 数据文件已生成', fs.existsSync(file2))
+  db2.close()
+  const db2Reload = new Database(dbDir2)
+  ok(
+    '落盘内容包含新建会话',
+    db2Reload.listSessions().some((x: { title: string }) => x.title === 'debounce')
+  )
+  ok('无残留 .tmp 临时文件', !fs.existsSync(file2 + '.tmp'))
+  db2Reload.flush()
   ok('重复 flush 不报错（dirty 已清）', true)
+  db2Reload.close()
 
   console.log('\n  -- 损坏数据文件恢复 --')
   const dbDir3 = path.join(tmp, 'db3')
@@ -722,6 +726,8 @@ async function main(): Promise<void> {
   ok('损坏 JSON 不抛异常', recovered)
   eq('损坏后以空会话启动', db3!.listSessions().length, 0)
   eq('损坏后重新种入默认知识库', db3!.listKnowledgeBases().length, 2)
+  db.close()
+  db3?.close()
 
   console.log('\n==================== H. 服务商元数据 ====================')
   // 2026-08-21 DeepSeek 上线视觉能力并并入 deepseek-flash；旧的「整家不支持」
@@ -3238,6 +3244,8 @@ async function main(): Promise<void> {
   ok('TXT 复盘含候选人自述', buildExportContent(bufExport, 'txt', { exportedAt: 1 }).includes('【候选人自述（已忽略）】'))
   const bufJson = JSON.parse(buildExportContent(bufExport, 'json', { exportedAt: 1 }))
   ok('JSON 复盘含候选人自述', bufJson.session.candidateTranscripts?.[0]?.text === '我自己嘀咕了一句')
+  bufDb.close()
+  bufReloaded.close()
 
   console.log('')
   console.log('==================== R. 首句高亮的触发条件 ====================')
