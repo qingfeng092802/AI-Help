@@ -32,6 +32,9 @@ export const OVERLAY_TOGGLE_SHORTCUT = 'Control+Enter'
 /** 静默中止：掐断在途生成并留一句收尾垫话 */
 export const SILENT_ABORT_SHORTCUT = 'Alt+X'
 
+/** 切换提示板鼠标穿透（写代码不挡点击，Alt+Shift+P 恢复可交互） */
+export const CLICK_THROUGH_SHORTCUT = 'Alt+Shift+P'
+
 /**
  * 极速纠偏。同时注册两个：`Alt+E` 在 Chrome / Edge 里是「打开主菜单」，
  * 全局热键会把它吞掉，个别机器上还可能注册不上。
@@ -142,6 +145,7 @@ export function buildHotkeyEntries(
     '收起 / 展开提示板（收起后是透明小圆环，点它即可展开）'
   )
   push('panel', SILENT_ABORT_SHORTCUT, '静默中止：掐断正在生成的答案，留一句收尾垫话')
+  push('panel', CLICK_THROUGH_SHORTCUT, '鼠标穿透：开关提示板点击穿透（写代码不挡操作）')
   push(
     'panel',
     OVERRIDE_SHORTCUTS.join(' / '),

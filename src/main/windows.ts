@@ -61,6 +61,9 @@ let mainWindow: BrowserWindow | null = null
 let overlayWindow: BrowserWindow | null = null
 let regionWindow: BrowserWindow | null = null
 let shortcutSheetWindow: BrowserWindow | null = null
+/** 提示板鼠标穿透状态（刻意不持久化，重启默认可交互防锁死） */
+let overlayClickThrough = false
+let clickThroughBeforeInputMode: boolean | null = null
 
 /**
  * 托盘「检查更新」的回调，由 index.ts 注入。
@@ -518,8 +521,46 @@ export function rebuildOverlayWindow(): void {
   current.destroy()
   const created = createOverlayWindow()
   created.setBounds(bounds)
+  if (overlayClickThrough) {
+    created.setIgnoreMouseEvents(true, { forward: true })
+  }
   notifyOverlayRebuilt(created)
   if (wasVisible) created.showInactive()
+}
+
+export function isOverlayClickThrough(): boolean {
+  return overlayClickThrough
+}
+
+export function setOverlayClickThrough(enabled: boolean): boolean {
+  overlayClickThrough = Boolean(enabled)
+  const window = getOverlayWindow()
+  if (window && !window.isDestroyed()) {
+    if (overlayClickThrough) {
+      window.setIgnoreMouseEvents(true, { forward: true })
+    } else {
+      window.setIgnoreMouseEvents(false)
+    }
+  }
+  broadcastToAll('overlay:click-through-changed', overlayClickThrough)
+  return overlayClickThrough
+}
+
+export function toggleOverlayClickThrough(): boolean {
+  return setOverlayClickThrough(!overlayClickThrough)
+}
+
+export function suspendClickThroughForInputMode(): void {
+  if (clickThroughBeforeInputMode !== null) return
+  clickThroughBeforeInputMode = overlayClickThrough
+  if (overlayClickThrough) setOverlayClickThrough(false)
+}
+
+export function restoreClickThroughAfterInputMode(): void {
+  if (clickThroughBeforeInputMode === null) return
+  const prev = clickThroughBeforeInputMode
+  clickThroughBeforeInputMode = null
+  if (prev) setOverlayClickThrough(true)
 }
 
 /** 吸附到当前显示器顶部居中 */
@@ -559,6 +600,10 @@ export function snapOverlayToTop(): void {
  */
 function resetOverlayHitTest(window: BrowserWindow): void {
   try {
+    if (window === overlayWindow && overlayClickThrough) {
+      window.setIgnoreMouseEvents(true, { forward: true })
+      return
+    }
     window.setIgnoreMouseEvents(false)
     const { x, y, width, height } = window.getBounds()
     window.setBounds({ x, y: y + 1, width, height })

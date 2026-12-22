@@ -6,11 +6,13 @@ import {
   isOverlayCollapsed,
   setOverlayCollapsed,
   showOverlay,
+  toggleOverlayClickThrough,
   toggleShortcutSheet
 } from '../windows'
 import { ASK_COMMAND_LABELS } from '../../shared/askCommands'
 import {
   ASK_COMMAND_SHORTCUTS,
+  CLICK_THROUGH_SHORTCUT,
   OVERLAY_TOGGLE_SHORTCUT,
   OVERRIDE_SHORTCUTS,
   SHORTCUT_SHEET_SHORTCUT,
@@ -183,8 +185,23 @@ export function applyAsrShortcuts(shortcuts: AppSettings['asrShortcuts']): strin
   return conflicts
 }
 
+export function registerClickThroughShortcut(hooks: Pick<HotkeyHooks, 'writeDiagLog'>): void {
+  try {
+    const ok = globalShortcut.register(CLICK_THROUGH_SHORTCUT, () => {
+      const enabled = toggleOverlayClickThrough()
+      hooks.writeDiagLog(`[hotkey] click-through enabled=${enabled}`)
+    })
+    if (!ok) {
+      logger.warn(`[hotkey] ${CLICK_THROUGH_SHORTCUT} 被其他程序占用，鼠标穿透热键不可用`)
+    }
+  } catch (error) {
+    logger.warn('[hotkey] 注册鼠标穿透热键失败:', error)
+  }
+}
+
 export function registerAllStaticShortcuts(hooks: HotkeyHooks): void {
   registerOverlayToggleShortcut()
+  registerClickThroughShortcut(hooks)
   registerAskCommandShortcuts(hooks)
   registerOverlayPanicShortcuts(hooks)
   registerShortcutSheetShortcut(hooks)

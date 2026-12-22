@@ -248,7 +248,10 @@ const api = {
      * Alt+E 纠偏期间临时抢占键盘焦点（true）与还原（false）。
      * 提示板平时 `focusable: false`，不开这个模式输入框收不到任何按键。
      */
-    setInputMode: (enabled: boolean) => invoke('overlay:setInputMode', enabled)
+    setInputMode: (enabled: boolean) => invoke('overlay:setInputMode', enabled),
+    setClickThrough: (enabled: boolean) => invoke('overlay:setClickThrough', enabled),
+    toggleClickThrough: () => invoke('overlay:toggleClickThrough'),
+    isClickThrough: () => invoke('overlay:isClickThrough')
   },
 
   /* ------------------------------ 快捷键提示窗 ------------------------------ */

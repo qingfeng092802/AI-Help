@@ -28,6 +28,7 @@ import {
   hideOverlay,
   hideShortcutSheet,
   isContentProtectionEnabled,
+  isOverlayClickThrough,
   isOverlayCollapsed,
   isOverlayPinned,
   isOverlayVisible,
@@ -35,12 +36,16 @@ import {
   isTrayReady,
   rebuildOverlayWindow,
   resizeOverlayTo,
+  restoreClickThroughAfterInputMode,
   setOverlayAlwaysOnTop,
+  setOverlayClickThrough,
   setOverlayCollapsed,
   setOverlayOpaque,
   showOverlay,
   submitRegionSelection,
-  toggleOverlay
+  suspendClickThroughForInputMode,
+  toggleOverlay,
+  toggleOverlayClickThrough
 } from '../../windows'
 
 let shortcutUpdater: ((accelerator: string) => boolean) | null = null
@@ -125,6 +130,7 @@ export function registerWindowHandlers(): void {
     const window = getOverlayWindow()
     if (!window) return false
     if (enabled) {
+      suspendClickThroughForInputMode()
       window.setFocusable(true)
       if (!window.isVisible()) showOverlay()
       window.focus()
@@ -133,9 +139,16 @@ export function registerWindowHandlers(): void {
     }
     window.blur()
     window.setFocusable(false)
+    restoreClickThroughAfterInputMode()
     writeDiagLog('[overlay] input-mode off')
     return true
   })
+
+  handleTyped('overlay:setClickThrough', (_event, enabled: boolean) =>
+    setOverlayClickThrough(enabled === true)
+  )
+  handleTyped('overlay:toggleClickThrough', () => toggleOverlayClickThrough())
+  handleTyped('overlay:isClickThrough', () => isOverlayClickThrough())
 
   handleTyped('window:minimize', () => getMainWindow()?.minimize())
   handleTyped('window:maximize', () => {

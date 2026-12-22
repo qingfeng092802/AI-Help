@@ -21,6 +21,7 @@ export default function OverlayApp(): JSX.Element {
 
   const [collapsed, setCollapsed] = useState(false)
   const [pinned, setPinned] = useState(true)
+  const [clickThrough, setClickThrough] = useState(false)
   const [turns, setTurns] = useState<ConversationTurn[]>([])
   const turnsRef = useRef<ConversationTurn[]>([])
   turnsRef.current = turns
@@ -62,6 +63,7 @@ export default function OverlayApp(): JSX.Element {
   useEffect(() => {
     void window.api.overlay.isCollapsed().then((value) => setCollapsed(value === true))
     void window.api.overlay.isAlwaysOnTop().then((value) => setPinned(value === true))
+    void window.api.overlay.isClickThrough().then((value) => setClickThrough(value === true))
   }, [])
 
   useEffect(() => {
@@ -400,6 +402,10 @@ export default function OverlayApp(): JSX.Element {
         setCollapsed(value === true)
       }),
 
+      window.api.subscribe('overlay:click-through-changed', (value) => {
+        setClickThrough(value === true)
+      }),
+
       window.api.subscribe('overlay:rebuilt', () => {
         clearPendingFragmentsRef.current()
         resetAsrStatusRef.current('')
@@ -533,9 +539,11 @@ export default function OverlayApp(): JSX.Element {
           hasSession={hasSession}
           pinned={pinned}
           collapsed={collapsed}
+          clickThrough={clickThrough}
           onSwitchSource={handleSwitchSource}
           onTakeScreenshot={handleTakeScreenshot}
           onTogglePin={togglePin}
+          onToggleClickThrough={() => void window.api.overlay.toggleClickThrough()}
           onToggleCollapsed={toggleCollapsed}
           onClose={closeOverlay}
         />

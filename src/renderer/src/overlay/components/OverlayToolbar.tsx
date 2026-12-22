@@ -9,9 +9,11 @@ export interface OverlayToolbarProps {
   hasSession: boolean
   pinned: boolean
   collapsed: boolean
+  clickThrough?: boolean
   onSwitchSource: (next: AudioSource) => void
   onTakeScreenshot: () => void
   onTogglePin: () => void
+  onToggleClickThrough?: () => void
   onToggleCollapsed: () => void
   onClose: () => void
 }
@@ -64,9 +66,11 @@ export const OverlayToolbar = memo(function OverlayToolbar({
   hasSession,
   pinned,
   collapsed,
+  clickThrough = false,
   onSwitchSource,
   onTakeScreenshot,
   onTogglePin,
+  onToggleClickThrough,
   onToggleCollapsed,
   onClose
 }: OverlayToolbarProps): JSX.Element {
@@ -80,6 +84,15 @@ export const OverlayToolbar = memo(function OverlayToolbar({
       >
         {statusLabel}
       </span>
+
+      {clickThrough && (
+        <span
+          data-testid="overlay-click-through-badge"
+          className="shrink-0 rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-200"
+        >
+          穿透 · Alt+Shift+P
+        </span>
+      )}
 
       {/* 音频电平 */}
       <span className="flex h-3.5 w-8 shrink-0 items-end gap-[2px]">
@@ -127,6 +140,26 @@ export const OverlayToolbar = memo(function OverlayToolbar({
             <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
+
+        {onToggleClickThrough && (
+          <button
+            type="button"
+            data-testid="overlay-click-through"
+            data-active={clickThrough}
+            aria-label={clickThrough ? '关闭鼠标穿透' : '开启鼠标穿透'}
+            onClick={onToggleClickThrough}
+            className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-150 ${
+              clickThrough
+                ? 'bg-amber-500/20 text-amber-200'
+                : 'text-app-muted hover:bg-app-border/10 hover:text-app-text'
+            }`}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 4l7 16 2.5-6.5L20 11 4 4Z" />
+              <path d="m14 14 6 6" strokeDasharray="2 2" />
+            </svg>
+          </button>
+        )}
 
         <button
           type="button"

@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import {
+  CLICK_THROUGH_SHORTCUT,
   SHORTCUT_SHEET_SHORTCUT,
   buildHotkeyEntries,
   formatAccelerator,
@@ -28,6 +30,25 @@ export default function OverlayPage(): JSX.Element {
   const overlayVisible = useAppStore((state) => state.overlayVisible)
   const setOverlayVisible = useAppStore((state) => state.setOverlayVisible)
   const showToast = useAppStore((state) => state.showToast)
+  const [clickThrough, setClickThrough] = useState(false)
+
+  useEffect(() => {
+    void window.api.overlay.isClickThrough().then((value) => setClickThrough(value === true))
+    return window.api.subscribe('overlay:click-through-changed', (value) =>
+      setClickThrough(value === true)
+    )
+  }, [])
+
+  const toggleClickThrough = async (): Promise<void> => {
+    const next = await window.api.overlay.setClickThrough(!clickThrough)
+    setClickThrough(next)
+    showToast(
+      next
+        ? `已开启鼠标穿透（按 ${formatAccelerator(CLICK_THROUGH_SHORTCUT)} 恢复交互）`
+        : '已关闭鼠标穿透，提示板恢复可点击',
+      'info'
+    )
+  }
 
   if (!settings) return <div className="text-sm text-app-muted">加载中…</div>
 
@@ -141,6 +162,19 @@ export default function OverlayPage(): JSX.Element {
           <div className="flex items-center gap-3">
             <Toggle on={overlayVisible} onChange={() => void toggleVisible()} label="切换提示板显示" />
             <span className="text-[13px] text-app-muted">{overlayVisible ? '已显示' : '已隐藏'}</span>
+          </div>
+        </Field>
+        <Field
+          label="鼠标穿透（写代码不挡点击）"
+          hint={`开启后提示板悬浮可见但点击/滚轮直达底层窗口。随时按 ${formatAccelerator(CLICK_THROUGH_SHORTCUT)} 或在此处关闭。`}
+        >
+          <div className="flex items-center gap-3">
+            <Toggle
+              on={clickThrough}
+              onChange={() => void toggleClickThrough()}
+              label="切换提示板鼠标穿透"
+            />
+            <span className="text-[13px] text-app-muted">{clickThrough ? '穿透中' : '可交互'}</span>
           </div>
         </Field>
       </Section>

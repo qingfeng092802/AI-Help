@@ -234,6 +234,9 @@ export interface IpcInvokeMap {
   'overlay:isContentProtected': { args: []; return: any }
   'overlay:setAlwaysOnTop': { args: [enabled: boolean]; return: any }
   'overlay:setInputMode': { args: [enabled: boolean]; return: any }
+  'overlay:setClickThrough': { args: [enabled: boolean]; return: boolean }
+  'overlay:toggleClickThrough': { args: []; return: boolean }
+  'overlay:isClickThrough': { args: []; return: boolean }
 
   'shortcuts:hide': { args: []; return: any }
   'shortcuts:isVisible': { args: []; return: any }
@@ -270,6 +273,7 @@ export interface IpcEventMap {
   'overlay:visibility': unknown
   'overlay:hidden': unknown
   'overlay:collapsed-changed': unknown
+  'overlay:click-through-changed': boolean
   'overlay:rebuilt': unknown
   'overlay:override-open': unknown
   'overlay:size': unknown
