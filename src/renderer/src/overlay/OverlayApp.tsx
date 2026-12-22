@@ -540,8 +540,11 @@ export default function OverlayApp(): JSX.Element {
           pinned={pinned}
           collapsed={collapsed}
           clickThrough={clickThrough}
+          shotQueueCount={ai.shotQueueCount}
           onSwitchSource={handleSwitchSource}
           onTakeScreenshot={handleTakeScreenshot}
+          onSendShotQueue={() => void ai.sendScreenshotQueue('solve')}
+          onClearShotQueue={ai.clearScreenshotQueue}
           onTogglePin={togglePin}
           onToggleClickThrough={() => void window.api.overlay.toggleClickThrough()}
           onToggleCollapsed={toggleCollapsed}

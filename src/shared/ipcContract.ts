@@ -93,8 +93,10 @@ export interface IpcInvokeMap {
       payload: {
         requestId: string
         sessionId: string
-        imageDataUrl: string
+        imageDataUrl?: string
+        images?: string[]
         question?: string
+        mode?: 'solve' | 'debug'
         saveTurn?: boolean
       }
     ]
@@ -281,6 +283,7 @@ export interface IpcEventMap {
   'overlay:panic': unknown
   'overlay:clear': unknown
   'overlay:setSource': unknown
+  'overlay:capture-queue': { mode: 'append' | 'send' | 'debug' }
   'ai:token': unknown
   'ai:firstToken': unknown
   'ai:replace': unknown

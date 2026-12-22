@@ -70,8 +70,10 @@ const api = {
     askScreenshot: (payload: {
       requestId: string
       sessionId: string
-      imageDataUrl: string
+      imageDataUrl?: string
+      images?: string[]
       question?: string
+      mode?: 'solve' | 'debug'
       saveTurn?: boolean
     }) => invoke('ai:askScreenshot', payload),
     researchCompany: (payload: { companyName?: string; url?: string }) =>

@@ -10,8 +10,11 @@ export interface OverlayToolbarProps {
   pinned: boolean
   collapsed: boolean
   clickThrough?: boolean
+  shotQueueCount?: number
   onSwitchSource: (next: AudioSource) => void
   onTakeScreenshot: () => void
+  onSendShotQueue?: () => void
+  onClearShotQueue?: () => void
   onTogglePin: () => void
   onToggleClickThrough?: () => void
   onToggleCollapsed: () => void
@@ -67,8 +70,11 @@ export const OverlayToolbar = memo(function OverlayToolbar({
   pinned,
   collapsed,
   clickThrough = false,
+  shotQueueCount = 0,
   onSwitchSource,
   onTakeScreenshot,
+  onSendShotQueue,
+  onClearShotQueue,
   onTogglePin,
   onToggleClickThrough,
   onToggleCollapsed,
@@ -140,6 +146,32 @@ export const OverlayToolbar = memo(function OverlayToolbar({
             <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
+
+        {shotQueueCount > 0 && (
+          <span
+            data-testid="overlay-shot-queue"
+            className="inline-flex h-6 items-center gap-0.5 rounded border border-accent/40 bg-accent/15 px-1.5 text-[10px] font-medium text-app-text"
+          >
+            <button
+              type="button"
+              aria-label="发送截图队列"
+              onClick={onSendShotQueue}
+              className="tabular-nums"
+            >
+              {shotQueueCount}/4
+            </button>
+            {onClearShotQueue && (
+              <button
+                type="button"
+                aria-label="清空截图队列"
+                onClick={onClearShotQueue}
+                className="ml-0.5 text-app-muted hover:text-app-text"
+              >
+                ×
+              </button>
+            )}
+          </span>
+        )}
 
         {onToggleClickThrough && (
           <button

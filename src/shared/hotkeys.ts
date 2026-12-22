@@ -35,6 +35,11 @@ export const SILENT_ABORT_SHORTCUT = 'Alt+X'
 /** 切换提示板鼠标穿透（写代码不挡点击，Alt+Shift+P 恢复可交互） */
 export const CLICK_THROUGH_SHORTCUT = 'Alt+Shift+P'
 
+/** 多图截图队列与 Debug 模式热键（保留原有 Ctrl+Shift+S 单图即问不变） */
+export const CAPTURE_QUEUE_ADD_SHORTCUT = 'Alt+Shift+A'
+export const CAPTURE_QUEUE_SEND_SHORTCUT = 'Alt+Shift+G'
+export const CAPTURE_DEBUG_SHORTCUT = 'Alt+Shift+B'
+
 /**
  * 极速纠偏。同时注册两个：`Alt+E` 在 Chrome / Edge 里是「打开主菜单」，
  * 全局热键会把它吞掉，个别机器上还可能注册不上。
@@ -172,6 +177,9 @@ export function buildHotkeyEntries(
 
   /* ------------------------------ 截图 ------------------------------ */
   push('capture', screenshot, '截图提问：把屏幕这块发给模型看')
+  push('capture', CAPTURE_QUEUE_ADD_SHORTCUT, '截图入队：滚屏长题追加到暂存队列（最多 4 张）')
+  push('capture', CAPTURE_QUEUE_SEND_SHORTCUT, '队列求解：合并已暂存的多张截图一起发问')
+  push('capture', CAPTURE_DEBUG_SHORTCUT, '报错排错：截当前报错（含队列图）定位 Bug 并给最小修复')
 
   return entries
 }

@@ -245,16 +245,29 @@ export interface ImageInput {
   mimeType: string
 }
 
+export type ImagePayload = ImageInput | ImageInput[]
+
+function normalizeImageList(image?: ImagePayload): ImageInput[] {
+  if (!image) return []
+  return Array.isArray(image) ? image : [image]
+}
+
 type ContentBlock =
   | { type: 'text'; text: string }
   | { type: 'image_url'; image_url: { url: string } }
 
-function buildOpenAIMessage(question: string, image?: ImageInput): unknown {
-  if (!image) return { role: 'user', content: `Interview question: ${question}` }
-  const content: ContentBlock[] = [
-    { type: 'text', text: question },
-    { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.base64}` } }
-  ]
+function buildOpenAIMessage(question: string, image?: ImagePayload): unknown {
+  const images = normalizeImageList(image)
+  if (images.length === 0) return { role: 'user', content: `Interview question: ${question}` }
+  const content: ContentBlock[] = [{ type: 'text', text: question }]
+  for (let i = 0; i < images.length; i += 1) {
+    if (images.length > 1) content.push({ type: 'text', text: `［图 ${i + 1}］` })
+    const item = images[i]
+    content.push({
+      type: 'image_url',
+      image_url: { url: `data:${item.mimeType};base64,${item.base64}` }
+    })
+  }
   return { role: 'user', content }
 }
 
@@ -305,7 +318,7 @@ interface StreamOptions {
   systemPrompt: string
   question: string
   maxTokens: number
-  image?: ImageInput
+  image?: ImagePayload
   onToken: (token: string) => void
   /** 外部取消信号：发起新请求时用来中止上一次未完成的生成 */
   signal?: AbortSignal
@@ -449,13 +462,17 @@ async function streamClaude(options: StreamOptions): Promise<string> {
   const url = config.apiURL.trim()
   if (!url) throw new AIError('Claude API 地址为空或格式错误')
 
-  const userContent: unknown[] = [{ type: 'text', text: question }]
-  if (image) {
-    userContent.unshift({
+  const images = normalizeImageList(image)
+  const userContent: unknown[] = []
+  for (let i = 0; i < images.length; i += 1) {
+    if (images.length > 1) userContent.push({ type: 'text', text: `［图 ${i + 1}］` })
+    const item = images[i]
+    userContent.push({
       type: 'image',
-      source: { type: 'base64', media_type: image.mimeType, data: image.base64 }
+      source: { type: 'base64', media_type: item.mimeType, data: item.base64 }
     })
   }
+  userContent.push({ type: 'text', text: question })
 
   const response = await fetchWithTimeout(
     url,
@@ -536,10 +553,14 @@ async function streamGemini(options: StreamOptions): Promise<string> {
   const base = config.apiURL.trim().replace(/\/+$/, '')
   if (!base) throw new AIError('Gemini API 地址为空或格式错误')
 
-  const parts: unknown[] = [{ text: question }]
-  if (image) {
-    parts.unshift({ inline_data: { mime_type: image.mimeType, data: image.base64 } })
+  const images = normalizeImageList(image)
+  const parts: unknown[] = []
+  for (let i = 0; i < images.length; i += 1) {
+    if (images.length > 1) parts.push({ text: `［图 ${i + 1}］` })
+    const item = images[i]
+    parts.push({ inline_data: { mime_type: item.mimeType, data: item.base64 } })
   }
+  parts.push({ text: question })
 
   // 密钥通过请求头传递，避免出现在 URL query 中泄露到日志或错误栈
   const url = `${base}/models/${config.model}:streamGenerateContent?alt=sse`
@@ -648,11 +669,12 @@ export async function streamResponse(
   question: string,
   maxTokens: number,
   callbacks: StreamCallbacks,
-  image?: ImageInput
+  image?: ImagePayload
 ): Promise<string> {
   validateCredentials(config)
 
-  const candidates = orderFallbackChain(config, callbacks.fallbackConfigs, image !== undefined)
+  const hasImage = normalizeImageList(image).length > 0
+  const candidates = orderFallbackChain(config, callbacks.fallbackConfigs, hasImage)
   const hasFallbacks = candidates.length > 1
   const firstTokenTimeoutMs = hasFallbacks ? (callbacks.firstTokenTimeoutMs ?? 0) : 0
 
@@ -662,7 +684,7 @@ export async function streamResponse(
 
   const executeAttempt = async (
     targetConfig: APIConfig,
-    imageInput: ImageInput | undefined,
+    imageInput: ImagePayload | undefined,
     enableFirstTokenTimer: boolean
   ): Promise<string> => {
     truncated = false
@@ -753,7 +775,7 @@ export async function streamResponse(
     const candidate = candidates[i]
     const isLast = i === candidates.length - 1
     // 带图且当前备机不支持视觉时跳过，留给后续支持视觉的备机（主节点仍允许尝试后降级）
-    if (i > 0 && image !== undefined && !modelSupportsVision(candidate.provider, candidate.model)) {
+    if (i > 0 && hasImage && !modelSupportsVision(candidate.provider, candidate.model)) {
       continue
     }
     try {
@@ -779,7 +801,7 @@ export async function streamResponse(
         })
       if (canFallback) {
         const nextCandidate = candidates.slice(i + 1).find(
-          (item) => image === undefined || modelSupportsVision(item.provider, item.model)
+          (item) => !hasImage || modelSupportsVision(item.provider, item.model)
         )
         if (nextCandidate) {
           logger.warn(
@@ -800,7 +822,7 @@ export async function streamResponse(
   if (!succeeded) {
     const failure = lastError instanceof Error ? lastError : new Error(String(lastError))
     const retry = shouldRetryWithoutImage({
-      hasImage: image !== undefined,
+      hasImage,
       tokensEmitted: emitted,
       aborted: callbacks.signal?.aborted ?? false,
       failure: { message: failure.message, status: (lastError as AIError)?.status }
@@ -830,7 +852,7 @@ export async function callAIModel(
   systemPrompt: string,
   question: string,
   maxTokens = 900,
-  image?: ImageInput,
+  image?: ImagePayload,
   temperature?: number
 ): Promise<string> {
   let text = ''

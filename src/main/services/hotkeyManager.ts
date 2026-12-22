@@ -12,6 +12,9 @@ import {
 import { ASK_COMMAND_LABELS } from '../../shared/askCommands'
 import {
   ASK_COMMAND_SHORTCUTS,
+  CAPTURE_DEBUG_SHORTCUT,
+  CAPTURE_QUEUE_ADD_SHORTCUT,
+  CAPTURE_QUEUE_SEND_SHORTCUT,
   CLICK_THROUGH_SHORTCUT,
   OVERLAY_TOGGLE_SHORTCUT,
   OVERRIDE_SHORTCUTS,
@@ -199,9 +202,38 @@ export function registerClickThroughShortcut(hooks: Pick<HotkeyHooks, 'writeDiag
   }
 }
 
+export function triggerCaptureQueue(mode: 'append' | 'send' | 'debug'): void {
+  const window = getOverlayWindow()
+  if (!window) return
+  if (!window.isVisible()) showOverlay()
+  window.webContents.send('overlay:capture-queue', { mode })
+}
+
+export function registerCaptureQueueShortcuts(hooks: Pick<HotkeyHooks, 'writeDiagLog'>): void {
+  const entries: Array<[string, 'append' | 'send' | 'debug', string]> = [
+    [CAPTURE_QUEUE_ADD_SHORTCUT, 'append', '截图入队'],
+    [CAPTURE_QUEUE_SEND_SHORTCUT, 'send', '队列求解'],
+    [CAPTURE_DEBUG_SHORTCUT, 'debug', '报错排错']
+  ]
+  for (const [accelerator, mode, label] of entries) {
+    try {
+      const ok = globalShortcut.register(accelerator, () => {
+        hooks.writeDiagLog(`[hotkey] capture-queue mode=${mode} accelerator=${accelerator}`)
+        triggerCaptureQueue(mode)
+      })
+      if (!ok) {
+        logger.warn(`[hotkey] ${accelerator} 被其他程序占用，${label}热键不可用`)
+      }
+    } catch (error) {
+      logger.warn(`[hotkey] 注册 ${label} 热键失败:`, error)
+    }
+  }
+}
+
 export function registerAllStaticShortcuts(hooks: HotkeyHooks): void {
   registerOverlayToggleShortcut()
   registerClickThroughShortcut(hooks)
+  registerCaptureQueueShortcuts(hooks)
   registerAskCommandShortcuts(hooks)
   registerOverlayPanicShortcuts(hooks)
   registerShortcutSheetShortcut(hooks)

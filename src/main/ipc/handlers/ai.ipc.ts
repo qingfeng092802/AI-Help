@@ -1,6 +1,7 @@
 import { logger } from '../../logger'
 import { modelSupportsVision, PROVIDERS } from '../../../shared/providers'
 import { planKbInjection } from '../../../shared/kbRetrieval'
+import { normalizeScreenshotPayload } from '../../../shared/screenshotQueue'
 import type { AIProvider, APIConfig } from '../../../shared/types'
 import { streamResponse, testConnection } from '../../ai'
 import {
@@ -130,12 +131,22 @@ export function registerAiHandlers(): void {
         payload: {
           requestId: string
           sessionId: string
-          imageDataUrl: string
+          imageDataUrl?: string
+          images?: string[]
           question?: string
+          mode?: 'solve' | 'debug'
           saveTurn?: boolean
         }
       ) => {
-        const { requestId, sessionId, imageDataUrl, question, saveTurn = true } = payload
+        const {
+          requestId,
+          sessionId,
+          imageDataUrl,
+          images,
+          question,
+          mode = 'solve',
+          saveTurn = true
+        } = payload
         const config = currentAPIConfig()
         const meta = PROVIDERS[config.provider]
 
@@ -144,6 +155,15 @@ export function registerAiHandlers(): void {
             `${meta.shortLabel} 的当前模型「${config.model}」不支持图片输入。` +
             `请在「设置 → API 配置」里换成支持识图的模型（DeepSeek 请选 deepseek-flash），` +
             `或改用 OpenAI / Claude / Gemini / 火山方舟 / Ollama 的多模态模型。`
+          broadcastToAll('ai:done', { requestId, text: '', error: message })
+          return { ok: false, error: message }
+        }
+
+        let normalizedShots: { images: string[] }
+        try {
+          normalizedShots = normalizeScreenshotPayload({ imageDataUrl, images })
+        } catch (error) {
+          const message = error instanceof Error ? error.message : '截图校验失败'
           broadcastToAll('ai:done', { requestId, text: '', error: message })
           return { ok: false, error: message }
         }
@@ -175,16 +195,20 @@ export function registerAiHandlers(): void {
         const signal = beginAskRequest()
         const batcher = new TokenBatcher({ requestId })
         try {
-          const image = splitDataUrl(imageDataUrl)
-          const promptText =
-            question?.trim() ||
-            '请识别这张截图中的题目或内容，并给出适合面试现场讲解的答案。'
+          const parsedImages = normalizedShots.images.map((item) => splitDataUrl(item))
+          const defaultPrompt =
+            mode === 'debug'
+              ? '请根据截图中的报错与代码定位问题：先用 1 句话指出根因，再给出最小修复代码与具体修改点，最后说明复杂度是否变化。'
+              : normalizedShots.images.length > 1
+                ? '以上是同一道题目按顺序截取的多张图片，请合并理解完整题面与约束，给出适合面试现场讲解的答案。'
+                : '请识别这张截图中的题目或内容，并给出适合面试现场讲解的答案。'
+          const promptText = question?.trim() || defaultPrompt
 
           const answer = await streamResponse(
             config,
             systemPrompt,
             promptText,
-            1400,
+            1600,
             {
               onToken: (token) => batcher.push(token),
               signal,
@@ -194,21 +218,28 @@ export function registerAiHandlers(): void {
                 writeDiagLog(`[fallback] source=screenshot from=${from} to=${to} reason=${JSON.stringify(reason.slice(0, 80))}`)
               }
             },
-            image
+            parsedImages
           )
           batcher.flush()
 
           let turnId: string | undefined
           const liveSession = services.database.listSessions().find((item) => item.id === sessionId)
           if (saveTurn && liveSession && !liveSession.endedAt) {
+            const turnLabel =
+              mode === 'debug'
+                ? '［截图排错］'
+                : normalizedShots.images.length > 1
+                  ? `［截图问答 ×${normalizedShots.images.length}］`
+                  : '［截图问答］'
             const turn = services.database.addTurn(sessionId, {
-              question: question?.trim() || '［截图问答］',
+              question: question?.trim() || turnLabel,
               answer,
               speakerLabel: 'interviewer'
             })
             turnId = turn?.id
             if (turn) {
-              const rel = await services.shots.saveAsync(turn.id, imageDataUrl)
+              // 零 schema 变更：只落首张图作为代表截图
+              const rel = await services.shots.saveAsync(turn.id, normalizedShots.images[0])
               if (rel) services.database.setTurnScreenshot(sessionId, turn.id, rel)
             }
           }
