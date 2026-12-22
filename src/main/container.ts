@@ -324,6 +324,10 @@ export function initServices(): void {
     },
     onDictation: (text) => {
       broadcastToAll('asr:dictation', { text })
+    },
+    onWarning: (droppedCount, message) => {
+      writeDiagLog(`[asr_drop] count=${droppedCount} msg=${message}`)
+      broadcastToAll('asr:warning', { droppedCount, message })
     }
   })
   _asr.setSpeakerGating(_settings.get('speakerGating'))

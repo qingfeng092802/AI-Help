@@ -11,8 +11,8 @@
 const fs = require('fs')
 const path = require('path')
 
-const DATA = path.join(process.env.USERPROFILE, 'Documents', 'InterviewAssistantData', 'interview-assistant.json')
-const raw = JSON.parse(fs.readFileSync(DATA, 'utf8'))
+const { readDatabase } = require('../../scripts/read-db.cjs')
+const raw = readDatabase()
 
 const longest = (raw.sessions || [])
   .filter((s) => typeof s.context === 'string')

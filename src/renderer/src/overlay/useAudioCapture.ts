@@ -43,8 +43,12 @@ export interface AudioCaptureState {
 /** 优先走 AudioWorkletNode（独立音频线程 + Transferable 零拷贝），不可用或失败时无感降级 ScriptProcessorNode */
 const loadedWorkletContexts = new WeakSet<AudioContext>()
 
+export type CaptureMode = 'worklet' | 'script-processor'
+
 interface CaptureNodeHandle {
   node: AudioNode
+  mode: CaptureMode
+  fallbackReason?: string
   dispose: () => void
 }
 
@@ -52,6 +56,7 @@ async function createCaptureNode(
   context: AudioContext,
   onChunk: (pcmBuffer: ArrayBuffer, db: number) => void
 ): Promise<CaptureNodeHandle> {
+  let fallbackReason: string | undefined
   if (typeof AudioWorkletNode !== 'undefined' && context.audioWorklet) {
     try {
       if (!loadedWorkletContexts.has(context)) {
@@ -71,6 +76,7 @@ async function createCaptureNode(
       }
       return {
         node: workletNode,
+        mode: 'worklet',
         dispose: () => {
           workletNode.port.onmessage = null
           try {
@@ -85,9 +91,12 @@ async function createCaptureNode(
           }
         }
       }
-    } catch {
+    } catch (error) {
+      fallbackReason = error instanceof Error ? error.message : String(error)
       /* file:// 或测试环境 mock 不支持 AudioWorklet 时静默降级 */
     }
+  } else {
+    fallbackReason = 'audioWorklet unavailable'
   }
 
   const processor = context.createScriptProcessor(4096, 1, 1)
@@ -104,6 +113,8 @@ async function createCaptureNode(
   }
   return {
     node: processor,
+    mode: 'script-processor',
+    fallbackReason,
     dispose: () => {
       processor.onaudioprocess = null
       try {
@@ -424,6 +435,10 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
           return false
         }
         processorRef.current = handle
+        window.api.diag.log(
+          `[audio_capture] source=${nextSource} mode=${handle.mode}` +
+            (handle.fallbackReason ? ` reason=${handle.fallbackReason.slice(0, 120)}` : '')
+        )
 
         // 必须接到 destination 才会触发采集回调；
         // 用 0 增益的节点兜住，避免把自己的声音播出去造成回声。

@@ -210,12 +210,22 @@ export function useAsrStream(params: UseAsrStreamParams): UseAsrStreamResult {
 
   /* ------------------------------ IPC 订阅 ------------------------------ */
 
+  const lastWarningAtRef = useRef(0)
+
   useEffect(() => {
     const unsubscribers = [
       window.api.subscribe('asr:status', (payload) => {
         const event = payload as AsrStatus
         setStatus(event)
         if (event.state === 'error') showToastRef.current(event.message)
+      }),
+
+      window.api.subscribe('asr:warning', (payload) => {
+        const now = Date.now()
+        if (now - lastWarningAtRef.current < 10_000) return
+        lastWarningAtRef.current = now
+        const message = (payload as { message?: string })?.message
+        if (message) showToastRef.current(message)
       }),
 
       window.api.subscribe('asr:level', (payload) => setLevel(payload as number)),

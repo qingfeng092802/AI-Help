@@ -47,7 +47,8 @@ async function main() {
   if (modal) await js(`document.querySelector('[data-testid="review-import-save"]').click()`)
   await sleep(1500)
 
-  const db = JSON.parse(fs.readFileSync(path.join(d, 'interview-assistant.json'), 'utf-8'))
+  const { readDatabase } = require('../../scripts/read-db.cjs')
+  const db = readDatabase(d)
   const kb = db.knowledgeBases.find((item) => item.entries.some((entry) => entry.title === '订单系统难点是什么'))
   const turn = db.sessions.find((s) => s.id === sid).turns[0]
   console.log('RESULT ' + JSON.stringify({ clicked, modal, kbName: kb && kb.name, imported: turn.kbImported }))

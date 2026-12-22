@@ -16,6 +16,7 @@
     "build:win": "electron-vite build && electron-builder --win --config electron-builder.yml",
     "build:dir": "electron-vite build && electron-builder --win --dir --config electron-builder.yml",
     "dist": "node scripts/pack-win.js",
+    "clean:dist": "node scripts/clean-dist.js",
     "publish:github": "node scripts/pack-win.js --publish=always",
     "test:e2e": "node _qa/e2e/run-playwright.cjs",
     "test:e2e:build": "npm run build && node _qa/e2e/run-playwright.cjs",

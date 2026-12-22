@@ -1,6 +1,5 @@
-const fs=require('fs')
-const p='C:/Users/15539/Documents/InterviewAssistantData/interview-assistant.json'
-const db=JSON.parse(fs.readFileSync(p,'utf8'))
+const { readDatabase } = require('../../scripts/read-db.cjs')
+const db = readDatabase()
 console.log('top keys:',Object.keys(db))
 const kbs=db.knowledgeBases||db.kbs||[]
 console.log('kb count',kbs.length)

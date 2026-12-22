@@ -48,6 +48,8 @@ export interface AsrManagerEvents {
   onDictation?: (text: string) => void
   /** 每次判定都回报一次（真机验收靠它取证） */
   onSpeaker?: (speaker: EnergySpeaker, text: string, db: { micDb: number; systemDb: number }) => void
+  /** 弱网丢帧等非致命告警（限频回调，供提示板轻量提醒） */
+  onWarning?: (droppedCount: number, message: string) => void
 }
 
 const SAMPLE_RATE = 16_000
@@ -758,6 +760,13 @@ export class AsrManager {
           // 只复位状态，**不要**再发一条 idle —— 否则刚报的「已断开」会被立刻
           // 覆盖成空状态，用户看不到原因。错误状态留在界面上，直到他重新开启。
           this.teardownRunningState()
+        },
+        onPacketDrop: (droppedCount, reason) => {
+          if (this.volcano !== engine) return
+          this.events.onWarning?.(
+            droppedCount,
+            `网络较慢，已跳过 ${droppedCount} 帧过时音频（${reason}）`
+          )
         }
       })
       engine.audioSource = params.audioSource

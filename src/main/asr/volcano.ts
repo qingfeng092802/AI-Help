@@ -139,6 +139,8 @@ export interface VolcanoCallbacks {
    * 其实已经没有音频在送，再点语音源也不会重连。
    */
   onDisconnected?: (reason: string) => void
+  /** 弱网/拥塞导致实时音频帧丢弃（按 5s 窗口限频回调） */
+  onPacketDrop?: (droppedCount: number, reason: string) => void
 }
 
 export class VolcanoASREngine {
@@ -531,9 +533,11 @@ export class VolcanoASREngine {
     this.droppedFrames += 1
     const now = Date.now()
     if (now - this.lastDropLogAt >= DROP_LOG_INTERVAL_MS) {
+      const count = this.droppedFrames
       this.lastDropLogAt = now
-      logger.warn(`[volcano] ${detail}，已丢弃 ${this.droppedFrames} 帧实时音频`)
       this.droppedFrames = 0
+      logger.warn(`[volcano] ${detail}，已丢弃 ${count} 帧实时音频`)
+      this.callbacks.onPacketDrop?.(count, detail)
     }
   }
 

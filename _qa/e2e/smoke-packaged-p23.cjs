@@ -200,6 +200,29 @@ async function main() {
     } catch {}
     check('提示板窗口已装载 overlay.html', !!overlayTarget, overlayTarget ? overlayTarget.url : '未在 /json/list 找到')
 
+    if (overlayTarget) {
+      const workletProbe = await evaluate(
+        overlayTarget.webSocketDebuggerUrl,
+        `(async () => {
+          const ctx = new AudioContext()
+          try {
+            if (!ctx.audioWorklet) return { ok: false, error: 'audioWorklet unavailable' }
+            await ctx.audioWorklet.addModule('./audio-worklet-processor.js')
+            return { ok: true }
+          } catch (e) {
+            return { ok: false, error: String(e && e.message ? e.message : e) }
+          } finally {
+            await ctx.close().catch(() => {})
+          }
+        })()`
+      )
+      check(
+        '打包产物 AudioWorklet 模块可加载',
+        Boolean(workletProbe && workletProbe.ok === true),
+        workletProbe && workletProbe.error ? workletProbe.error : 'app.asar ok'
+      )
+    }
+
     // 复位：别让提示板一直盖着干扰后续按键判定
     await evaluate(mainWs, 'window.api.overlay.hide()')
     await sleep(800)

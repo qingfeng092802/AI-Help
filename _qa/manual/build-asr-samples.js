@@ -12,13 +12,13 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 
-const DATA = path.join(os.homedir(), 'Documents', 'InterviewAssistantData', 'interview-assistant.json')
+const { readDatabase } = require('../../scripts/read-db.cjs')
 const OUT = path.resolve(__dirname, '../data/asr_samples.json')
 
 const ANCHORS = ['检索', '向量', '知识库', '召回', '切片', '大模型', '模型', '协议', '工具', '上下文', '状态机', '图', '节点', '多智能体', '调度', '仿真']
 const hasAnchor = (text) => ANCHORS.some((word) => text.includes(word))
 
-const sessions = JSON.parse(fs.readFileSync(DATA, 'utf-8')).sessions || []
+const sessions = readDatabase().sessions || []
 const questions = sessions.flatMap((session) => (session.turns || []).map((turn) => turn.question))
 const unique = []
 const seen = new Set()

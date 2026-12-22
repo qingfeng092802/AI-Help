@@ -1,5 +1,5 @@
-const fs=require('fs')
-const db=JSON.parse(fs.readFileSync('C:/Users/15539/Documents/InterviewAssistantData/interview-assistant.json','utf8'))
+const { readDatabase } = require('../../scripts/read-db.cjs')
+const db = readDatabase()
 const e=db.knowledgeBases[0].entries.find(x=>x.id.startsWith('b80971c2'))
 console.log(Object.keys(e), JSON.stringify({...e,content:'...'}))
 console.log('kb keys', Object.keys(db.knowledgeBases[0]))

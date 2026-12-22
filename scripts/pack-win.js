@@ -131,14 +131,45 @@ const exes = fs
     return { name, mb: (size / 1024 / 1024).toFixed(1) }
   })
 
-console.log(`\n[pack] ${pkg.name}@${pkg.version} 产物：`)
-for (const item of exes) console.log(`  dist/${item.name}  (${item.mb} MB)`)
+const expectedInstaller = `InterviewAssistant-${pkg.version}-win-x64.exe`
+const expectedPortable = `InterviewAssistant-${pkg.version}-portable.exe`
+const currentExes = exes.filter((e) => e.name === expectedInstaller || e.name === expectedPortable)
 
-// 配置里声明了 nsis + portable 两个 target，缺一个就是承诺了没兑现
-const hasInstaller = exes.some((e) => e.name.includes('-win-x64.exe'))
-const hasPortable = exes.some((e) => e.name.includes('-portable.exe'))
-if (!hasInstaller) console.warn('\n[pack] ⚠️ 缺少安装版（*-win-x64.exe）')
-if (!hasPortable) console.warn('\n[pack] ⚠️ 缺少免安装版（*-portable.exe）')
+console.log(`\n[pack] ${pkg.name}@${pkg.version} 当前版本产物：`)
+for (const item of currentExes) console.log(`  dist/${item.name}  (${item.mb} MB)`)
+
+// 严格按当前 pkg.version 核对，避免历史安装包掩盖本次缺包
+const hasInstaller = currentExes.some((e) => e.name === expectedInstaller)
+const hasPortable = currentExes.some((e) => e.name === expectedPortable)
+if (!hasInstaller || !hasPortable) {
+  if (!hasInstaller) console.error(`\n[pack] ❌ 缺少当前版本安装版：dist/${expectedInstaller}`)
+  if (!hasPortable) console.error(`\n[pack] ❌ 缺少当前版本免安装版：dist/${expectedPortable}`)
+  process.exit(1)
+}
+
+const parseSemver = (v) => v.split('.').map((n) => Number(n) || 0)
+const cmpSemver = (a, b) => {
+  const pa = parseSemver(a)
+  const pb = parseSemver(b)
+  for (let i = 0; i < 3; i += 1) {
+    if (pa[i] !== pb[i]) return pa[i] - pb[i]
+  }
+  return 0
+}
+const higherVersions = new Set()
+for (const item of exes) {
+  const match = /^InterviewAssistant-(\d+\.\d+\.\d+)-/.exec(item.name)
+  if (match && cmpSemver(match[1], pkg.version) > 0) higherVersions.add(match[1])
+}
+if (higherVersions.size > 0) {
+  console.warn(
+    `\n[pack] ⚠️ 发现 dist/ 存在高于当前 package.json (${pkg.version}) 的历史包：${[...higherVersions].join(', ')}，请确认版本号是否符合预期。`
+  )
+}
+const oldCount = exes.length - currentExes.length
+if (oldCount > 0) {
+  console.log(`[pack] 提示：dist/ 另有 ${oldCount} 个历史版本安装包，可运行 npm run clean:dist 预览清理。`)
+}
 
 if (!rceditApplied) {
   console.warn(
