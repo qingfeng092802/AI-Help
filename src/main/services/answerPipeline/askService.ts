@@ -64,6 +64,8 @@ export interface AskServiceDeps {
   }
   getCandidateVoiceEntries: () => Parameters<typeof buildCandidateVoiceContext>[0]
   getApiConfig: () => APIConfig
+  getFallbackConfigs?: () => APIConfig[]
+  getFirstTokenTimeoutMs?: () => number
   getTemperature: () => number | undefined
   stream: typeof streamResponse
   broadcast: (channel: string, payload?: unknown) => void
@@ -321,6 +323,11 @@ export async function runAskPipeline(
         signal,
         cacheLabel: questionType,
         temperature: temp,
+        fallbackConfigs: deps.getFallbackConfigs?.(),
+        firstTokenTimeoutMs: deps.getFirstTokenTimeoutMs?.(),
+        onFallback: ({ from, to, reason }) => {
+          deps.log(`[fallback] from=${from} to=${to} reason=${JSON.stringify(reason.slice(0, 80))}`)
+        },
         onTruncated: () => {
           fsm.markTruncated()
         }

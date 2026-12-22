@@ -11,6 +11,7 @@ import {
   parseHotwordsDetailed,
   trimHotwordsToBudget
 } from '@shared/hotwords'
+import { DEFAULT_FIRST_TOKEN_TIMEOUT_MS, MAX_FALLBACK_PROVIDERS } from '@shared/providerFallback'
 import { PROVIDERS } from '@shared/providers'
 import {
   clampAnswerTemperature,
@@ -133,6 +134,24 @@ export default function SettingsPage(): JSX.Element {
   const reloadSettings = useAppStore((state) => state.reloadSettings)
   const applySettings = useAppStore((state) => state.applySettings)
   const showToast = useAppStore((state) => state.showToast)
+
+  const toggleFallbackProvider = async (provider: AIProvider): Promise<void> => {
+    const current = settings?.fallbackProviders ?? []
+    const next = current.includes(provider)
+      ? current.filter((item) => item !== provider)
+      : [...current, provider].slice(0, MAX_FALLBACK_PROVIDERS)
+    const updated = await window.api.settings.patch({ fallbackProviders: next })
+    if (updated) applySettings(updated)
+    showToast(
+      next.length > 0 ? `已更新备用模型链：${next.map((p) => PROVIDERS[p].shortLabel).join(' → ')}` : '已关闭备用模型故障转移',
+      'success'
+    )
+  }
+
+  const updateFirstTokenTimeout = async (ms: number): Promise<void> => {
+    const updated = await window.api.settings.patch({ fallbackFirstTokenTimeoutMs: ms })
+    if (updated) applySettings(updated)
+  }
 
   const toggleBM25 = async (): Promise<void> => {
     const next = !settings?.enableBM25
@@ -758,6 +777,53 @@ export default function SettingsPage(): JSX.Element {
             {testing === 'ai' ? '测试中…' : '测试连接'}
           </button>
         </Row>
+
+        <Row
+          label="备用模型故障转移"
+          hint={`可选最多 ${MAX_FALLBACK_PROVIDERS} 个备用服务商。主模型遇 429/5xx/网络故障或首字超时且尚未吐字时自动切换（需先为备机保存 API Key）。`}
+        >
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {AI_PROVIDER_ORDER.filter((p) => p !== settings?.apiProvider).map((p) => {
+              const selected = (settings?.fallbackProviders ?? []).includes(p)
+              const orderIndex = (settings?.fallbackProviders ?? []).indexOf(p)
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => void toggleFallbackProvider(p)}
+                  className={`rounded-md border px-2 py-1 text-xs transition-colors ${
+                    selected
+                      ? 'border-accent/50 bg-accent/15 text-app-text'
+                      : 'border-app-border/15 bg-app-surface-2 text-app-muted hover:text-app-text'
+                  }`}
+                >
+                  {selected ? `${orderIndex + 1}. ` : ''}
+                  {PROVIDERS[p].shortLabel}
+                </button>
+              )
+            })}
+          </div>
+        </Row>
+
+        {(settings?.fallbackProviders?.length ?? 0) > 0 && (
+          <Row
+            label="首字超时切换阈值"
+            hint="仅当配置了备用服务商时生效：主模型在此时间内未返回首个字，立即中止并切换备机。"
+          >
+            <input
+              type="range"
+              min={2000}
+              max={15000}
+              step={500}
+              className="w-[180px]"
+              value={settings?.fallbackFirstTokenTimeoutMs ?? DEFAULT_FIRST_TOKEN_TIMEOUT_MS}
+              onChange={(event) => void updateFirstTokenTimeout(Number(event.target.value))}
+            />
+            <span className="w-12 text-right text-[13px] text-app-muted">
+              {((settings?.fallbackFirstTokenTimeoutMs ?? DEFAULT_FIRST_TOKEN_TIMEOUT_MS) / 1000).toFixed(1)}s
+            </span>
+          </Row>
+        )}
       </Section>
 
       {/**

@@ -21,7 +21,8 @@ import {
   answerTemperature as readAnswerTemperature,
   apiConfigFor as buildApiConfigFor,
   buildSessionContext as buildSessionContextWithDb,
-  currentAPIConfig as readCurrentAPIConfig
+  currentAPIConfig as readCurrentAPIConfig,
+  fallbackAPIConfigs as readFallbackAPIConfigs
 } from '../../services/configBuilder'
 import { runAskPipeline, type AskRequestPayload } from '../../services/answerPipeline/askService'
 import {
@@ -44,6 +45,8 @@ export { clearAnswerLanguageState, clearAllAnswerLanguageStates }
 
 const apiConfigFor = (provider: AIProvider): APIConfig => buildApiConfigFor(services, provider)
 const currentAPIConfig = (): APIConfig => readCurrentAPIConfig(services)
+const currentFallbackConfigs = (): APIConfig[] => readFallbackAPIConfigs(services)
+const firstTokenTimeoutMs = (): number => Number(services.settings.get('fallbackFirstTokenTimeoutMs') ?? 4500)
 const buildSessionContext = (sessionId: string): string =>
   buildSessionContextWithDb(services.database, sessionId)
 const answerTemperature = (): number | undefined => readAnswerTemperature(services.settings)
@@ -83,6 +86,8 @@ function buildAskDeps() {
     }),
     getCandidateVoiceEntries: () => services.asr.getCandidateContextEntries(),
     getApiConfig: currentAPIConfig,
+    getFallbackConfigs: currentFallbackConfigs,
+    getFirstTokenTimeoutMs: firstTokenTimeoutMs,
     getTemperature: answerTemperature,
     stream: streamResponse,
     broadcast: (channel: string, payload?: unknown) => broadcastToAll(channel, payload),
@@ -180,7 +185,15 @@ export function registerAiHandlers(): void {
             systemPrompt,
             promptText,
             1400,
-            { onToken: (token) => batcher.push(token), signal },
+            {
+              onToken: (token) => batcher.push(token),
+              signal,
+              fallbackConfigs: currentFallbackConfigs(),
+              firstTokenTimeoutMs: firstTokenTimeoutMs(),
+              onFallback: ({ from, to, reason }) => {
+                writeDiagLog(`[fallback] source=screenshot from=${from} to=${to} reason=${JSON.stringify(reason.slice(0, 80))}`)
+              }
+            },
             image
           )
           batcher.flush()

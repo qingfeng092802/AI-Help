@@ -8,6 +8,7 @@ import { DEFAULT_SPEAKER_GATING } from '../../shared/speakerGate'
 import { DEFAULT_ANSWER_FILTER_LEVEL } from '../../shared/answerIntent'
 import { DEFAULT_ENABLE_BM25 } from '../../shared/kbLimits'
 import { DEFAULT_ANSWER_TEMPERATURE } from '../../shared/answerSampling'
+import { DEFAULT_FIRST_TOKEN_TIMEOUT_MS } from '../../shared/providerFallback'
 import { DEFAULT_ASR_SHORTCUTS, DEFAULT_SCREENSHOT_SHORTCUT } from '../../shared/hotkeys'
 
 /** 默认设置。dataDir 在 app ready 后才能求值，故用函数生成。 */
@@ -20,6 +21,8 @@ export function defaultSettings(): AppSettings {
     apiProvider: 'deepseek',
     apiURLs: {},
     apiModels: {},
+    fallbackProviders: [],
+    fallbackFirstTokenTimeoutMs: DEFAULT_FIRST_TOKEN_TIMEOUT_MS,
     asrProvider: 'volcano',
     asrLanguage: 'zh-CN',
     volcanoResourceId: 'volc.seedasr.sauc.duration',

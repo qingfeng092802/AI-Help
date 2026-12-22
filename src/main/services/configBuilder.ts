@@ -40,6 +40,15 @@ export function currentAPIConfig(deps: Pick<ConfigDeps, 'settings' | 'secrets'>)
   return apiConfigFor(deps, deps.settings.get('apiProvider'))
 }
 
+/** 已配置的备用服务商故障转移链（保留原顺序） */
+export function fallbackAPIConfigs(deps: Pick<ConfigDeps, 'settings' | 'secrets'>): APIConfig[] {
+  const list = deps.settings.get('fallbackProviders')
+  if (!Array.isArray(list) || list.length === 0) return []
+  return list
+    .filter((provider): provider is AIProvider => Object.prototype.hasOwnProperty.call(PROVIDERS, provider))
+    .map((provider) => apiConfigFor(deps, provider))
+}
+
 /** 解析设置里的术语表，并按 token 预算截断 */
 export function currentHotwords(settings: SettingsStore): string[] {
   const words = parseHotwords(settings.get('hotwords'))

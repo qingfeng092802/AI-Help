@@ -9,6 +9,7 @@ import {
 } from '../../shared/tokenUsage'
 import type { APIConfig, AIProvider } from '../../shared/types'
 import { shouldRetryWithoutImage } from '../../shared/visionFallback'
+import { orderFallbackChain, shouldFallbackProvider } from '../../shared/providerFallback'
 
 /**
  * AI 服务层 —— 逐条对应原 Swift `Shared/AIService.swift`。
@@ -42,7 +43,11 @@ export function setTransport(next: Transport | null): void {
 }
 
 export class AIError extends Error {
-  constructor(message: string, readonly status?: number) {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly firstTokenTimeout?: boolean
+  ) {
     super(message)
     this.name = 'AIError'
   }
@@ -624,10 +629,17 @@ export interface StreamCallbacks {
   timeoutMs?: number
   /** 服务端把答案砍在半句时回调；见 `StreamCallbacks.onTruncated` */
   onTruncated?: () => void
+  /** 备用服务商链（按顺序尝试，仅未吐字且可重试失败/首字超时时切换） */
+  fallbackConfigs?: APIConfig[]
+  /** 首字超时阈值（ms）；仅当存在备用节点时生效 */
+  firstTokenTimeoutMs?: number
+  /** 触发备用模型切换时回调（仅记录日志，不向面试屏幕弹报错） */
+  onFallback?: (info: { from: AIProvider; to: AIProvider; reason: string }) => void
 }
 
 /**
  * 流式调用 —— 对应原版 `AIService.streamResponse`。
+ * 支持多服务商主备故障转移链（未吐字前遇 429/5xx/网络/首字超时自动切备机）；
  * 返回完整文本；过程中通过 onToken 增量回调。
  */
 export async function streamResponse(
@@ -639,91 +651,174 @@ export async function streamResponse(
   image?: ImageInput
 ): Promise<string> {
   validateCredentials(config)
-  /** 本次请求是否已经吐出过 token —— 决定「带图失败能不能整体重来」 */
-  let emitted = false
-  /**
-   * 本轮是否被服务端截断。
-   *
-   * 这里只记录、不转发：带图失败会重跑一次，第一次的截断标记必须跟着被丢掉，
-   * 否则「第一次被截断、第二次完整成功」会被误标成残稿。统一在 run() 结束后按最终那次的结果转发。
-   */
-  let truncated = false
-  const options: StreamOptions = {
-    config,
-    systemPrompt,
-    question,
-    maxTokens,
-    image,
-    onToken: (token: string) => {
-      emitted = true
-      callbacks.onToken(token)
-    },
-    signal: callbacks.signal,
-    cacheLabel: callbacks.cacheLabel,
-    temperature: callbacks.temperature,
-    onUsage: callbacks.onUsage,
-    timeoutMs: callbacks.timeoutMs,
-    onTruncated: () => {
-      truncated = true
-    }
-  }
 
-  const run = async (imageInput?: ImageInput): Promise<string> => {
-    // 每次尝试独立记账：上层 provider 会在自己的循环里重新置位，
-    // 这里清零是为了让「第一次截断、第二次完整」不会被上一次的标记污染。
+  const candidates = orderFallbackChain(config, callbacks.fallbackConfigs, image !== undefined)
+  const hasFallbacks = candidates.length > 1
+  const firstTokenTimeoutMs = hasFallbacks ? (callbacks.firstTokenTimeoutMs ?? 0) : 0
+
+  /** 整次调用是否已经吐出过 token —— 决定「能不能切换备机 / 去图重来」 */
+  let emitted = false
+  let truncated = false
+
+  const executeAttempt = async (
+    targetConfig: APIConfig,
+    imageInput: ImageInput | undefined,
+    enableFirstTokenTimer: boolean
+  ): Promise<string> => {
     truncated = false
-    const runOptions: StreamOptions = { ...options, image: imageInput }
-    switch (config.provider) {
-      case 'claude':
-        return streamClaude(runOptions)
-      case 'gemini':
-        return streamGemini(runOptions)
-      case 'ollama':
-      case 'volcano':
-      case 'openai':
-      case 'deepseek':
-        return streamOpenAICompatible(runOptions)
-      default: {
-        const exhaustive: never = config.provider
-        throw new AIError(`未知的服务商: ${String(exhaustive)}`)
+    const attemptController = new AbortController()
+    let firstTokenTimedOut = false
+    let firstTokenTimer: ReturnType<typeof setTimeout> | null = null
+
+    const clearFirstTokenTimer = (): void => {
+      if (firstTokenTimer) {
+        clearTimeout(firstTokenTimer)
+        firstTokenTimer = null
       }
     }
+    const onExternalAbort = (): void => attemptController.abort()
+    if (callbacks.signal) {
+      if (callbacks.signal.aborted) attemptController.abort()
+      else callbacks.signal.addEventListener('abort', onExternalAbort, { once: true })
+    }
+    if (enableFirstTokenTimer && firstTokenTimeoutMs > 0 && !callbacks.signal?.aborted) {
+      firstTokenTimer = setTimeout(() => {
+        if (!emitted) {
+          firstTokenTimedOut = true
+          attemptController.abort()
+        }
+      }, firstTokenTimeoutMs)
+    }
+
+    const runOptions: StreamOptions = {
+      config: targetConfig,
+      systemPrompt,
+      question,
+      maxTokens,
+      image: imageInput,
+      onToken: (token: string) => {
+        if (!emitted) {
+          emitted = true
+          clearFirstTokenTimer()
+        }
+        callbacks.onToken(token)
+      },
+      signal: attemptController.signal,
+      cacheLabel: callbacks.cacheLabel,
+      temperature: callbacks.temperature,
+      onUsage: callbacks.onUsage,
+      timeoutMs: callbacks.timeoutMs,
+      onTruncated: () => {
+        truncated = true
+      }
+    }
+
+    try {
+      switch (targetConfig.provider) {
+        case 'claude':
+          return await streamClaude(runOptions)
+        case 'gemini':
+          return await streamGemini(runOptions)
+        case 'ollama':
+        case 'volcano':
+        case 'openai':
+        case 'deepseek':
+          return await streamOpenAICompatible(runOptions)
+        default: {
+          const exhaustive: never = targetConfig.provider
+          throw new AIError(`未知的服务商: ${String(exhaustive)}`)
+        }
+      }
+    } catch (error) {
+      if (firstTokenTimedOut && !callbacks.signal?.aborted) {
+        throw new AIError(
+          `首字超时（${firstTokenTimeoutMs}ms 内未返回）`,
+          undefined,
+          true
+        )
+      }
+      throw error
+    } finally {
+      clearFirstTokenTimer()
+      callbacks.signal?.removeEventListener('abort', onExternalAbort)
+    }
   }
 
-  let text: string
-  try {
-    text = await run(image)
-  } catch (error) {
-    const failure = error instanceof Error ? error : new Error(String(error))
+  let text = ''
+  let succeeded = false
+  let lastError: unknown = null
+  const failureNotes: string[] = []
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    const candidate = candidates[i]
+    const isLast = i === candidates.length - 1
+    // 带图且当前备机不支持视觉时跳过，留给后续支持视觉的备机（主节点仍允许尝试后降级）
+    if (i > 0 && image !== undefined && !modelSupportsVision(candidate.provider, candidate.model)) {
+      continue
+    }
+    try {
+      text = await executeAttempt(candidate, image, !isLast)
+      succeeded = true
+      break
+    } catch (error) {
+      lastError = error
+      const failure = error instanceof Error ? error : new Error(String(error))
+      const aiErr = error as AIError
+      failureNotes.push(`${candidate.provider}: ${failure.message}`)
+
+      const canFallback =
+        !isLast &&
+        shouldFallbackProvider({
+          tokensEmitted: emitted,
+          aborted: callbacks.signal?.aborted ?? false,
+          failure: {
+            message: failure.message,
+            status: aiErr.status,
+            firstTokenTimeout: aiErr.firstTokenTimeout
+          }
+        })
+      if (canFallback) {
+        const nextCandidate = candidates.slice(i + 1).find(
+          (item) => image === undefined || modelSupportsVision(item.provider, item.model)
+        )
+        if (nextCandidate) {
+          logger.warn(
+            `[fallback] ${candidate.provider} -> ${nextCandidate.provider}: ${failure.message}`
+          )
+          callbacks.onFallback?.({
+            from: candidate.provider,
+            to: nextCandidate.provider,
+            reason: failure.message
+          })
+          continue
+        }
+      }
+      break
+    }
+  }
+
+  if (!succeeded) {
+    const failure = lastError instanceof Error ? lastError : new Error(String(lastError))
     const retry = shouldRetryWithoutImage({
       hasImage: image !== undefined,
       tokensEmitted: emitted,
       aborted: callbacks.signal?.aborted ?? false,
-      failure: { message: failure.message, status: (error as AIError).status }
+      failure: { message: failure.message, status: (lastError as AIError)?.status }
     })
-    if (!retry) throw error
-    /**
-     * 降级重试：模型不认图片时，纯文本至少还能答。
-     * 只落日志、不改 UI —— 用户该看到的是回答，不是一条技术告警。
-     */
+    if (!retry) {
+      if (hasFallbacks && failureNotes.length > 1) {
+        throw new AIError(
+          `${failure.message}（备用链已尝试：${failureNotes.join('；')}）`,
+          (lastError as AIError)?.status
+        )
+      }
+      throw lastError
+    }
     logger.warn(`[视觉降级] 带图请求失败（${failure.message}），改用纯文本重试`)
-    text = await run(undefined)
+    text = await executeAttempt(config, undefined, false)
   }
 
-  /**
-   * 兜底：请求被取消时，底层**不一定**会以异常告终。
-   *
-   * 实测（Node 20 + undici）：响应头已经到达之后再 abort，body reader 会以
-   * 「流正常结束」的形式返回，于是这里会拿到一段**被截断的**文本。
-   * 若不拦下来，`ai:ask` 就会把这半截回答当成完整结果写进历史记录 ——
-   * 比「多个请求并发」本身更糟。所以只要信号已中止，一律按取消处理。
-   */
   if (callbacks.signal?.aborted) throw describeAbortError(callbacks.signal)
-
-  /**
-   * 截断是**成功返回**的一种，所以放在最后、且只报一次。
-   * 被取消的请求走不到这里（上面已经抛了），不会既算取消又算截断。
-   */
   if (truncated && callbacks.onTruncated) callbacks.onTruncated()
 
   return text

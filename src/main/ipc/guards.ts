@@ -10,7 +10,8 @@ import {
   TURN_WRITABLE_KEYS
 } from '../../shared/ipcContract'
 import { isLoopbackHost } from '../../shared/url'
-import type { AppSettings } from '../../shared/types'
+import { MAX_FALLBACK_PROVIDERS } from '../../shared/providerFallback'
+import type { AIProvider, AppSettings } from '../../shared/types'
 
 export {
   ALLOWED_SECRET_KEYS,
@@ -90,6 +91,33 @@ export function sanitizeSettingsPatch(patch: Partial<AppSettings>): Partial<AppS
       urls[provider] = value
     }
     next.apiURLs = urls
+  }
+
+  if (next.fallbackProviders !== undefined) {
+    if (!Array.isArray(next.fallbackProviders)) {
+      next.fallbackProviders = []
+    } else {
+      const valid: AIProvider[] = []
+      const seen = new Set<string>()
+      for (const raw of next.fallbackProviders) {
+        if (typeof raw !== 'string') continue
+        if (!Object.prototype.hasOwnProperty.call(PROVIDERS, raw)) continue
+        if (seen.has(raw)) continue
+        seen.add(raw)
+        valid.push(raw as AIProvider)
+        if (valid.length >= MAX_FALLBACK_PROVIDERS) break
+      }
+      next.fallbackProviders = valid
+    }
+  }
+
+  if (next.fallbackFirstTokenTimeoutMs !== undefined) {
+    const raw = Number(next.fallbackFirstTokenTimeoutMs)
+    if (!Number.isFinite(raw) || raw <= 0) {
+      next.fallbackFirstTokenTimeoutMs = 0
+    } else {
+      next.fallbackFirstTokenTimeoutMs = Math.min(30_000, Math.max(2_000, Math.round(raw)))
+    }
   }
 
   return next

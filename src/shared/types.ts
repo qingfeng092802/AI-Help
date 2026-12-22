@@ -240,6 +240,10 @@ export interface AppSettings {
   /** 各服务商独立保存的地址 / 模型 */
   apiURLs: Record<string, string>
   apiModels: Record<string, string>
+  /** 主模型限流/故障/首字超时后自动切换的备用服务商（最多 2 个，按顺序尝试） */
+  fallbackProviders?: AIProvider[]
+  /** 仅当配置了备用服务商时生效的首字超时切换阈值（ms，0 表示关闭） */
+  fallbackFirstTokenTimeoutMs?: number
   /** 语音识别 */
   asrProvider: ASRProvider
   asrLanguage: string
