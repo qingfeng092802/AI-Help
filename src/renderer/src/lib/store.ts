@@ -57,7 +57,11 @@ interface AppState {
    * 局部 state 一丢，用户刚看完的报告就退回「新建模拟面试」页。
    */
   mockReportId: string | null
-  toast: { message: string; kind: 'info' | 'error' | 'success' } | null
+  toast: {
+    message: string
+    kind: 'info' | 'error' | 'success'
+    action?: { label: string; onClick: () => void }
+  } | null
 
   /* 动作 */
   loadAll: () => Promise<void>
@@ -77,7 +81,11 @@ interface AppState {
   applyDefaultKbSelection: () => void
   setOverlayVisible: (visible: boolean) => void
   setMockReportId: (id: string | null) => void
-  showToast: (message: string, kind?: 'info' | 'error' | 'success') => void
+  showToast: (
+    message: string,
+    kind?: 'info' | 'error' | 'success',
+    action?: { label: string; onClick: () => void }
+  ) => void
   clearToast: () => void
   applyTheme: () => void
 
@@ -175,11 +183,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setMockReportId: (mockReportId) => set({ mockReportId }),
 
-  showToast: (message, kind = 'info') => {
-    set({ toast: { message, kind } })
-    window.setTimeout(() => {
-      if (get().toast?.message === message) set({ toast: null })
-    }, 3600)
+  showToast: (message, kind = 'info', action) => {
+    set({ toast: { message, kind, action } })
+    window.setTimeout(
+      () => {
+        if (get().toast?.message === message) set({ toast: null })
+      },
+      action ? 10_000 : 3600
+    )
   },
 
   clearToast: () => set({ toast: null }),

@@ -15,14 +15,26 @@ export default function Toast(): JSX.Element | null {
 
   return (
     <div className="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2">
-      <button
-        type="button"
-        onClick={clearToast}
+      <div
         data-testid="toast"
-        className={`pointer-events-auto max-w-[520px] animate-fade-in rounded-lg border px-4 py-2.5 text-[13px] font-medium shadow-lg backdrop-blur ${tone}`}
+        className={`pointer-events-auto flex max-w-[600px] animate-fade-in items-center gap-3 rounded-lg border px-4 py-2.5 text-[13px] font-medium shadow-lg backdrop-blur ${tone}`}
       >
-        {toast.message}
-      </button>
+        <button type="button" className="text-left" onClick={clearToast}>
+          {toast.message}
+        </button>
+        {toast.action && (
+          <button
+            type="button"
+            className="shrink-0 rounded border border-current/30 px-2 py-0.5 text-xs hover:bg-white/10"
+            onClick={() => {
+              toast.action?.onClick()
+              clearToast()
+            }}
+          >
+            {toast.action.label}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

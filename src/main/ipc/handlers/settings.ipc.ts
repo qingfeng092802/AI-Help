@@ -1,9 +1,14 @@
-import { dialog } from 'electron'
+import { app, dialog } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import { PROVIDERS } from '../../../shared/providers'
 import type { AppSettings } from '../../../shared/types'
 import { replaceStorage, services } from '../../container'
+import {
+  backupSqliteBeforeRestore,
+  buildBackupDocument,
+  parseAndValidateBackup
+} from '../../store/backup'
 import { Database } from '../../store/database'
 import { migrateDataDir } from '../../store/migrate'
 import { ScreenshotStore } from '../../store/shots'
@@ -122,5 +127,91 @@ export function registerSettingsHandlers(): void {
       clearAllAnswerLanguageStates()
       return true
     })
+  )
+
+  handleTyped('settings:exportBackup', async () => {
+    const window = getMainWindow()
+    const dateTag = new Date().toISOString().slice(0, 10)
+    const dialogOptions: Electron.SaveDialogOptions = {
+      title: '导出全库备份（不含 shots/ 图片目录）',
+      defaultPath: path.join(app.getPath('downloads'), `interview-assistant-backup-${dateTag}.json`),
+      filters: [{ name: 'JSON 备份', extensions: ['json'] }]
+    }
+    const picked = window
+      ? await dialog.showSaveDialog(window, dialogOptions)
+      : await dialog.showSaveDialog(dialogOptions)
+    if (picked.canceled || !picked.filePath) return { ok: false as const, canceled: true }
+
+    try {
+      const raw = services.database.exportRaw()
+      const doc = buildBackupDocument(raw, app.getVersion())
+      fs.writeFileSync(picked.filePath, JSON.stringify(doc, null, 2), 'utf-8')
+      return {
+        ok: true as const,
+        path: picked.filePath,
+        kbCount: raw.knowledgeBases.length,
+        sessionCount: raw.sessions.length,
+        hasShotsDir: fs.existsSync(services.database.getShotsDir())
+      }
+    } catch (error) {
+      return {
+        ok: false as const,
+        error: `导出备份失败：${error instanceof Error ? error.message : String(error)}`
+      }
+    }
+  })
+
+  handleTyped(
+    'settings:importBackup',
+    mutatingAsync(
+      DATA_AND_SETTINGS,
+      async () => {
+        const window = getMainWindow()
+        const dialogOptions: Electron.OpenDialogOptions = {
+          title: '从备份恢复全库',
+          properties: ['openFile'],
+          filters: [{ name: 'JSON 备份', extensions: ['json'] }]
+        }
+        const picked = window
+          ? await dialog.showOpenDialog(window, dialogOptions)
+          : await dialog.showOpenDialog(dialogOptions)
+        if (picked.canceled || picked.filePaths.length === 0) {
+          return { ok: false as const, canceled: true }
+        }
+
+        const filePath = picked.filePaths[0]
+        let rawText: string
+        try {
+          rawText = fs.readFileSync(filePath, 'utf-8')
+        } catch (error) {
+          return {
+            ok: false as const,
+            error: `读取备份文件失败：${error instanceof Error ? error.message : String(error)}`
+          }
+        }
+
+        const validated = parseAndValidateBackup(rawText)
+        if (!validated.ok) return { ok: false as const, error: validated.error }
+
+        try {
+          services.database.flush()
+          const backupFile = backupSqliteBeforeRestore(services.database.path)
+          services.database.importRaw(validated.data)
+          clearAllAnswerLanguageStates()
+          return {
+            ok: true as const,
+            kbCount: validated.kbCount,
+            sessionCount: validated.sessionCount,
+            backupFile
+          }
+        } catch (error) {
+          return {
+            ok: false as const,
+            error: `恢复备份失败：${error instanceof Error ? error.message : String(error)}`
+          }
+        }
+      },
+      (result) => Boolean(result && 'ok' in result && result.ok)
+    )
   )
 }

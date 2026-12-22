@@ -26,7 +26,12 @@ export default function App(): JSX.Element {
      */
     initUpdaterStore()
     void window.api.app.getRecoveryWarning().then((warning) => {
-      if (warning) useAppStore.getState().showToast(warning, 'error')
+      if (warning) {
+        useAppStore.getState().showToast(warning, 'error', {
+          label: '打开数据目录',
+          onClick: () => void window.api.app.openDataDir()
+        })
+      }
     })
   }, [loadAll])
 

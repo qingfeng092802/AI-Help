@@ -34,7 +34,9 @@ const api = {
     setSecret: (name: string, value: string) => invoke('settings:setAsrCredential', name, value),
     getSecretMasked: (name: string) => invoke('settings:getAsrCredentialMasked', name),
     chooseDataDir: () => invoke('settings:chooseDataDir'),
-    clearAllData: () => invoke('settings:clearAllData')
+    clearAllData: () => invoke('settings:clearAllData'),
+    exportBackup: () => invoke('settings:exportBackup'),
+    importBackup: () => invoke('settings:importBackup')
   },
 
   /* ------------------------------ AI ------------------------------ */

@@ -56,6 +56,18 @@ export interface IpcInvokeMap {
   'settings:getAsrCredentialMasked': { args: [name: string]; return: any }
   'settings:chooseDataDir': { args: []; return: any }
   'settings:clearAllData': { args: []; return: any }
+  'settings:exportBackup': {
+    args: []
+    return:
+      | { ok: true; path: string; kbCount: number; sessionCount: number; hasShotsDir: boolean }
+      | { ok: false; canceled?: boolean; error?: string }
+  }
+  'settings:importBackup': {
+    args: []
+    return:
+      | { ok: true; kbCount: number; sessionCount: number; backupFile: string | null }
+      | { ok: false; canceled?: boolean; error?: string }
+  }
 
   'ai:abort': { args: []; return: { ok: boolean; aborted: boolean } }
   'ai:testConnection': { args: [provider?: string]; return: any }

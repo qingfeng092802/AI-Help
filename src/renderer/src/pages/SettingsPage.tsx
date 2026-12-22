@@ -531,6 +531,36 @@ export default function SettingsPage(): JSX.Element {
     showToast('数据已清空', 'success')
   }
 
+  const exportBackup = async (): Promise<void> => {
+    const res = await window.api.settings.exportBackup()
+    if (!res.ok) {
+      if (!res.canceled && res.error) showToast(res.error, 'error')
+      return
+    }
+    const shotHint = res.hasShotsDir ? '（shots/ 图片目录未内嵌）' : ''
+    showToast(
+      `已导出备份：${res.kbCount} 个知识库、${res.sessionCount} 场会话${shotHint}`,
+      'success'
+    )
+  }
+
+  const importBackup = async (): Promise<void> => {
+    if (
+      !window.confirm(
+        '从备份恢复将替换当前全部知识库与面试记录（恢复前会自动生成 .pre-restore-*.bak 备份）。是否继续？'
+      )
+    ) {
+      return
+    }
+    const res = await window.api.settings.importBackup()
+    if (!res.ok) {
+      if (!res.canceled && res.error) showToast(res.error, 'error')
+      return
+    }
+    const bakHint = res.backupFile ? `，原库已备份为 ${res.backupFile}` : ''
+    showToast(`已恢复 ${res.kbCount} 个知识库、${res.sessionCount} 场会话${bakHint}`, 'success')
+  }
+
   return (
     <div className="mx-auto max-w-[820px] px-10 py-10">
       {/* 视觉对齐远端 v1.3.0：页标题更大、下面一行灰字说明这页管什么，
@@ -1464,6 +1494,12 @@ export default function SettingsPage(): JSX.Element {
         <Row label="维护">
           <button type="button" className="btn-secondary" onClick={changeDataDir}>
             更改目录
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => void exportBackup()}>
+            导出备份
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => void importBackup()}>
+            从备份恢复
           </button>
           <button type="button" className="btn-danger" onClick={clearAll}>
             清空全部数据
