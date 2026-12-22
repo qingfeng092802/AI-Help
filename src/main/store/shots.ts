@@ -1,6 +1,7 @@
 import { logger } from '../logger'
 import fs from 'fs'
 import path from 'path'
+import { writeFileAtomicAsync } from './atomicWrite'
 
 /** 截图文件所在子目录与相对路径的校验规则 */
 const SHOTS_PREFIX = 'shots'
@@ -24,9 +25,104 @@ const CACHE_MAX = 60
 export class ScreenshotStore {
   private dir: string
   private cache = new Map<string, string>()
+  /** 同路径异步写/删串行队列，避免并发覆盖或删写竞态 */
+  private pendingOps = new Map<string, Promise<unknown>>()
 
   constructor(dataDir: string) {
     this.dir = path.join(dataDir, SHOTS_PREFIX)
+  }
+
+  private enqueue<T>(relPath: string, task: () => Promise<T>): Promise<T> {
+    const prev = this.pendingOps.get(relPath) ?? Promise.resolve()
+    const run = prev.catch(() => undefined).then(task)
+    this.pendingOps.set(relPath, run)
+    void run.finally(() => {
+      if (this.pendingOps.get(relPath) === run) {
+        this.pendingOps.delete(relPath)
+      }
+    })
+    return run
+  }
+
+  private cacheSet(relPath: string, dataUrl: string): void {
+    if (this.cache.has(relPath)) this.cache.delete(relPath)
+    if (this.cache.size >= CACHE_MAX) {
+      const oldestKey = this.cache.keys().next().value
+      if (oldestKey !== undefined) this.cache.delete(oldestKey)
+    }
+    this.cache.set(relPath, dataUrl)
+  }
+
+  /** 异步落盘 data: URL，不阻塞主进程事件循环 */
+  async saveAsync(turnId: string, dataUrl: string): Promise<string | null> {
+    if (!/^[A-Za-z0-9_-]+$/.test(turnId ?? '')) return null
+    const match = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(dataUrl ?? '')
+    if (!match) return null
+
+    const ext = match[1] === 'image/jpeg' ? 'jpg' : 'png'
+    const rel = `${SHOTS_PREFIX}/${turnId}.${ext}`
+    const target = this.resolve(rel)
+    if (!target) return null
+
+    return this.enqueue(rel, async () => {
+      try {
+        const buffer = Buffer.from(match[2], 'base64')
+        await writeFileAtomicAsync(target, buffer)
+        this.cacheSet(rel, dataUrl)
+        return rel
+      } catch (error) {
+        logger.error('[shots] 异步截图落盘失败:', error)
+        return null
+      }
+    })
+  }
+
+  /** 异步读回 data: URL（命中 LRU 缓存时直接返回） */
+  async readAsync(relPath: string): Promise<string | null> {
+    if (!REL_RE.test(relPath ?? '')) return null
+    const cached = this.cache.get(relPath)
+    if (cached) {
+      this.cache.delete(relPath)
+      this.cache.set(relPath, cached)
+      return cached
+    }
+    const pending = this.pendingOps.get(relPath)
+    if (pending) await pending.catch(() => undefined)
+    const afterPending = this.cache.get(relPath)
+    if (afterPending) return afterPending
+
+    const target = this.resolve(relPath)
+    if (!target) return null
+    try {
+      const buffer = await fs.promises.readFile(target)
+      const mime = relPath.endsWith('.jpg') ? 'image/jpeg' : 'image/png'
+      const dataUrl = `data:${mime};base64,${buffer.toString('base64')}`
+      this.cacheSet(relPath, dataUrl)
+      return dataUrl
+    } catch {
+      return null
+    }
+  }
+
+  /** 异步删除单张截图 */
+  async removeAsync(relPath: string): Promise<void> {
+    if (!REL_RE.test(relPath ?? '')) return
+    this.cache.delete(relPath)
+    const target = this.resolve(relPath)
+    if (!target) return
+    await this.enqueue(relPath, async () => {
+      this.cache.delete(relPath)
+      try {
+        await fs.promises.rm(target, { force: true })
+      } catch (error) {
+        logger.error('[shots] 异步截图删除失败:', error)
+      }
+    })
+  }
+
+  /** 异步批量删除 */
+  async removeAllAsync(relPaths: string[]): Promise<void> {
+    await Promise.all(relPaths.map((rel) => this.removeAsync(rel)))
   }
 
   /** 把 data: URL 落盘，返回相对路径（shots/<turnId>.png）；非法输入返回 null */
@@ -59,7 +155,12 @@ export class ScreenshotStore {
   read(relPath: string): string | null {
     if (!REL_RE.test(relPath ?? '')) return null
     const cached = this.cache.get(relPath)
-    if (cached) return cached
+    if (cached) {
+      // O(1) LRU 刷新：命中的条目移至队尾
+      this.cache.delete(relPath)
+      this.cache.set(relPath, cached)
+      return cached
+    }
 
     const target = this.resolve(relPath)
     if (!target || !fs.existsSync(target)) return null
@@ -67,7 +168,10 @@ export class ScreenshotStore {
       const buffer = fs.readFileSync(target)
       const mime = relPath.endsWith('.jpg') ? 'image/jpeg' : 'image/png'
       const dataUrl = `data:${mime};base64,${buffer.toString('base64')}`
-      if (this.cache.size >= CACHE_MAX) this.cache.clear()
+      if (this.cache.size >= CACHE_MAX) {
+        const oldestKey = this.cache.keys().next().value
+        if (oldestKey !== undefined) this.cache.delete(oldestKey)
+      }
       this.cache.set(relPath, dataUrl)
       return dataUrl
     } catch {

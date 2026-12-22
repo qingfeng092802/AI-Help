@@ -200,19 +200,27 @@ function latinTokens(tokens: string[]): string[] {
  * 按字符算：命中 9 字 / 共 12 字 = 0.75，刚好过线（和 1.0.5 字符级行为一致）。
  * 同时 `const` 和 `static` 仍然各算各的，不会互相买单。
  */
+function buildTokenCounts(tokens: string[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const token of tokens) {
+    counts.set(token, (counts.get(token) ?? 0) + 1)
+  }
+  return counts
+}
+
 function coverage(needle: string, haystack: string): number {
   if (!needle) return 0
   const need = splitTokens(needle)
   if (need.length === 0) return 0
-  const pool = splitTokens(haystack)
+  const pool = buildTokenCounts(splitTokens(haystack))
   let hitChars = 0
   let totalChars = 0
   for (const token of need) {
     totalChars += token.length
-    const index = pool.indexOf(token)
-    if (index >= 0) {
+    const left = pool.get(token) ?? 0
+    if (left > 0) {
       hitChars += token.length
-      pool.splice(index, 1)
+      pool.set(token, left - 1)
     }
   }
   return totalChars === 0 ? 0 : hitChars / totalChars
@@ -242,13 +250,13 @@ function cjkCoverage(needle: string, haystack: string): number {
    * 少于 3 个汉字时样本量不足以区分话题，直接不参与，交给加权覆盖率。
    */
   if (need.length < 3) return 0
-  const pool = cjkOnly(splitTokens(haystack))
+  const pool = buildTokenCounts(cjkOnly(splitTokens(haystack)))
   let hit = 0
   for (const token of need) {
-    const index = pool.indexOf(token)
-    if (index >= 0) {
+    const left = pool.get(token) ?? 0
+    if (left > 0) {
       hit += 1
-      pool.splice(index, 1)
+      pool.set(token, left - 1)
     }
   }
   return hit / need.length
@@ -1035,11 +1043,40 @@ export function segmentForSearch(text: string): string[] {
   return tokens
 }
 
-let bm25Cache: { key: string; mini: MiniSearch<Bm25Doc>; docs: Map<string, Bm25Doc> } | null = null
+interface Bm25CacheEntry {
+  key: string
+  mini: MiniSearch<Bm25Doc>
+  docs: Map<string, Bm25Doc>
+}
+
+const BM25_CACHE_MAX = 8
+const bm25Cache = new Map<string, Bm25CacheEntry>()
+
+/** 用于诊断/单测：当前缓存槽位数与总构建次数 */
+let bm25BuildCount = 0
+export function getBm25CacheStats(): { size: number; builds: number } {
+  return { size: bm25Cache.size, builds: bm25BuildCount }
+}
+export function resetBm25Cache(): void {
+  bm25Cache.clear()
+  bm25BuildCount = 0
+}
 
 function bm25Signature(knowledgeBases: KnowledgeBase[]): string {
   return knowledgeBases
-    .map((kb) => `${kb.id}:${kb.updatedAt}:${kb.entries.length}`)
+    .map((kb) => {
+      let enabledCount = 0
+      let maxEntryUpdated = 0
+      let totalContentLen = 0
+      for (const entry of kb.entries) {
+        if (entry.isEnabled) {
+          enabledCount += 1
+          totalContentLen += entry.content ? entry.content.length : 0
+        }
+        if (entry.updatedAt > maxEntryUpdated) maxEntryUpdated = entry.updatedAt
+      }
+      return `${kb.id}:${kb.updatedAt}:${kb.entries.length}:${enabledCount}:${maxEntryUpdated}:${totalContentLen}`
+    })
     .join('|')
 }
 
@@ -1050,7 +1087,13 @@ function getBm25Index(knowledgeBases: KnowledgeBase[]): {
   const selected = knowledgeBases.filter((kb) => kb.entries.length > 0)
   if (selected.length === 0) return null
   const key = bm25Signature(selected)
-  if (bm25Cache && bm25Cache.key === key) return bm25Cache
+  const hit = bm25Cache.get(key)
+  if (hit) {
+    // O(1) LRU 刷新
+    bm25Cache.delete(key)
+    bm25Cache.set(key, hit)
+    return hit
+  }
 
   const mini = new MiniSearch<Bm25Doc>({
     fields: ['title', 'aliases', 'content'],
@@ -1081,8 +1124,14 @@ function getBm25Index(knowledgeBases: KnowledgeBase[]): {
   }
   if (all.length === 0) return null
   mini.addAll(all)
-  bm25Cache = { key, mini, docs }
-  return bm25Cache
+  bm25BuildCount += 1
+  const entry: Bm25CacheEntry = { key, mini, docs }
+  if (bm25Cache.size >= BM25_CACHE_MAX) {
+    const oldestKey = bm25Cache.keys().next().value
+    if (oldestKey !== undefined) bm25Cache.delete(oldestKey)
+  }
+  bm25Cache.set(key, entry)
+  return entry
 }
 
 /** BM25 兜底的标题覆盖率下限：低于它说明这条资料和问题不是同一个话题 */

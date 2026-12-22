@@ -116,5 +116,8 @@ test('短催促不新建题目、不顶走答案、不发模型请求', async ()
     .poll(() => dbOrNull()?.sessions[0]?.turns.length ?? 0, { timeout: 5_000 })
     .toBe(1)
   expect(dbOrNull()!.sessions[0].turns[0].answer).toBe(firstAnswer)
-  expect(readDiag(app.userDataDir).join('\n')).toContain('[short_followup]')
+  // 诊断日志为异步批量落盘（DIAG_FLUSH_MS=250），轮询等待写入完成
+  await expect
+    .poll(() => readDiag(app.userDataDir).join('\n'), { timeout: 3_000 })
+    .toContain('[short_followup]')
 })

@@ -434,6 +434,10 @@ export default function SettingsPage(): JSX.Element {
 
   const saveSearchKey = async (): Promise<void> => {
     if (!searchKeyInput.trim()) return
+    if (settings.searchProvider === 'off') {
+      showToast('请先选择搜索服务商再保存 Key', 'error')
+      return
+    }
     await window.api.settings.setSecret(
       `search-api-key-${settings.searchProvider}`,
       searchKeyInput.trim()

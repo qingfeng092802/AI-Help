@@ -53,6 +53,8 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
   /** 当前主路 / 运行态镜像：供开关回调在闭包外读到最新值 */
   const sourceRef = useRef<CaptureSource>('mute')
   const runningRef = useRef(false)
+  /** start/stop 生命周期序号，防止异步授权期间被取消或被新 start 覆盖导致幽灵采集 */
+  const startSeqRef = useRef(0)
   /**
    * 旁听通道：同一 AudioContext 里再抓一路麦克风。
    * 只测/传候选人声音，不参与主路的 VAD 与状态提示。
@@ -147,6 +149,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
   )
 
   const teardown = useCallback((): void => {
+    startSeqRef.current += 1
     detachCandidateMic()
     if (energyTimerRef.current !== null) {
       window.clearInterval(energyTimerRef.current)
@@ -192,6 +195,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
       options?: { candidateContext?: boolean }
     ): Promise<boolean> => {
       teardown()
+      const seq = ++startSeqRef.current
       setError('')
 
       let stream: MediaStream
@@ -230,6 +234,7 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
           stream = displayStream
         }
       } catch (err) {
+        if (startSeqRef.current !== seq) return false
         const message = err instanceof Error ? err.message : '无法获取音频输入'
         setError(message)
         errorRef.current(message)
@@ -238,136 +243,169 @@ export function useAudioCapture(onError: (message: string) => void): AudioCaptur
         return false
       }
 
+      if (startSeqRef.current !== seq) {
+        stream.getTracks().forEach((track) => track.stop())
+        return false
+      }
+
       streamRef.current = stream
 
-      const context = new AudioContext()
-      contextRef.current = context
-      if (context.state === 'suspended') await context.resume()
-
-      const mediaSource = context.createMediaStreamSource(stream)
-      sourceNodeRef.current = mediaSource
-
-      const primaryAnalyser = context.createAnalyser()
-      primaryAnalyser.fftSize = 1024
-      mediaSource.connect(primaryAnalyser)
-      primaryAnalyserRef.current = primaryAnalyser
-
-      /**
-       * 说话人判定 v0：同时拿另一路只测电平。
-       * 拿不到就留空 → 判定为 unknown → 完全退回原来的内容门槛，不影响主链路。
-       */
       try {
-        if (nextSource === 'system') {
-          otherStreamRef.current = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-          })
-        } else {
-          const displayStream = await navigator.mediaDevices.getDisplayMedia({
-            video: true,
-            audio: true
-          })
-          displayStream.getVideoTracks().forEach((track) => {
-            track.stop()
-            displayStream.removeTrack(track)
-          })
-          otherStreamRef.current =
-            displayStream.getAudioTracks().length > 0 ? displayStream : null
+        const context = new AudioContext()
+        contextRef.current = context
+        if (context.state === 'suspended') await context.resume()
+        if (startSeqRef.current !== seq) {
+          void context.close().catch(() => undefined)
+          if (contextRef.current === context) contextRef.current = null
+          stream.getTracks().forEach((track) => track.stop())
+          if (streamRef.current === stream) streamRef.current = null
+          return false
         }
-        if (otherStreamRef.current) {
-          const otherSource = context.createMediaStreamSource(otherStreamRef.current)
-          const otherAnalyser = context.createAnalyser()
-          otherAnalyser.fftSize = 1024
-          otherSource.connect(otherAnalyser)
-          otherSourceRef.current = otherSource
-          otherAnalyserRef.current = otherAnalyser
-        }
-      } catch {
-        otherStreamRef.current = null
-      }
 
-      energyTimerRef.current = window.setInterval(() => {
-        const primaryDb = primaryDbRef.current
-        const otherDb = otherAnalyserRef.current
-          ? dbFromAnalyser(otherAnalyserRef.current)
-          : Number.NEGATIVE_INFINITY
-        const now = Date.now()
-        const primarySamples = primarySamplesRef.current
-        const otherSamples = otherSamplesRef.current
-        primarySamples.push({ at: now, db: primaryDb })
-        otherSamples.push({ at: now, db: otherDb })
-        const cutoff = now - 2000
-        while (primarySamples.length && primarySamples[0].at < cutoff) primarySamples.shift()
-        while (otherSamples.length && otherSamples[0].at < cutoff) otherSamples.shift()
-        const primaryPeak = trailingPeak(primarySamples, now)
-        const otherPeak = trailingPeak(otherSamples, now)
-        const micDb = nextSource === 'microphone' ? primaryPeak : otherPeak
-        const systemDb = nextSource === 'system' ? primaryPeak : otherPeak
-        window.api.asr.pushEnergy({ micDb, systemDb })
+        const mediaSource = context.createMediaStreamSource(stream)
+        sourceNodeRef.current = mediaSource
 
-        // 临时排查开关：localStorage.ia.audioDebug = 1 时每 3 秒落一行音频诊断
-        if (window.localStorage.getItem('ia.audioDebug') === '1') {
-          probeTickRef.current += 1
-          if (probeTickRef.current % 12 === 0) {
-            window.api.diag.log(
-              `[audio_probe] state=${context.state} rate=${context.sampleRate} track=${stream.getAudioTracks()[0]?.readyState ?? 'none'} primaryDb=${primaryDb.toFixed(1)} otherDb=${otherDb.toFixed(1)} pushed=${probeBytesRef.current}`
-            )
-            probeBytesRef.current = 0
+        const primaryAnalyser = context.createAnalyser()
+        primaryAnalyser.fftSize = 1024
+        mediaSource.connect(primaryAnalyser)
+        primaryAnalyserRef.current = primaryAnalyser
+
+        /**
+         * 说话人判定 v0：同时拿另一路只测电平。
+         * 拿不到就留空 → 判定为 unknown → 完全退回原来的内容门槛，不影响主链路。
+         */
+        try {
+          let probed: MediaStream | null = null
+          if (nextSource === 'system') {
+            probed = await navigator.mediaDevices.getUserMedia({
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+            })
+          } else {
+            const displayStream = await navigator.mediaDevices.getDisplayMedia({
+              video: true,
+              audio: true
+            })
+            displayStream.getVideoTracks().forEach((track) => {
+              track.stop()
+              displayStream.removeTrack(track)
+            })
+            probed = displayStream.getAudioTracks().length > 0 ? displayStream : null
           }
+          if (startSeqRef.current !== seq) {
+            probed?.getTracks().forEach((track) => track.stop())
+            return false
+          }
+          otherStreamRef.current = probed
+          if (otherStreamRef.current) {
+            const otherSource = context.createMediaStreamSource(otherStreamRef.current)
+            const otherAnalyser = context.createAnalyser()
+            otherAnalyser.fftSize = 1024
+            otherSource.connect(otherAnalyser)
+            otherSourceRef.current = otherSource
+            otherAnalyserRef.current = otherAnalyser
+          }
+        } catch {
+          if (startSeqRef.current !== seq) return false
+          otherStreamRef.current = null
         }
-      }, 250)
 
-      const processor = context.createScriptProcessor(4096, 1, 1)
-      processorRef.current = processor
+        energyTimerRef.current = window.setInterval(() => {
+          const primaryDb = primaryDbRef.current
+          const otherDb = otherAnalyserRef.current
+            ? dbFromAnalyser(otherAnalyserRef.current)
+            : Number.NEGATIVE_INFINITY
+          const now = Date.now()
+          const primarySamples = primarySamplesRef.current
+          const otherSamples = otherSamplesRef.current
+          primarySamples.push({ at: now, db: primaryDb })
+          otherSamples.push({ at: now, db: otherDb })
+          const cutoff = now - 2000
+          while (primarySamples.length && primarySamples[0].at < cutoff) primarySamples.shift()
+          while (otherSamples.length && otherSamples[0].at < cutoff) otherSamples.shift()
+          const primaryPeak = trailingPeak(primarySamples, now)
+          const otherPeak = trailingPeak(otherSamples, now)
+          const micDb = nextSource === 'microphone' ? primaryPeak : otherPeak
+          const systemDb = nextSource === 'system' ? primaryPeak : otherPeak
+          window.api.asr.pushEnergy({ micDb, systemDb })
 
-      processor.onaudioprocess = (event): void => {
-        const channel = event.inputBuffer.getChannelData(0)
-        let sum = 0
-        for (let i = 0; i < channel.length; i += 1) sum += channel[i] * channel[i]
-        const rms = Math.sqrt(sum / channel.length)
-        primaryDbRef.current = rms
-          ? Math.max(-100, 20 * Math.log10(rms))
-          : Number.NEGATIVE_INFINITY
-        const resampled = resample(channel, context.sampleRate, TARGET_SAMPLE_RATE)
-        const pcm = floatToPCM16(resampled)
-        // 拷贝一份再发送，避免 buffer 被复用
-        const copy = new Int16Array(pcm)
-        probeBytesRef.current += copy.byteLength
-        window.api.asr.pushAudio(copy.buffer as ArrayBuffer)
-      }
+          // 临时排查开关：localStorage.ia.audioDebug = 1 时每 3 秒落一行音频诊断
+          if (window.localStorage.getItem('ia.audioDebug') === '1') {
+            probeTickRef.current += 1
+            if (probeTickRef.current % 12 === 0) {
+              window.api.diag.log(
+                `[audio_probe] state=${context.state} rate=${context.sampleRate} track=${stream.getAudioTracks()[0]?.readyState ?? 'none'} primaryDb=${primaryDb.toFixed(1)} otherDb=${otherDb.toFixed(1)} pushed=${probeBytesRef.current}`
+              )
+              probeBytesRef.current = 0
+            }
+          }
+        }, 250)
 
-      // 必须接到 destination 才会触发 onaudioprocess；
-      // 用 0 增益的节点兜住，避免把自己的声音播出去造成回声。
-      const sink = context.createGain()
-      sink.gain.value = 0
-      sinkRef.current = sink
+        const processor = context.createScriptProcessor(4096, 1, 1)
+        processorRef.current = processor
 
-      mediaSource.connect(processor)
-      processor.connect(sink)
-      sink.connect(context.destination)
-      /**
-       * 分析器必须挂到 sink 才会被音频线程拉取；只从 source 接出来、没有下游时
-       * `getFloatTimeDomainData` 可能一直读到 0（真机实测过：ASR 有声音，电平却是 -100）。
-       */
-      primaryAnalyser.connect(sink)
-      if (otherAnalyserRef.current) otherAnalyserRef.current.connect(sink)
+        processor.onaudioprocess = (event): void => {
+          const channel = event.inputBuffer.getChannelData(0)
+          let sum = 0
+          for (let i = 0; i < channel.length; i += 1) sum += channel[i] * channel[i]
+          const rms = Math.sqrt(sum / channel.length)
+          primaryDbRef.current = rms
+            ? Math.max(-100, 20 * Math.log10(rms))
+            : Number.NEGATIVE_INFINITY
+          const resampled = resample(channel, context.sampleRate, TARGET_SAMPLE_RATE)
+          const pcm = floatToPCM16(resampled)
+          // 拷贝一份再发送，避免 buffer 被复用
+          const copy = new Int16Array(pcm)
+          probeBytesRef.current += copy.byteLength
+          window.api.asr.pushAudio(copy.buffer as ArrayBuffer)
+        }
 
-      // 系统音频流被系统中断（例如停止共享）时自动复位
-      stream.getAudioTracks().forEach((track) => {
-        track.addEventListener('ended', () => {
-          stop()
-          errorRef.current('音频输入已中断')
+        // 必须接到 destination 才会触发 onaudioprocess；
+        // 用 0 增益的节点兜住，避免把自己的声音播出去造成回声。
+        const sink = context.createGain()
+        sink.gain.value = 0
+        sinkRef.current = sink
+
+        mediaSource.connect(processor)
+        processor.connect(sink)
+        sink.connect(context.destination)
+        /**
+         * 分析器必须挂到 sink 才会被音频线程拉取；只从 source 接出来、没有下游时
+         * `getFloatTimeDomainData` 可能一直读到 0（真机实测过：ASR 有声音，电平却是 -100）。
+         */
+        primaryAnalyser.connect(sink)
+        if (otherAnalyserRef.current) otherAnalyserRef.current.connect(sink)
+
+        // 系统音频流被系统中断（例如停止共享）时自动复位
+        stream.getAudioTracks().forEach((track) => {
+          track.addEventListener('ended', () => {
+            if (streamRef.current !== stream) return
+            stop()
+            errorRef.current('音频输入已中断')
+          })
         })
-      })
 
-      setSource(nextSource)
-      setRunning(true)
-      runningRef.current = true
-      sourceRef.current = nextSource
-      // 旁听只在系统音频主路下开：主路麦克风时它本身就在听候选人
-      if (options?.candidateContext && nextSource === 'system') {
-        await attachCandidateMic()
+        setSource(nextSource)
+        setRunning(true)
+        runningRef.current = true
+        sourceRef.current = nextSource
+        // 旁听只在系统音频主路下开：主路麦克风时它本身就在听候选人
+        if (options?.candidateContext && nextSource === 'system') {
+          await attachCandidateMic()
+          if (startSeqRef.current !== seq) return false
+        }
+        return true
+      } catch (err) {
+        if (startSeqRef.current !== seq) return false
+        teardown()
+        const message = err instanceof Error ? err.message : '音频初始化失败'
+        setError(message)
+        errorRef.current(message)
+        runningRef.current = false
+        sourceRef.current = 'mute'
+        setRunning(false)
+        setSource('mute')
+        return false
       }
-      return true
     },
     [teardown, stop, attachCandidateMic]
   )

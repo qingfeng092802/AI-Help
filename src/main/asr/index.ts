@@ -54,6 +54,38 @@ const SAMPLE_RATE = 16_000
 const CHUNK_SECONDS = 0.2
 const CHUNK_BYTES = SAMPLE_RATE * CHUNK_SECONDS * 2 // Int16
 
+/**
+ * 固定步长分块累加器：复用内部 Buffer 游标，避免每帧音频触发 Buffer.concat + subarray 分配。
+ */
+class ChunkAccumulator {
+  private buf: Buffer
+  private filled = 0
+
+  constructor(private readonly chunkBytes: number) {
+    this.buf = Buffer.allocUnsafe(chunkBytes * 2)
+  }
+
+  push(pcm: Buffer, onChunk: (chunk: Buffer) => void): void {
+    let offset = 0
+    while (offset < pcm.length) {
+      const need = this.chunkBytes - this.filled
+      const take = Math.min(need, pcm.length - offset)
+      pcm.copy(this.buf, this.filled, offset, offset + take)
+      this.filled += take
+      offset += take
+      if (this.filled === this.chunkBytes) {
+        const chunk = Buffer.from(this.buf.subarray(0, this.chunkBytes))
+        this.filled = 0
+        onChunk(chunk)
+      }
+    }
+  }
+
+  reset(): void {
+    this.filled = 0
+  }
+}
+
 /** 计算 PCM16 数据的 RMS —— 对应原版 `rmsInt16` */
 function rmsInt16(data: Buffer): number {
   const sampleCount = Math.floor(data.length / 2)
@@ -112,7 +144,7 @@ export class AsrManager {
   private volcano: VolcanoASREngine | null = null
 
   /** 累积的音频，攒满一个 chunk 再处理 */
-  private pending = Buffer.alloc(0)
+  private pending = new ChunkAccumulator(CHUNK_BYTES)
   /** Whisper 模式下累积待识别的一整段 */
   private whisperSegment: Buffer[] = []
   private whisperSilenceMs = 0
@@ -158,7 +190,8 @@ export class AsrManager {
    * 只进 `candidateBuffer` 供提示词组装时取用。
    */
   private candidateEngine: VolcanoASREngine | null = null
-  private candidatePending = Buffer.alloc(0)
+  private candidateLifecycle = 0
+  private candidatePending = new ChunkAccumulator(CHUNK_BYTES)
   private candidateBuffer = new CandidateContextBuffer()
   /** 用户是否要求开启旁听；主路 stop 后保留意图，重新开麦时自动恢复 */
   private candidateWanted = false
@@ -178,7 +211,8 @@ export class AsrManager {
    * 也不能复用旁听路：旁听路永远不向界面回传文本，它就是设计成静默的。
    */
   private dictationEngine: VolcanoASREngine | null = null
-  private dictationPending = Buffer.alloc(0)
+  private dictationLifecycle = 0
+  private dictationPending = new ChunkAccumulator(CHUNK_BYTES)
   /** 用户是否要求口述；主路 stop 后保留意图，重新开麦时自动恢复 */
   private dictationWanted = false
   /**
@@ -189,6 +223,7 @@ export class AsrManager {
    * 口述在听麦克风，混在一起会把人声和面试官的声音拼成一段。
    */
   private dictationWhisperSegment: Buffer[] = []
+  private dictationWhisperBytes = 0
   private dictationWhisperSilenceMs = 0
   private dictationWhisperVoice = false
   /** 口述通道用哪个服务商：取主路当前选择，但不受主路运行状态影响 */
@@ -284,18 +319,16 @@ export class AsrManager {
   /** 接收旁听通道的 16k / 单声道 / PCM16 音频 */
   pushCandidateAudio(pcm: Buffer): void {
     if (!this.candidateEngine) return
-    this.candidatePending = Buffer.concat([this.candidatePending, pcm])
-    while (this.candidatePending.length >= CHUNK_BYTES) {
-      const chunk = this.candidatePending.subarray(0, CHUNK_BYTES)
-      this.candidatePending = this.candidatePending.subarray(CHUNK_BYTES)
-      this.candidateEngine?.sendAudio(Buffer.from(chunk))
-    }
+    this.candidatePending.push(pcm, (chunk) => {
+      this.candidateEngine?.sendAudio(chunk)
+    })
   }
 
   private async startCandidateEngine(config: VolcanoASRConfig | null): Promise<boolean> {
     if (!config) return false
     if (this.candidateEngine) return this.candidateEngine.isConnected
 
+    const token = ++this.candidateLifecycle
     const engine = new VolcanoASREngine(config, {
       // 旁听路的状态不往界面广播：用户看到的「正在识别」必须只属于主路
       onStatus: () => {},
@@ -307,7 +340,7 @@ export class AsrManager {
       onDisconnected: () => {
         if (this.candidateEngine !== engine) return
         this.candidateEngine = null
-        this.candidatePending = Buffer.alloc(0)
+        this.candidatePending.reset()
       }
     })
     engine.audioSource = 'microphone'
@@ -317,8 +350,8 @@ export class AsrManager {
       engine.cleanup()
       return false
     }
-    // connect 期间用户可能已经关麦 / 关开关
-    if (!this.candidateWanted || !this.running) {
+    // connect 期间用户可能已关麦/关开关，或有并发 startCandidateEngine 取代了本次连接
+    if (token !== this.candidateLifecycle || !this.candidateWanted || !this.running) {
       engine.cleanup()
       return false
     }
@@ -328,9 +361,10 @@ export class AsrManager {
   }
 
   private stopCandidateEngine(): void {
+    this.candidateLifecycle += 1
     this.candidateEngine?.cleanup()
     this.candidateEngine = null
-    this.candidatePending = Buffer.alloc(0)
+    this.candidatePending.reset()
   }
 
   /**
@@ -405,12 +439,9 @@ export class AsrManager {
       return
     }
     if (!this.dictationEngine) return
-    this.dictationPending = Buffer.concat([this.dictationPending, pcm])
-    while (this.dictationPending.length >= CHUNK_BYTES) {
-      const chunk = this.dictationPending.subarray(0, CHUNK_BYTES)
-      this.dictationPending = this.dictationPending.subarray(CHUNK_BYTES)
-      this.dictationEngine?.sendAudio(Buffer.from(chunk))
-    }
+    this.dictationPending.push(pcm, (chunk) => {
+      this.dictationEngine?.sendAudio(chunk)
+    })
   }
 
   /**
@@ -423,6 +454,7 @@ export class AsrManager {
   private handleDictationWhisper(pcm: Buffer): void {
     if (!this.dictationWanted || !this.whisperConfig) return
     this.dictationWhisperSegment.push(pcm)
+    this.dictationWhisperBytes += pcm.length
     const rms = rmsInt16(pcm)
     const threshold = Math.max(55, this.noiseFloor * 1.6)
 
@@ -432,10 +464,19 @@ export class AsrManager {
       return
     }
     if (!this.dictationWhisperVoice) {
-      // 还没听到人声：只留最近 0.5 秒，别把整段静音攒起来
+      // 还没听到人声：按队首裁剪只留最近约 0.5 秒，避免静音期每 200ms 做 Buffer.concat
       const keep = SAMPLE_RATE * 0.5 * 2
-      const joined = Buffer.concat(this.dictationWhisperSegment)
-      this.dictationWhisperSegment = joined.length > keep ? [joined.subarray(-keep)] : [joined]
+      while (this.dictationWhisperBytes > keep && this.dictationWhisperSegment.length > 1) {
+        const first = this.dictationWhisperSegment[0]
+        if (this.dictationWhisperBytes - first.length < keep) break
+        this.dictationWhisperSegment.shift()
+        this.dictationWhisperBytes -= first.length
+      }
+      if (this.dictationWhisperBytes > keep && this.dictationWhisperSegment.length === 1) {
+        const only = this.dictationWhisperSegment[0]
+        this.dictationWhisperSegment[0] = only.subarray(only.length - keep)
+        this.dictationWhisperBytes = keep
+      }
       return
     }
     this.dictationWhisperSilenceMs += CHUNK_SECONDS * 1000
@@ -446,6 +487,7 @@ export class AsrManager {
 
   private resetDictationWhisper(): void {
     this.dictationWhisperSegment = []
+    this.dictationWhisperBytes = 0
     this.dictationWhisperSilenceMs = 0
     this.dictationWhisperVoice = false
   }
@@ -478,6 +520,7 @@ export class AsrManager {
     if (!config) return false
     if (this.dictationEngine) return this.dictationEngine.isConnected
 
+    const token = ++this.dictationLifecycle
     const engine = new VolcanoASREngine(config, {
       // 状态不外广播：主路与口述可能同时活着，界面上的「正在识别」只能有一条来源
       onStatus: () => {},
@@ -488,7 +531,7 @@ export class AsrManager {
       onDisconnected: () => {
         if (this.dictationEngine !== engine) return
         this.dictationEngine = null
-        this.dictationPending = Buffer.alloc(0)
+        this.dictationPending.reset()
       }
     })
     engine.audioSource = 'microphone'
@@ -498,8 +541,8 @@ export class AsrManager {
       engine.cleanup()
       return false
     }
-    // connect 期间用户可能已经关掉麦克风
-    if (!this.dictationWanted) {
+    // connect 期间用户可能已关麦，或有并发 startDictationEngine 取代了本次连接
+    if (token !== this.dictationLifecycle || !this.dictationWanted) {
       engine.cleanup()
       return false
     }
@@ -509,9 +552,10 @@ export class AsrManager {
   }
 
   private stopDictationEngine(): void {
+    this.dictationLifecycle += 1
     this.dictationEngine?.cleanup()
     this.dictationEngine = null
-    this.dictationPending = Buffer.alloc(0)
+    this.dictationPending.reset()
   }
 
   /**
@@ -682,7 +726,7 @@ export class AsrManager {
     this.candidateBuffer.clear()
     this.recentSystemTexts = []
     this.silenceDurationSeconds = params.silenceDurationSeconds
-    this.pending = Buffer.alloc(0)
+    this.pending.reset()
     this.whisperSegment = []
     this.whisperSilenceMs = 0
     this.whisperHasVoice = false
@@ -809,13 +853,9 @@ export class AsrManager {
    */
   pushAudio(pcm: Buffer): void {
     if (!this.running) return
-    this.pending = Buffer.concat([this.pending, pcm])
-
-    while (this.pending.length >= CHUNK_BYTES) {
-      const chunk = this.pending.subarray(0, CHUNK_BYTES)
-      this.pending = this.pending.subarray(CHUNK_BYTES)
-      this.handleChunk(Buffer.from(chunk))
-    }
+    this.pending.push(pcm, (chunk) => {
+      this.handleChunk(chunk)
+    })
   }
 
   private handleChunk(chunk: Buffer): void {
@@ -910,13 +950,14 @@ export class AsrManager {
     this.whisperSegment.push(chunk)
     this.whisperSilenceMs += CHUNK_SECONDS * 1000
 
-    // 静音超过 1.2 秒且已收到有效语音，就把这段送去识别
+    // 静音超过 1.2 秒且已收到有效语音，就把这段送去识别；
+    // 仅在尚未收到有效语音时才按 silenceDurationSeconds 丢弃，避免用户调小阈值误丢人声。
     if (this.whisperSilenceMs >= 1200 && this.whisperHasVoice) {
       this.speaking = false
       this.whisperSilenceMs = 0
       void this.flushWhisperSegment()
-    } else if (this.whisperSilenceMs >= this.silenceDurationSeconds * 1000) {
-      // 长时间静音则丢弃，避免把纯静音送上去
+    } else if (!this.whisperHasVoice && this.whisperSilenceMs >= this.silenceDurationSeconds * 1000) {
+      // 长时间纯静音则复位，避免把纯静音送上去
       this.speaking = false
       this.whisperSilenceMs = 0
       this.whisperSegment = []

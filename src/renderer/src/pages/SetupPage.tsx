@@ -427,112 +427,118 @@ export default function SetupPage(): JSX.Element {
   return (
     <div className="mx-auto max-w-[880px] px-10 py-10">
       <header className="mb-9">
-        <h1 className="text-[28px] font-semibold leading-tight">面试准备</h1>
-        <p className="mt-2 text-[13px] leading-relaxed text-app-muted">
-          更聪明地准备，拿下下一场面试。语音识别 · 实时回答 · 个人知识库 · 截图问答
+        <h1 className="text-[24px] font-semibold tracking-tight leading-tight">面试准备</h1>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-app-muted">
+          配置目标岗位、JD 与简历上下文，开启悬浮提词或针对性模拟练习。
         </p>
       </header>
 
-      {/* 目标岗位与 JD */}
-      <section className="mb-10">
-        <h2 className="mb-3 text-[13px] font-semibold tracking-[0.01em] text-app-muted">目标岗位与 JD</h2>
-        <div className="mb-4">
+      {/* 目标岗位与 JD / 简历并排双栏 */}
+      <section className="mb-8 border-t border-app-border/[0.07] pt-6">
+        <div className="mb-5">
           <label className="label">目标岗位</label>
           <input
             className="input"
             data-testid="setup-role"
-            placeholder="例如：高级前端工程师 / 产品经理"
+            placeholder="例如：高级前端工程师 / AI 应用开发"
             value={draft.role}
             onChange={(event) => patchDraft({ role: event.target.value })}
           />
         </div>
-        <div>
-          <label className="label">岗位描述 (JD)</label>
-          <textarea
-            className="input min-h-[132px]"
-            data-testid="setup-jd"
-            placeholder="把岗位职责与要求粘贴到这里，AI 会据此调整回答侧重点"
-            value={draft.jd}
-            onChange={(event) => patchDraft({ jd: event.target.value })}
-          />
-        </div>
-        <div className="mt-4">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <label className="label mb-0">候选人简历</label>
-            <div className="flex items-center gap-2">
-              <input
-                ref={resumeFileRef}
-                type="file"
-                accept="application/pdf,.pdf"
-                className="hidden"
-                data-testid="setup-resume-file"
-                onChange={(event) => {
-                  const file = event.target.files?.[0]
-                  // 选同一个文件第二次不会触发 change，清掉才能重试
-                  event.target.value = ''
-                  if (file) void applyResumePdf(file)
-                }}
-              />
-              <button
-                type="button"
-                className="btn-secondary h-8 px-3 text-xs"
-                data-testid="setup-upload-resume-pdf"
-                disabled={parsingResume}
-                onClick={() => resumeFileRef.current?.click()}
-              >
-                {parsingResume ? '正在读取…' : '上传 PDF'}
-              </button>
-              <button
-                type="button"
-                className="btn-secondary h-8 px-3 text-xs"
-                data-testid="setup-analyze-resume"
-                disabled={analyzingResume}
-                onClick={() => void analyzeResume()}
-              >
-                {analyzingResume ? '正在分析…' : '分析简历'}
-              </button>
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div className="flex flex-col">
+            <div className="mb-2 flex h-8 items-center">
+              <label className="label mb-0">岗位描述 (JD)</label>
             </div>
-          </div>
-          <div
-            data-testid="setup-resume-dropzone"
-            onDragOver={(event) => {
-              event.preventDefault()
-              if (!parsingResume) setResumeDragOver(true)
-            }}
-            onDragLeave={() => setResumeDragOver(false)}
-            onDrop={(event) => {
-              event.preventDefault()
-              setResumeDragOver(false)
-              const file = event.dataTransfer.files?.[0]
-              if (file) void applyResumePdf(file)
-            }}
-            className={`rounded-2xl border-2 border-dashed p-0.5 transition-colors ${
-              resumeDragOver ? 'border-accent/60 bg-accent/[0.06]' : 'border-transparent'
-            }`}
-          >
             <textarea
-              className="input min-h-[132px]"
-              data-testid="setup-resume"
-              placeholder="粘贴简历要点，或把 PDF 简历拖到这里 / 点右上「上传 PDF」自动抽取文字。"
-              value={draft.resume}
-              onChange={(event) => patchDraft({ resume: event.target.value })}
+              className="input min-h-[180px] flex-1"
+              data-testid="setup-jd"
+              placeholder="粘贴岗位职责与要求，AI 会据此调整回答侧重点"
+              value={draft.jd}
+              onChange={(event) => patchDraft({ jd: event.target.value })}
             />
           </div>
-          {resumePdfInfo && (
-            <p
-              className="mt-1.5 text-[11px] leading-relaxed text-app-muted"
-              data-testid="setup-resume-pdf-info"
+
+          <div className="flex flex-col">
+            <div className="mb-2 flex h-8 items-center justify-between gap-2">
+              <label className="label mb-0">候选人简历</label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={resumeFileRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="hidden"
+                  data-testid="setup-resume-file"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    // 选同一个文件第二次不会触发 change，清掉才能重试
+                    event.target.value = ''
+                    if (file) void applyResumePdf(file)
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-secondary h-7 px-2.5 text-xs"
+                  data-testid="setup-upload-resume-pdf"
+                  disabled={parsingResume}
+                  onClick={() => resumeFileRef.current?.click()}
+                >
+                  {parsingResume ? '正在读取…' : '上传 PDF'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary h-7 px-2.5 text-xs"
+                  data-testid="setup-analyze-resume"
+                  disabled={analyzingResume}
+                  onClick={() => void analyzeResume()}
+                >
+                  {analyzingResume ? '正在分析…' : '分析简历'}
+                </button>
+              </div>
+            </div>
+            <div
+              data-testid="setup-resume-dropzone"
+              onDragOver={(event) => {
+                event.preventDefault()
+                if (!parsingResume) setResumeDragOver(true)
+              }}
+              onDragLeave={() => setResumeDragOver(false)}
+              onDrop={(event) => {
+                event.preventDefault()
+                setResumeDragOver(false)
+                const file = event.dataTransfer.files?.[0]
+                if (file) void applyResumePdf(file)
+              }}
+              className={`flex flex-1 flex-col rounded-[10px] border border-dashed p-0.5 transition-colors duration-150 ${
+                resumeDragOver ? 'border-accent/60 bg-accent/[0.06]' : 'border-transparent'
+              }`}
             >
-              已从 {resumePdfInfo.name} 抽取 {resumePdfInfo.chars} 字
-              {resumePdfInfo.pages > 1 ? `（共 ${resumePdfInfo.pages} 页）` : ''}
-              {resumePdfInfo.truncated ? '，超出页数上限只取了前 40 页' : ''}
-              ，可以直接在上面改。
-            </p>
-          )}
-          <p className="mt-1.5 text-[11px] leading-relaxed text-app-muted">
-            分析只读这份简历与上面的 JD，结果不会自动写进知识库。它找的是「会被追问答不上来」的地方，不是夸你。要留着用的追问，点它下面的「存进知识库」自己挑。
-          </p>
+              <textarea
+                className="input min-h-[180px] flex-1"
+                data-testid="setup-resume"
+                placeholder="粘贴简历要点，或拖入 PDF 简历自动抽取文字"
+                value={draft.resume}
+                onChange={(event) => patchDraft({ resume: event.target.value })}
+              />
+            </div>
+          </div>
         </div>
+
+        {resumePdfInfo && (
+          <p
+            className="mt-2 text-xs leading-relaxed text-app-muted tabular-nums"
+            data-testid="setup-resume-pdf-info"
+          >
+            已从 {resumePdfInfo.name} 抽取 {resumePdfInfo.chars} 字
+            {resumePdfInfo.pages > 1 ? `（共 ${resumePdfInfo.pages} 页）` : ''}
+            {resumePdfInfo.truncated ? '，超出页数上限只取了前 40 页' : ''}
+            ，可直接编辑。
+          </p>
+        )}
+        <p className="mt-2 text-xs leading-relaxed text-app-muted">
+          简历分析只读取当前简历与 JD，不会自动写入知识库；需要保留的追问可逐条点击「存进知识库」。
+        </p>
       </section>
 
       {/* 简历分析结果：只展示，不写库 */}

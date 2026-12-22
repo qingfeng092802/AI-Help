@@ -2,6 +2,7 @@ import { logger } from '../logger'
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
+import { writeFileAtomicSync } from './atomicWrite'
 import type { AppSettings } from '../../shared/types'
 import { DEFAULT_SPEAKER_GATING } from '../../shared/speakerGate'
 import { DEFAULT_ANSWER_FILTER_LEVEL } from '../../shared/answerIntent'
@@ -132,18 +133,8 @@ export class SettingsStore {
 
   private save(): void {
     try {
-      fs.mkdirSync(path.dirname(this.filePath), { recursive: true })
-      /**
-       * 先写临时文件再改名。
-       *
-       * 以前这里是裸 `writeFileSync` —— 写到一半被中断（断电、进程被杀）
-       * 就会留下半截 JSON，下次启动解析失败回默认值，API Key 配置、热词、
-       * 误听纠正词、自定义快捷键全部丢失。
-       * `database.ts` 和 `shots.ts` 早就是 tmp+rename 了，只有这里漏了。
-       */
-      const tmp = `${this.filePath}.tmp`
-      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf-8')
-      fs.renameSync(tmp, this.filePath)
+      // 原子写 + Windows EPERM/EBUSY 回退 + 失败清理临时文件
+      writeFileAtomicSync(this.filePath, JSON.stringify(this.data, null, 2))
     } catch (error) {
       logger.error('[settings] 写入设置失败:', error)
     }

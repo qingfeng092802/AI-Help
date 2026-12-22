@@ -94,7 +94,13 @@ const api = {
     updateEntry: (
       kbId: string,
       entryId: string,
-      patch: { title?: string; content?: string; aliases?: string[]; isEnabled?: boolean }
+      patch: {
+        title?: string
+        content?: string
+        aliases?: string[]
+        isEnabled?: boolean
+        verbatim?: boolean
+      }
     ) => invoke('kb:updateEntry', kbId, entryId, patch),
     deleteEntry: (kbId: string, entryId: string) => invoke('kb:deleteEntry', kbId, entryId),
     importFiles: (kbId: string) => invoke('kb:importFiles', kbId),
@@ -325,6 +331,13 @@ const api = {
   },
 
   /* ------------------------------ 事件订阅 ------------------------------ */
+  /** 安全订阅：只移除自身 listener，返回取消函数，不会顶掉同通道的其他订阅者 */
+  subscribe: (channel: string, callback: (...args: unknown[]) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, ...args: unknown[]): void =>
+      callback(...args)
+    ipcRenderer.on(channel, listener)
+    return () => ipcRenderer.removeListener(channel, listener)
+  },
   on: (channel: string, callback: (...args: unknown[]) => void): void => {
     ipcRenderer.removeAllListeners(channel)
     ipcRenderer.on(channel, (_event, ...args) => callback(...args))

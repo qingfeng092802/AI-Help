@@ -82,24 +82,16 @@ export default function OverlayPage(): JSX.Element {
     // 视觉对齐远端 v1.3.0 设置页：内容列收窄居中、页标题 28px、下面一行灰字说明。
     // 原来这里只有 `<>`，页面直接贴在窗口边上（`App.tsx:55` 的 main 没有 padding）。
     <div className="mx-auto max-w-[820px] px-10 py-10">
-      <div className="mb-9">
-        <h1 className="text-[28px] font-semibold leading-tight">提示板</h1>
-        <p className="mt-2 text-[13px] leading-relaxed text-app-muted">
-          悬浮板的显示与兼容设置。提示板本身不抢焦点（focusable: false），
-          所以下面这些都是全局热键，在会议软件里直接按就生效。
+      <div className="mb-8">
+        <h1 className="text-[24px] font-semibold tracking-tight leading-tight">提示板</h1>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-app-muted">
+          悬浮窗不抢焦点（focusable: false），以下快捷键在会议软件全屏或聚焦时同样生效。
         </p>
       </div>
 
-      <div className="mb-9">
-        <h2 className="mb-3 px-1 text-[13px] font-semibold tracking-[0.01em] text-app-muted">
-          全局热键
-        </h2>
-        {/*
-          清单来自 `@shared/hotkeys`（唯一真相源），不再本地维护：
-          原来这里硬编码 10 行，已经漂过两次 —— Alt+5 能用但没列、截图键与
-          语音作答键完全不在表里。现在与快捷键提示窗读同一份数据。
-        */}
-        <div className="overflow-hidden rounded-[20px] border border-app-border/[0.07] bg-app-surface">
+      <div className="mb-8">
+        <h2 className="mb-2.5 text-[13px] font-semibold text-app-text/85">全局热键</h2>
+        <div className="overflow-hidden rounded-xl border border-app-border/[0.08] bg-app-surface">
           <table className="w-full border-collapse text-[13px]">
             <tbody>
               {groupHotkeyEntries(
@@ -109,10 +101,10 @@ export default function OverlayPage(): JSX.Element {
                 })
               ).map((section) =>
                 [
-                  <tr key={`group-${section.group}`} className="bg-app-border/[0.04]">
+                  <tr key={`group-${section.group}`} className="bg-app-border/[0.03]">
                     <td
                       colSpan={2}
-                      className="px-7 pb-1.5 pt-4 text-[11px] font-semibold uppercase tracking-[0.08em] text-app-muted"
+                      className="px-5 pb-1.5 pt-3.5 text-xs font-medium text-app-muted"
                     >
                       {section.title}
                     </td>
@@ -122,9 +114,9 @@ export default function OverlayPage(): JSX.Element {
                       key={`${section.group}-${entry.accelerator}`}
                       className="border-b border-app-border/[0.06] last:border-b-0"
                     >
-                      <td className="px-7 py-3.5 leading-relaxed text-app-muted">{entry.label}</td>
-                      <td className="whitespace-nowrap px-7 py-3.5 text-right align-top">
-                        <span className="rounded-md bg-app-border/[0.14] px-2 py-1 font-mono text-[12px] text-app-text">
+                      <td className="px-5 py-3 leading-relaxed text-app-text/85">{entry.label}</td>
+                      <td className="whitespace-nowrap px-5 py-3 text-right align-top">
+                        <span className="inline-flex items-center rounded-[5px] border border-app-border/[0.12] bg-app-surface-2 px-2 py-0.5 font-mono text-[11px] tabular-nums text-app-text shadow-[inset_0_-1px_0_rgba(0,0,0,0.22)]">
                           {entry.keys}
                         </span>
                       </td>
@@ -135,16 +127,12 @@ export default function OverlayPage(): JSX.Element {
             </tbody>
           </table>
         </div>
-        {/*
-          告诉用户「有张随身的清单」：面试中卡壳想找某个键，翻设置页已经来不及了。
-          这张清单本身由 Alt+Shift+K 唤起（独立浮窗，不抢焦点）。
-        */}
-        <p className="mt-2 px-1 text-[12px] leading-relaxed text-app-muted">
+        <p className="mt-2.5 text-xs leading-relaxed text-app-muted">
           面试中随时按{' '}
-          <span className="rounded-md bg-app-border/[0.14] px-1.5 py-0.5 font-mono text-[11px] text-app-text">
+          <span className="inline-flex items-center rounded-[5px] border border-app-border/[0.12] bg-app-surface-2 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-app-text">
             {formatAccelerator(SHORTCUT_SHEET_SHORTCUT)}
           </span>{' '}
-          弹出同样这份清单，不用切回本窗口。
+          弹出快捷键速查窗，无需切回主窗口。
         </p>
       </div>
 

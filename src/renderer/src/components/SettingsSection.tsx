@@ -27,14 +27,14 @@ export function Section({
   children: React.ReactNode
 }): JSX.Element {
   return (
-    <section className="mb-10" data-testid={testId}>
-      <h2 className="mb-1.5 px-1 text-[13px] font-semibold tracking-[0.01em] text-app-muted">
-        {title}
-      </h2>
+    <section className="mb-8" data-testid={testId}>
+      <h2 className="mb-1 text-[13px] font-semibold text-app-text/85">{title}</h2>
       {description && (
-        <p className="mb-2 px-1 text-[13px] leading-relaxed text-app-muted/75">{description}</p>
+        <p className="mb-2.5 text-xs leading-relaxed text-app-muted">{description}</p>
       )}
-      <div className="divide-y divide-app-border/[0.07]">{children}</div>
+      <div className="divide-y divide-app-border/[0.07] border-t border-app-border/[0.07]">
+        {children}
+      </div>
     </section>
   )
 }
@@ -50,10 +50,10 @@ export function Row({
   children: React.ReactNode
 }): JSX.Element {
   return (
-    <div className="flex items-center justify-between gap-8 py-4">
+    <div className="flex items-center justify-between gap-8 py-3.5">
       <div className="min-w-0 flex-1">
-        <div className="text-[15px] font-medium leading-6 text-app-text">{label}</div>
-        {hint && <p className="mt-1 text-[13px] leading-relaxed text-app-muted">{hint}</p>}
+        <div className="text-[14px] font-medium leading-5 text-app-text">{label}</div>
+        {hint && <p className="mt-1 text-xs leading-relaxed text-app-muted">{hint}</p>}
       </div>
       <div className="flex shrink-0 items-center gap-3">{children}</div>
     </div>
@@ -71,10 +71,10 @@ export function Field({
   hint?: string
 }): JSX.Element {
   return (
-    <div className="py-4">
-      <div className="mb-2 text-[15px] font-medium leading-6 text-app-text">{label}</div>
+    <div className="py-3.5">
+      <div className="mb-2 text-[14px] font-medium leading-5 text-app-text">{label}</div>
       {children}
-      {hint && <p className="mt-2 text-[13px] leading-relaxed text-app-muted">{hint}</p>}
+      {hint && <p className="mt-1.5 text-xs leading-relaxed text-app-muted">{hint}</p>}
     </div>
   )
 }
@@ -95,13 +95,13 @@ export function Toggle({
       aria-label={label}
       aria-pressed={on}
       onClick={onChange}
-      className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${
+      className={`relative h-6 w-10 shrink-0 rounded-full transition-colors duration-150 ${
         on ? 'bg-accent' : 'bg-app-border/20'
       }`}
     >
       <span
-        className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${
-          on ? 'left-6' : 'left-1'
+        className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-150 ${
+          on ? 'translate-x-4' : 'translate-x-0'
         }`}
       />
     </button>

@@ -133,37 +133,100 @@ async function readError(response: Response, fallback: string): Promise<string> 
  * SSE 解析
  * ========================================================================== */
 
+/** 提取 SSE `data:` 负载，兼容规范允许的无空格形式（`data:{...}`） */
+export function extractSseData(line: string): string | null {
+  if (!line.startsWith('data:')) return null
+  return line.charCodeAt(5) === 32 ? line.slice(6) : line.slice(5)
+}
+
 /**
  * 逐行解析 `data: {...}` 形式的 SSE 流。
- * 对应原版 `for try await line in bytes.lines` 的循环。
+ *
+ * Phase 1 加固：
+ *  1. 游标推进（cursor）替代循环内反复 `buffer.slice`，消除单块多行时的 O(N²) 拷贝；
+ *  2. 响应头到达后仍保留外部取消信号监听与单块空闲超时，防止上游 SSE 半途挂死或取消泄漏连接；
+ *  3. 结束时 flush `TextDecoder` 残余字节，避免多字节 UTF-8 字符边界被吞。
  */
 async function consumeSSE(
   response: Response,
-  onData: (payload: string) => void
+  onData: (payload: string) => void,
+  options?: { signal?: AbortSignal; timeoutMs?: number }
 ): Promise<void> {
   const reader = response.body?.getReader()
   if (!reader) throw new AIError('响应没有可读的数据流')
   const decoder = new TextDecoder()
+  const signal = options?.signal
+  const timeoutMs = options?.timeoutMs ?? REQUEST_TIMEOUT_MS
   let buffer = ''
+  let timedOut = false
+  let idleTimer: ReturnType<typeof setTimeout> | null = null
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-
-    // SSE 事件以换行分隔；保留最后一个不完整片段
-    let newlineIndex: number
-    while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
-      const line = buffer.slice(0, newlineIndex).replace(/\r$/, '')
-      buffer = buffer.slice(newlineIndex + 1)
-      if (line.startsWith('data: ')) {
-        onData(line.slice(6))
-      }
-    }
+  const cancelReader = (): void => {
+    void reader.cancel().catch(() => {
+      /* ignore cancel race */
+    })
   }
-  // 处理没有以换行结尾的最后一个事件
-  const tail = buffer.trim()
-  if (tail.startsWith('data: ')) onData(tail.slice(6))
+  const onAbort = (): void => {
+    cancelReader()
+  }
+  const resetIdleTimer = (): void => {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      timedOut = true
+      cancelReader()
+    }, timeoutMs)
+  }
+
+  if (signal) {
+    if (signal.aborted) {
+      cancelReader()
+      reader.releaseLock()
+      throw describeAbortError(signal, timeoutMs)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  }
+
+  try {
+    while (true) {
+      resetIdleTimer()
+      const { done, value } = await reader.read()
+      if (idleTimer) {
+        clearTimeout(idleTimer)
+        idleTimer = null
+      }
+      if (timedOut) throw describeAbortError(undefined, timeoutMs)
+      if (signal?.aborted) throw describeAbortError(signal, timeoutMs)
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+
+      // SSE 事件以换行分隔；游标推进，循环结束后只切一次
+      let cursor = 0
+      let newlineIndex: number
+      while ((newlineIndex = buffer.indexOf('\n', cursor)) !== -1) {
+        const end = newlineIndex > cursor && buffer.charCodeAt(newlineIndex - 1) === 13 ? newlineIndex - 1 : newlineIndex
+        const line = buffer.slice(cursor, end)
+        cursor = newlineIndex + 1
+        const payload = extractSseData(line)
+        if (payload !== null) {
+          onData(payload)
+        }
+      }
+      if (cursor > 0) buffer = buffer.slice(cursor)
+    }
+    buffer += decoder.decode()
+    // 处理没有以换行结尾的最后一个事件
+    const tail = buffer.trim()
+    const tailPayload = extractSseData(tail)
+    if (tailPayload !== null) onData(tailPayload)
+  } catch (error) {
+    if (timedOut) throw describeAbortError(undefined, timeoutMs)
+    if (signal?.aborted || isAbortError(error)) throw describeAbortError(signal, timeoutMs)
+    throw error
+  } finally {
+    if (idleTimer) clearTimeout(idleTimer)
+    signal?.removeEventListener('abort', onAbort)
+    reader.releaseLock()
+  }
 }
 
 /* ==========================================================================
@@ -290,8 +353,10 @@ export function formatCacheUsage(usage: unknown, label = 'unknown'): string | nu
     details && typeof details === 'object'
       ? Number((details as Record<string, unknown>).cached_tokens ?? 0)
       : 0
-  const hitTokens = Number(record.prompt_cache_hit_tokens ?? cached ?? 0)
+  const rawHit = record.prompt_cache_hit_tokens
+  const hitTokens = Number(rawHit !== undefined && rawHit !== null ? rawHit : cached)
   const totalPromptTokens = Number(record.prompt_tokens ?? 0)
+  if (!Number.isFinite(hitTokens) || hitTokens < 0) return null
   if (!Number.isFinite(totalPromptTokens) || totalPromptTokens <= 0) return null
   const hitRate = ((hitTokens / totalPromptTokens) * 100).toFixed(1)
   const dynamicTokens = Math.max(0, totalPromptTokens - hitTokens)
@@ -341,22 +406,26 @@ async function streamOpenAICompatible(options: StreamOptions): Promise<string> {
   let full = ''
   let usage: unknown = null
   let truncated = false
-  await consumeSSE(response, (payload) => {
-    if (payload === '[DONE]') return
-    try {
-      const json = JSON.parse(payload)
-      if (json?.usage) usage = json.usage
-      // 截断只出现一次、且通常在最后一个带内容的 chunk 上，重复置位无副作用
-      if (json?.choices?.[0]?.finish_reason === 'length') truncated = true
-      const token = json?.choices?.[0]?.delta?.content
-      if (typeof token === 'string' && token) {
-        full += token
-        onToken(token)
+  await consumeSSE(
+    response,
+    (payload) => {
+      if (payload === '[DONE]') return
+      try {
+        const json = JSON.parse(payload)
+        if (json?.usage) usage = json.usage
+        // 截断只出现一次、且通常在最后一个带内容的 chunk 上，重复置位无副作用
+        if (json?.choices?.[0]?.finish_reason === 'length') truncated = true
+        const token = json?.choices?.[0]?.delta?.content
+        if (typeof token === 'string' && token) {
+          full += token
+          onToken(token)
+        }
+      } catch {
+        /* 忽略心跳等非 JSON 行 */
       }
-    } catch {
-      /* 忽略心跳等非 JSON 行 */
-    }
-  })
+    },
+    { signal, timeoutMs: options.timeoutMs }
+  )
 
   const usageLabel = options.cacheLabel ?? config.provider
   const cacheLine = formatCacheUsage(usage, usageLabel)
@@ -421,29 +490,33 @@ async function streamClaude(options: StreamOptions): Promise<string> {
   const asRecord = (value: unknown): Record<string, unknown> | null =>
     typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null
 
-  await consumeSSE(response, (payload) => {
-    try {
-      const json = JSON.parse(payload)
-      if (json?.type === 'message_start') {
-        const startUsage = asRecord(json?.message?.usage)
-        if (startUsage) usageRaw = { ...startUsage }
-      } else if (json?.type === 'message_delta') {
-        const deltaUsage = asRecord(json?.usage)
-        if (deltaUsage) usageRaw = { ...(usageRaw ?? {}), ...deltaUsage }
-        // Anthropic 把停止原因放在 message_delta 的 delta 里：'max_tokens' 即被 max_tokens 砍断
-        if (json?.delta?.stop_reason === 'max_tokens') truncated = true
+  await consumeSSE(
+    response,
+    (payload) => {
+      try {
+        const json = JSON.parse(payload)
+        if (json?.type === 'message_start') {
+          const startUsage = asRecord(json?.message?.usage)
+          if (startUsage) usageRaw = { ...startUsage }
+        } else if (json?.type === 'message_delta') {
+          const deltaUsage = asRecord(json?.usage)
+          if (deltaUsage) usageRaw = { ...(usageRaw ?? {}), ...deltaUsage }
+          // Anthropic 把停止原因放在 message_delta 的 delta 里：'max_tokens' 即被 max_tokens 砍断
+          if (json?.delta?.stop_reason === 'max_tokens') truncated = true
+        }
+        if (json?.type === 'content_block_delta' && typeof json?.delta?.text === 'string') {
+          full += json.delta.text
+          onToken(json.delta.text)
+        } else if (json?.type === 'message_delta' && typeof json?.delta?.text === 'string') {
+          full += json.delta.text
+          onToken(json.delta.text)
+        }
+      } catch {
+        /* ignore */
       }
-      if (json?.type === 'content_block_delta' && typeof json?.delta?.text === 'string') {
-        full += json.delta.text
-        onToken(json.delta.text)
-      } else if (json?.type === 'message_delta' && typeof json?.delta?.text === 'string') {
-        full += json.delta.text
-        onToken(json.delta.text)
-      }
-    } catch {
-      /* ignore */
-    }
-  })
+    },
+    { signal, timeoutMs: options.timeoutMs }
+  )
   emitUsage(parseAnthropicUsage(usageRaw), options.cacheLabel ?? 'claude', options.onUsage)
 
   const text = full.trim()
@@ -463,12 +536,16 @@ async function streamGemini(options: StreamOptions): Promise<string> {
     parts.unshift({ inline_data: { mime_type: image.mimeType, data: image.base64 } })
   }
 
-  const url = `${base}/models/${config.model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(config.apiKey)}`
+  // 密钥通过请求头传递，避免出现在 URL query 中泄露到日志或错误栈
+  const url = `${base}/models/${config.model}:streamGenerateContent?alt=sse`
   const response = await fetchWithTimeout(
     url,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': config.apiKey
+      },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: 'user', parts }],
@@ -486,32 +563,36 @@ async function streamGemini(options: StreamOptions): Promise<string> {
   let truncated = false
   /** Gemini 的用量在 `usageMetadata` 里，每个 chunk 都可能带，取最后一个即为累计值 */
   let usageRaw: Record<string, unknown> | null = null
-  await consumeSSE(response, (payload) => {
-    try {
-      const json = JSON.parse(payload)
-      if (json?.usageMetadata && typeof json.usageMetadata === 'object') {
-        usageRaw = json.usageMetadata as Record<string, unknown>
+  await consumeSSE(
+    response,
+    (payload) => {
+      try {
+        const json = JSON.parse(payload)
+        if (json?.usageMetadata && typeof json.usageMetadata === 'object') {
+          usageRaw = json.usageMetadata as Record<string, unknown>
+        }
+        // MAX_TOKENS 是 Gemini 的截断信号，正常结束是 STOP
+        if (json?.candidates?.[0]?.finishReason === 'MAX_TOKENS') truncated = true
+        // 一个候选的文本可能被拆进多个 parts，只取 parts[0] 会**静默丢字**；
+        // 这里把该候选的所有 part 文本拼起来。
+        const parts = json?.candidates?.[0]?.content?.parts
+        const text = Array.isArray(parts)
+          ? parts
+              .map((part: { text?: unknown }) =>
+                typeof part?.text === 'string' ? part.text : ''
+              )
+              .join('')
+          : ''
+        if (text) {
+          full += text
+          onToken(text)
+        }
+      } catch {
+        /* ignore */
       }
-      // MAX_TOKENS 是 Gemini 的截断信号，正常结束是 STOP
-      if (json?.candidates?.[0]?.finishReason === 'MAX_TOKENS') truncated = true
-      // 一个候选的文本可能被拆进多个 parts，只取 parts[0] 会**静默丢字**；
-      // 这里把该候选的所有 part 文本拼起来。
-      const parts = json?.candidates?.[0]?.content?.parts
-      const text = Array.isArray(parts)
-        ? parts
-            .map((part: { text?: unknown }) =>
-              typeof part?.text === 'string' ? part.text : ''
-            )
-            .join('')
-        : ''
-      if (text) {
-        full += text
-        onToken(text)
-      }
-    } catch {
-      /* ignore */
-    }
-  })
+    },
+    { signal, timeoutMs: options.timeoutMs }
+  )
   emitUsage(parseGeminiUsage(usageRaw), options.cacheLabel ?? 'gemini', options.onUsage)
 
   const result = full.trim()

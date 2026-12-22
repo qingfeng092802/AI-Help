@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { writeFileAtomicSync } from './atomicWrite'
 
 /**
  * 迁移数据目录的内容。
@@ -21,19 +22,30 @@ import path from 'path'
 export function migrateDataDir(oldDir: string, newDir: string): void {
   const fromDir = path.resolve(oldDir)
   const toDir = path.resolve(newDir)
-  if (fromDir === toDir) return
+  const rel = path.relative(fromDir, toDir)
+  if (rel === '') return
+  // 目标目录落在源目录内部会导致递归复制或污染源目录
+  if (!rel.startsWith('..') && !path.isAbsolute(rel)) {
+    throw new Error('新数据目录不能位于原数据目录内部')
+  }
 
   // 1) 数据文件
   const fromJson = path.join(fromDir, 'interview-assistant.json')
   const toJson = path.join(toDir, 'interview-assistant.json')
   if (fs.existsSync(fromJson)) {
     fs.mkdirSync(toDir, { recursive: true })
-    // 目标目录里已有会话库时，先留一份 .bak：用户可能误选了另一个已有数据目录，
-    // 直接覆盖会把那边的历史会话不可逆地冲掉。
+    // 目标目录里已有会话库时，留唯一带时间戳的 .bak：不覆盖已有备份（含同毫秒连调）
     if (fs.existsSync(toJson)) {
-      fs.copyFileSync(toJson, `${toJson}.bak`)
+      const stamp = Date.now()
+      let bak = `${toJson}.bak-${stamp}`
+      let seq = 1
+      while (fs.existsSync(bak)) {
+        bak = `${toJson}.bak-${stamp}-${seq}`
+        seq += 1
+      }
+      fs.copyFileSync(toJson, bak)
     }
-    fs.copyFileSync(fromJson, toJson)
+    writeFileAtomicSync(toJson, fs.readFileSync(fromJson))
   }
 
   // 2) 截图目录（合并式：force=false 表示不覆盖已存在的文件）

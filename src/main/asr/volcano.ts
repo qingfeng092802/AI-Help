@@ -1,6 +1,15 @@
+import { logger } from '../logger'
 import { describeHandshakeFailure } from './volcanoMessages'
 import WebSocket from 'ws'
-import { gzipSync, gunzipSync, inflateSync } from 'zlib'
+import { promisify } from 'util'
+import { gunzip, gzip, gzipSync, inflate } from 'zlib'
+
+const gzipAsync = promisify(gzip)
+const gunzipAsync = promisify(gunzip)
+const inflateAsync = promisify(inflate)
+/** 结束包空负载预压缩常量，避免 stop() 再次触发同步 gzipSync */
+const EMPTY_GZIP = gzipSync(Buffer.alloc(0))
+const MAX_PENDING_SEND_FRAMES = 8
 import { buildRequestContext } from '../../shared/hotwords'
 import type { AudioSource, VolcanoASRConfig } from '../../shared/types'
 
@@ -27,6 +36,10 @@ const MSG_ERROR_RESPONSE = 0x0f
 const FLAG_POSITIVE_SEQUENCE = 0x01
 const FLAG_LAST_WITHOUT_SEQUENCE = 0x02
 const FLAG_NEGATIVE_SEQUENCE = 0x03
+const FLAG_EVENT = 0x04
+
+const HANDSHAKE_BODY_MAX_BYTES = 4096
+const DROP_LOG_INTERVAL_MS = 5000
 
 const SERIALIZATION_JSON = 0x01
 const SERIALIZATION_NONE = 0x00
@@ -70,16 +83,16 @@ function int32BE(buffer: Buffer, offset: number): number {
   return buffer.readInt32BE(offset)
 }
 
-/** 解压：先按 gzip 解，失败再按 zlib 解（对应原版 MAX_WBITS+32 的兼容行为） */
-function decompress(data: Buffer): Buffer {
-  if (data.length === 0) return data
+/** 异步解压：先按 gzip 解，失败再按 zlib 解（在 libuv 线程池运行，不阻塞主事件循环） */
+async function decompressAsync(data: Buffer): Promise<{ buffer: Buffer; ok: boolean }> {
+  if (data.length === 0) return { buffer: data, ok: true }
   try {
-    return gunzipSync(data)
+    return { buffer: await gunzipAsync(data), ok: true }
   } catch {
     try {
-      return inflateSync(data, { windowBits: 47 })
+      return { buffer: await inflateAsync(data, { windowBits: 47 }), ok: true }
     } catch {
-      return data
+      return { buffer: data, ok: false }
     }
   }
 }
@@ -93,27 +106,24 @@ interface FrameOptions {
   payload: Buffer
 }
 
-/** 构造 V3 协议帧 —— 对应原版 `buildFrame` */
+/** 构造 V3 协议帧 —— 单次分配避免每帧 6 次小 Buffer + concat 开销 */
 function buildFrame(options: FrameOptions): Buffer {
   const { messageType, flags, serialization, compression, sequence, payload } = options
-  const headerParts: Buffer[] = []
-
-  headerParts.push(Buffer.from([(PROTOCOL_VERSION << 4) | DEFAULT_HEADER_SIZE_WORDS]))
-  headerParts.push(Buffer.from([(messageType << 4) | flags]))
-  headerParts.push(Buffer.from([(serialization << 4) | compression]))
-  headerParts.push(Buffer.from([0x00]))
-
-  if (sequence !== undefined) {
-    const seqBuffer = Buffer.alloc(4)
-    seqBuffer.writeInt32BE(sequence, 0)
-    headerParts.push(seqBuffer)
+  const hasSeq = sequence !== undefined
+  const headerLen = hasSeq ? 12 : 8
+  const frame = Buffer.allocUnsafe(headerLen + payload.length)
+  frame[0] = (PROTOCOL_VERSION << 4) | DEFAULT_HEADER_SIZE_WORDS
+  frame[1] = (messageType << 4) | flags
+  frame[2] = (serialization << 4) | compression
+  frame[3] = 0x00
+  let offset = 4
+  if (hasSeq) {
+    frame.writeInt32BE(sequence, offset)
+    offset += 4
   }
-
-  const sizeBuffer = Buffer.alloc(4)
-  sizeBuffer.writeInt32BE(payload.length, 0)
-  headerParts.push(sizeBuffer)
-
-  return Buffer.concat([...headerParts, payload])
+  frame.writeInt32BE(payload.length, offset)
+  payload.copy(frame, offset + 4)
+  return frame
 }
 
 /* ---------------------------- 引擎 ---------------------------- */
@@ -171,6 +181,17 @@ export class VolcanoASREngine {
   private handshakeBodyPending = false
   /** 握手失败是否已经报过一次，防止 error/close/unexpected-response 三路重复报错 */
   private handshakeReported = false
+  private droppedFrames = 0
+  private lastDropLogAt = 0
+  private lastDecompressWarnAt = 0
+  /** 异步压缩发送保序链：cleanup/stop 自增 sendEpoch 即作废未发出旧帧 */
+  private sendEpoch = 0
+  private pendingSendFrames = 0
+  private sendChain: Promise<void> = Promise.resolve()
+  /** 异步解压收包保序链：无压缩且队列空闲时同步直通，零多余微任务延迟 */
+  private recvEpoch = 0
+  private recvBusy = false
+  private recvChain: Promise<void> = Promise.resolve()
 
   /** 音频源类型，仅用于文案区分（系统音频/麦克风） */
   audioSource: AudioSource = 'microphone'
@@ -265,7 +286,15 @@ export class VolcanoASREngine {
 
       socket.on('open', async () => {
         clearTimeout(openTimer)
+        if (this.closedByUser || this.socket !== socket) {
+          finish(false)
+          return
+        }
         const ok = await this.sendFullClientRequest()
+        if (this.closedByUser || this.socket !== socket) {
+          finish(false)
+          return
+        }
         if (!ok) {
           this.cleanup()
           finish(false)
@@ -298,13 +327,29 @@ export class VolcanoASREngine {
         // （形如 `load grant: requested grant not found in SaaS storage`），
         // 不读的话用户永远只看到一个没有信息量的 401。
         this.handshakeBodyPending = true
-        let body = ''
+        const chunks: Buffer[] = []
+        let totalBytes = 0
+        const readBody = (): string | null =>
+          chunks.length > 0
+            ? Buffer.concat(chunks).toString('utf-8').trim().slice(0, 300) || null
+            : null
+        const fallbackTimer = setTimeout(() => {
+          this.handshakeBodyPending = false
+          this.handshakeBody = readBody()
+          this.reportHandshakeFailure()
+          this.releaseRejectedSocket(socket)
+        }, 400)
         res.on('data', (chunk: Buffer) => {
-          body += chunk.toString()
+          if (totalBytes >= HANDSHAKE_BODY_MAX_BYTES) return
+          const remain = HANDSHAKE_BODY_MAX_BYTES - totalBytes
+          const slice = chunk.byteLength > remain ? chunk.subarray(0, remain) : chunk
+          chunks.push(slice)
+          totalBytes += slice.byteLength
         })
         res.on('end', () => {
+          clearTimeout(fallbackTimer)
           this.handshakeBodyPending = false
-          this.handshakeBody = body.trim().slice(0, 300) || null
+          this.handshakeBody = readBody()
           this.reportHandshakeFailure()
           this.releaseRejectedSocket(socket)
         })
@@ -313,12 +358,6 @@ export class VolcanoASREngine {
         res.on('aborted', () => { /* 交给兜底定时器 */ })
         res.on('error', () => { /* 交给兜底定时器 */ })
         res.resume()
-        // 兜底：响应体异常结束时也要保证有报错出去（此时用已读到的部分）
-        setTimeout(() => {
-          this.handshakeBodyPending = false
-          this.reportHandshakeFailure()
-          this.releaseRejectedSocket(socket)
-        }, 400)
         finish(false)
       })
 
@@ -447,7 +486,10 @@ export class VolcanoASREngine {
       request
     }
 
-    const payload = gzipSync(Buffer.from(JSON.stringify(payloadObject), 'utf-8'))
+    const payload = await gzipAsync(Buffer.from(JSON.stringify(payloadObject), 'utf-8'))
+    if (this.closedByUser || !this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      return false
+    }
     this.sequenceNumber += 1
     const frame = buildFrame({
       messageType: MSG_FULL_CLIENT_REQUEST,
@@ -483,23 +525,73 @@ export class VolcanoASREngine {
 
   /**
    * 发送一块 16k / 单声道 / PCM16 音频。
-   * 对应原版 `sendAudioChunk`。
+   * 若底层 WebSocket 写缓冲积压超过 256KB（弱网/拥塞），主动丢弃过时实时帧防止内存膨胀与延迟雪崩。
+   */
+  private recordDroppedFrame(detail: string): void {
+    this.droppedFrames += 1
+    const now = Date.now()
+    if (now - this.lastDropLogAt >= DROP_LOG_INTERVAL_MS) {
+      this.lastDropLogAt = now
+      logger.warn(`[volcano] ${detail}，已丢弃 ${this.droppedFrames} 帧实时音频`)
+      this.droppedFrames = 0
+    }
+  }
+
+  /**
+   * 发送一块 16k / 单声道 / PCM16 音频。
+   * 压缩在 libuv 线程池异步完成，并通过单连接 Promise 队列严格保序与递增 seq；
+   * 若底层写缓冲 > 256KB 或在途压缩帧 >= 8，主动丢弃过时帧防内存膨胀。
    */
   sendAudio(pcm: Buffer): void {
     if (!this.connected || !this.socket || this.socket.readyState !== WebSocket.OPEN) return
-    this.sequenceNumber += 1
-    const frame = buildFrame({
-      messageType: MSG_AUDIO_ONLY_REQUEST,
-      flags: FLAG_POSITIVE_SEQUENCE,
-      serialization: SERIALIZATION_NONE,
-      compression: COMPRESSION_GZIP,
-      sequence: this.sequenceNumber,
-      payload: gzipSync(pcm)
-    })
-    this.hasSentAudio = true
-    this.socket.send(frame, () => {
-      /* 音频帧不等待回执 */
-    })
+    if (this.socket.bufferedAmount > 256 * 1024) {
+      this.recordDroppedFrame(`写缓冲积压(${this.socket.bufferedAmount}B)`)
+      return
+    }
+    if (this.pendingSendFrames >= MAX_PENDING_SEND_FRAMES) {
+      this.recordDroppedFrame(`异步压缩队列已满(${this.pendingSendFrames})`)
+      return
+    }
+
+    const epoch = this.sendEpoch
+    const snapshot = Buffer.from(pcm)
+    this.pendingSendFrames += 1
+    this.sendChain = this.sendChain
+      .then(async () => {
+        if (epoch !== this.sendEpoch || !this.connected || !this.socket) return
+        const payload = await gzipAsync(snapshot)
+        if (
+          epoch !== this.sendEpoch ||
+          !this.connected ||
+          !this.socket ||
+          this.socket.readyState !== WebSocket.OPEN
+        ) {
+          return
+        }
+        this.sequenceNumber += 1
+        const frame = buildFrame({
+          messageType: MSG_AUDIO_ONLY_REQUEST,
+          flags: FLAG_POSITIVE_SEQUENCE,
+          serialization: SERIALIZATION_NONE,
+          compression: COMPRESSION_GZIP,
+          sequence: this.sequenceNumber,
+          payload
+        })
+        this.hasSentAudio = true
+        this.socket.send(frame, () => {
+          /* 音频帧不等待回执 */
+        })
+      })
+      .catch((error) => {
+        if (epoch === this.sendEpoch) {
+          logger.warn('[volcano] 异步音频压缩/发送失败:', error)
+        }
+      })
+      .finally(() => {
+        if (epoch === this.sendEpoch && this.pendingSendFrames > 0) {
+          this.pendingSendFrames -= 1
+        }
+      })
   }
 
   /**
@@ -533,9 +625,9 @@ export class VolcanoASREngine {
       let payloadSizeOffset = headerSize
 
       // V3 的 flags 是位域而非枚举：一个响应可以同时带序列号和事件（例如 0x05）。
-      // 若只把 0x01/0x03 当作「有序列号」，负载边界会错位，识别结果会被静默丢弃。
+      // 0x01 覆盖正/负序列号（0x01/0x03），0x04 表示附带事件字段。
       if ((flags & FLAG_POSITIVE_SEQUENCE) !== 0) payloadSizeOffset += 4
-      if ((flags & 0x04) !== 0) payloadSizeOffset += 4
+      if ((flags & FLAG_EVENT) !== 0) payloadSizeOffset += 4
 
       const payloadOffset = payloadSizeOffset + 4
       if (data.length < payloadOffset) return
@@ -553,7 +645,44 @@ export class VolcanoASREngine {
     }
 
     const responseCompression = data.length > 2 ? data[2] & 0x0f : COMPRESSION_NONE
-    const decoded = responseCompression === COMPRESSION_GZIP ? decompress(payload) : payload
+    if (responseCompression !== COMPRESSION_GZIP && !this.recvBusy) {
+      this.processDecodedPayload(payload, isLastPackageFromHeader, true)
+      return
+    }
+
+    const epoch = this.recvEpoch
+    this.recvBusy = true
+    this.recvChain = this.recvChain
+      .then(async () => {
+        if (epoch !== this.recvEpoch) return
+        if (responseCompression === COMPRESSION_GZIP) {
+          const result = await decompressAsync(payload)
+          if (epoch !== this.recvEpoch) return
+          this.processDecodedPayload(result.buffer, isLastPackageFromHeader, result.ok)
+        } else {
+          this.processDecodedPayload(payload, isLastPackageFromHeader, true)
+        }
+      })
+      .catch(() => {
+        /* 异常已在 processDecodedPayload 内部处理 */
+      })
+      .finally(() => {
+        if (epoch === this.recvEpoch) this.recvBusy = false
+      })
+  }
+
+  private processDecodedPayload(
+    decoded: Buffer,
+    isLastPackageFromHeader: boolean,
+    decompressOk: boolean
+  ): void {
+    if (!decompressOk) {
+      const now = Date.now()
+      if (now - this.lastDecompressWarnAt >= DROP_LOG_INTERVAL_MS) {
+        this.lastDecompressWarnAt = now
+        logger.warn('[volcano] gzip 响应解压失败，尝试按原文解析')
+      }
+    }
 
     let rootJSON: Record<string, unknown>
     try {
@@ -584,6 +713,10 @@ export class VolcanoASREngine {
 
     // 服务端 VAD：逐个吐出已定稿（definite: true）的分句
     const utterances = this.responseUtterances(json)
+    // 服务端若重置/裁剪了历史 utterances，复位游标避免后续定稿被永久吞掉
+    if (utterances.length < this.lastDefiniteIndex) {
+      this.lastDefiniteIndex = 0
+    }
     if (utterances.length > 0) {
       for (let i = this.lastDefiniteIndex; i < utterances.length; i += 1) {
         const utterance = utterances[i]
@@ -687,6 +820,12 @@ export class VolcanoASREngine {
 
   cleanup(): void {
     this.closedByUser = true
+    this.sendEpoch += 1
+    this.pendingSendFrames = 0
+    this.sendChain = Promise.resolve()
+    this.recvEpoch += 1
+    this.recvBusy = false
+    this.recvChain = Promise.resolve()
     if (this.socket) {
       try {
         if (this.socket.readyState === WebSocket.OPEN) {
@@ -705,8 +844,9 @@ export class VolcanoASREngine {
     this.lastDefiniteIndex = 0
   }
 
-  /** 正常结束：先发一个负序列号包告诉服务端音频结束，再关闭 */
+  /** 正常结束：立即作废在途未发帧，用预压缩空包发负序列号通知结束，再关闭 */
   stop(): void {
+    this.sendEpoch += 1
     if (this.connected && this.socket && this.socket.readyState === WebSocket.OPEN && this.hasSentAudio) {
       this.sequenceNumber += 1
       const frame = buildFrame({
@@ -715,7 +855,7 @@ export class VolcanoASREngine {
         serialization: SERIALIZATION_NONE,
         compression: COMPRESSION_GZIP,
         sequence: -this.sequenceNumber,
-        payload: gzipSync(Buffer.alloc(0))
+        payload: EMPTY_GZIP
       })
       try {
         this.socket.send(frame)

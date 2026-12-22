@@ -29,18 +29,17 @@ export default function ShortcutsApp(): JSX.Element {
   useEffect(() => {
     void load()
     // 主进程每次显示这个窗口都会发一次 refresh：改了截图键/语音键立刻反映，
-    // 不用重启也不用关窗重开。
-    window.api.on('shortcuts:refresh', () => {
+    // 不用重启也不用关窗重开；subscribe 精确移除自身 listener，修复主题切换时的监听泄漏。
+    const unsubRefresh = window.api.subscribe('shortcuts:refresh', () => {
       void load()
     })
-    window.api.on('settings:changed', () => {
+    const unsubSettings = window.api.subscribe('settings:changed', () => {
       void load()
     })
     const unwatch = watchSystemTheme(() => settings?.theme)
     return () => {
-      window.api.off('shortcuts:refresh')
-      // 不 off('settings:changed')：那个通道可能还有别的订阅者（如更新提示），
-      // 这里只是本窗口的清理，removeAllListeners 会连带清掉别人的监听。
+      unsubRefresh()
+      unsubSettings()
       unwatch()
     }
   }, [load, settings?.theme])

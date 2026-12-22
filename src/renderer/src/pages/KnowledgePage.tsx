@@ -238,20 +238,20 @@ export default function KnowledgePage(): JSX.Element {
   }
 
   return (
-    <div className="grid h-full grid-cols-[280px_minmax(0,1fr)_minmax(0,420px)]">
+    <div className="grid h-full grid-cols-[248px_minmax(0,1fr)_minmax(0,440px)]">
       {/* 知识库列表 */}
-      <div className="flex min-h-0 flex-col border-r border-app-border/[0.06] p-5">
+      <div className="flex min-h-0 flex-col border-r border-app-border/[0.07] bg-app-surface/40 p-4">
         <div className="mb-3 flex items-center justify-between px-1">
-          <span className="text-sm font-semibold">知识库</span>
+          <span className="text-[13px] font-semibold text-app-text">知识库</span>
           <button
             type="button"
-            className="rounded-lg px-2 py-1 text-xs text-accent hover:bg-accent/10"
+            className="rounded-md px-2 py-1 text-xs font-medium text-app-muted transition-colors duration-150 hover:bg-app-surface-2 hover:text-app-text"
             onClick={createKnowledgeBase}
           >
             + 新建
           </button>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {knowledgeBases.map((kb) => (
             <button
               key={kb.id}
@@ -260,25 +260,25 @@ export default function KnowledgePage(): JSX.Element {
                 setSelectedId(kb.id)
                 setSelectedEntryId(null)
               }}
-              className={`rounded-2xl border px-3.5 py-3 text-left transition-colors ${
+              className={`rounded-lg px-3 py-2.5 text-left transition-colors duration-150 ${
                 kb.id === selectedId
-                  ? 'border-accent/45 bg-accent/10'
-                  : 'border-transparent bg-app-border/[0.03] hover:bg-app-surface-2'
+                  ? 'bg-app-surface-2 text-app-text'
+                  : 'text-app-muted hover:bg-app-surface-2/50 hover:text-app-text'
               }`}
             >
               <span className="flex items-center gap-1.5">
-                <span className="block min-w-0 truncate text-sm font-medium">{kb.name}</span>
+                <span className="block min-w-0 truncate text-[13px] font-medium">{kb.name}</span>
                 {duplicateNames.has(kb.name.trim()) && (
                   <span
-                    className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] leading-none text-amber-400"
+                    className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] leading-none text-amber-400"
                     title="存在同名知识库。副标题显示创建时间（精确到分钟）以便区分——选错库会让答题检索到另一套资料。"
                   >
                     同名
                   </span>
                 )}
               </span>
-              <span className="mt-0.5 block truncate text-xs text-app-muted">
-                {kb.entries.length} 条 ·{' '}
+              <span className="mt-0.5 block truncate text-[11px] tabular-nums text-app-muted/80">
+                {kb.entries.length} 条，
                 {duplicateNames.has(kb.name.trim())
                   ? new Date(kb.createdAt).toLocaleString('zh-CN', {
                       month: '2-digit',

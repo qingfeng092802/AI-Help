@@ -1,6 +1,9 @@
 import fs from 'fs'
 import path from 'path'
+import { promisify } from 'util'
 import zlib from 'zlib'
+
+const inflateRawAsync = promisify(zlib.inflateRaw)
 
 /**
  * 文档文本提取 —— 对应原版 `Shared/DocumentTextImporter.swift` + `PDFImporter.swift`。
@@ -43,6 +46,7 @@ function readCentralDirectory(buffer: Buffer): ZipEntry[] {
   const entries: ZipEntry[] = []
 
   for (let i = 0; i < entryCount; i += 1) {
+    if (offset + 46 > buffer.length) throw new Error('ZIP 中央目录损坏')
     if (buffer.readUInt32LE(offset) !== 0x02014b50) break
     const compressionMethod = buffer.readUInt16LE(offset + 10)
     const compressedSize = buffer.readUInt32LE(offset + 20)
@@ -50,32 +54,36 @@ function readCentralDirectory(buffer: Buffer): ZipEntry[] {
     const extraLength = buffer.readUInt16LE(offset + 30)
     const commentLength = buffer.readUInt16LE(offset + 32)
     const localHeaderOffset = buffer.readUInt32LE(offset + 42)
+    const nextOffset = offset + 46 + nameLength + extraLength + commentLength
+    if (nextOffset > buffer.length) throw new Error('ZIP 目录项越界')
     const name = buffer.toString('utf-8', offset + 46, offset + 46 + nameLength)
 
     entries.push({ name, compressionMethod, compressedSize, localHeaderOffset })
-    offset += 46 + nameLength + extraLength + commentLength
+    offset = nextOffset
   }
   return entries
 }
 
-function extractZipEntry(buffer: Buffer, entry: ZipEntry): Buffer {
+async function extractZipEntryAsync(buffer: Buffer, entry: ZipEntry): Promise<Buffer> {
   const { localHeaderOffset } = entry
+  if (localHeaderOffset < 0 || localHeaderOffset + 30 > buffer.length) {
+    throw new Error('ZIP 局部头越界')
+  }
   if (buffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
     throw new Error('ZIP 局部头损坏')
   }
   const nameLength = buffer.readUInt16LE(localHeaderOffset + 26)
   const extraLength = buffer.readUInt16LE(localHeaderOffset + 28)
   const dataStart = localHeaderOffset + 30 + nameLength + extraLength
+  if (entry.compressedSize < 0 || dataStart + entry.compressedSize > buffer.length) {
+    throw new Error('ZIP 条目数据越界')
+  }
   const raw = buffer.subarray(dataStart, dataStart + entry.compressedSize)
 
   if (entry.compressionMethod === 0) return raw
   if (entry.compressionMethod === 8) {
-    /**
-     * 必须给解压结果设上限。ZIP 的压缩比可以做到 1000:1 以上，
-     * 一个几百 KB 的 docx 能解出几个 GB —— 主进程直接 OOM，
-     * 用户侧表现为「导入之后应用消失了」，没有任何错误提示。
-     */
-    return zlib.inflateRawSync(raw, { maxOutputLength: MAX_INFLATE_BYTES })
+    // 异步解压 + maxOutputLength 上限，既防压缩炸弹又不阻塞主进程事件循环
+    return inflateRawAsync(raw, { maxOutputLength: MAX_INFLATE_BYTES })
   }
   throw new Error(`不支持的 ZIP 压缩方式: ${entry.compressionMethod}`)
 }
@@ -91,12 +99,12 @@ function decodeXmlEntities(text: string): string {
     .replace(/&amp;/g, '&')
 }
 
-function parseDocx(buffer: Buffer): string {
+async function parseDocx(buffer: Buffer): Promise<string> {
   const entries = readCentralDirectory(buffer)
   const documentEntry = entries.find((entry) => entry.name === 'word/document.xml')
   if (!documentEntry) throw new Error('DOCX 中未找到 word/document.xml')
 
-  const xml = extractZipEntry(buffer, documentEntry).toString('utf-8')
+  const xml = (await extractZipEntryAsync(buffer, documentEntry)).toString('utf-8')
   // 段落结束符转成换行，制表符转成空格，然后剥掉所有标签
   const withBreaks = xml
     .replace(/<w:p[ >]/g, '\n<w:p ')
@@ -210,22 +218,26 @@ export async function extractPdfText(
   const total = document.numPages
   const pages = Math.min(total, Math.max(1, maxPages))
   const collected: string[] = []
-  for (let pageNumber = 1; pageNumber <= pages; pageNumber += 1) {
-    try {
-      const page = await document.getPage(pageNumber)
-      const content = await page.getTextContent()
-      const line = content.items
-        .map((item) => ('str' in item ? item.str : ''))
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-      if (line) collected.push(line)
-    } catch {
-      /**
-       * 单页解析失败不应该让整份简历作废：真实简历里偶尔有嵌了坏字体的页，
-       * pdfjs 会在这一页抛，但其余页是好的。跳过并继续。
-       */
+  try {
+    for (let pageNumber = 1; pageNumber <= pages; pageNumber += 1) {
+      try {
+        const page = await document.getPage(pageNumber)
+        const content = await page.getTextContent()
+        const line = content.items
+          .map((item) => ('str' in item ? item.str : ''))
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+        if (line) collected.push(line)
+      } catch {
+        /**
+         * 单页解析失败不应该让整份简历作废：真实简历里偶尔有嵌了坏字体的页，
+         * pdfjs 会在这一页抛，但其余页是好的。跳过并继续。
+         */
+      }
     }
+  } finally {
+    await document.destroy().catch(() => {})
   }
 
   return {
@@ -236,7 +248,7 @@ export async function extractPdfText(
 }
 
 async function parsePdf(filePath: string): Promise<string> {
-  const data = new Uint8Array(fs.readFileSync(filePath))
+  const data = new Uint8Array(await fs.promises.readFile(filePath))
   const { text } = await extractPdfText(data)
   return text
 }
@@ -274,7 +286,7 @@ export async function extractDocument(filePath: string): Promise<ExtractedDocume
    * 高压缩比的 docx 还能在解压时把主进程 OOM 掉（用户看到的是应用直接消失）。
    * 所以卡在入口，而不是在 6 个分支各加一遍。
    */
-  const size = fs.statSync(filePath).size
+  const size = (await fs.promises.stat(filePath)).size
   if (size > MAX_IMPORT_BYTES) {
     throw new Error(
       `文件过大（${(size / 1024 / 1024).toFixed(1)}MB），上限 ${MAX_IMPORT_BYTES / 1024 / 1024}MB`
@@ -282,27 +294,27 @@ export async function extractDocument(filePath: string): Promise<ExtractedDocume
   }
 
   if (extension === '.docx') {
-    return { text: parseDocx(fs.readFileSync(filePath)), title }
+    return { text: await parseDocx(await fs.promises.readFile(filePath)), title }
   }
   if (extension === '.pdf') {
     return { text: await parsePdf(filePath), title }
   }
   if (extension === '.html' || extension === '.htm') {
-    return { text: stripHtml(fs.readFileSync(filePath, 'utf-8')), title }
+    return { text: stripHtml(await fs.promises.readFile(filePath, 'utf-8')), title }
   }
   if (extension === '.rtf') {
-    return { text: stripRtf(fs.readFileSync(filePath, 'utf-8')), title }
+    return { text: stripRtf(await fs.promises.readFile(filePath, 'utf-8')), title }
   }
   if (extension === '.doc') {
     // 老式 .doc 是二进制复合文档，无法可靠地纯文本解析
     throw new Error('暂不支持旧版 .doc 格式，请另存为 .docx 后重新导入')
   }
   if (TEXT_EXTENSIONS.has(extension)) {
-    return { text: fs.readFileSync(filePath, 'utf-8').trim(), title }
+    return { text: (await fs.promises.readFile(filePath, 'utf-8')).trim(), title }
   }
 
   // 未知扩展名：按 UTF-8 文本尽力读取，含大量不可打印字符则报错
-  const raw = fs.readFileSync(filePath, 'utf-8')
+  const raw = await fs.promises.readFile(filePath, 'utf-8')
   const printable = raw.replace(/[\x00-\x08\x0e-\x1f]/g, '')
   if (printable.length < raw.length * 0.9) {
     throw new Error(`不支持的文件类型: ${extension || '(无扩展名)'}`)

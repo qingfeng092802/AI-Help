@@ -170,7 +170,7 @@ describe('Claude', () => {
 })
 
 describe('Gemini', () => {
-  it('模型与 key 进 query，system 走 systemInstruction', async () => {
+  it('模型进路径、key 走 x-goog-api-key 请求头，system 走 systemInstruction', async () => {
     setTransport(replyWith(GEMINI_SSE))
     await streamResponse(
       config({
@@ -185,8 +185,9 @@ describe('Gemini', () => {
     )
 
     expect(captured?.url).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/models/test-model:streamGenerateContent?alt=sse&key=a%2Bb%2Fc'
+      'https://generativelanguage.googleapis.com/v1beta/models/test-model:streamGenerateContent?alt=sse'
     )
+    expect(headers()['x-goog-api-key']).toBe('a+b/c')
     const json = body()
     expect(json.systemInstruction).toEqual({ parts: [{ text: 'SYS' }] })
     expect(json.generationConfig).toMatchObject({ maxOutputTokens: 600 })

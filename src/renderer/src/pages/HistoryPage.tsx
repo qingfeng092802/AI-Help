@@ -172,10 +172,10 @@ export default function HistoryPage(): JSX.Element {
   }
 
   return (
-    <div className="grid h-full grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid h-full grid-cols-[296px_minmax(0,1fr)]">
       {/* 会话列表 */}
-      <div className="flex min-h-0 flex-col border-r border-app-border/[0.06] p-5">
-        <div className="mb-3 px-1">
+      <div className="flex min-h-0 flex-col border-r border-app-border/[0.07] bg-app-surface/40 p-4">
+        <div className="mb-3">
           <input
             className="input h-9 min-h-0 py-1.5 text-xs"
             placeholder="搜索记录…"
@@ -184,30 +184,30 @@ export default function HistoryPage(): JSX.Element {
           />
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {filtered.map((session) => (
             <button
               key={session.id}
               type="button"
               onClick={() => setSelectedId(session.id)}
-              className={`rounded-2xl border px-3.5 py-3 text-left transition-colors ${
+              className={`rounded-lg px-3 py-2.5 text-left transition-colors duration-150 ${
                 session.id === selected?.id
-                  ? 'border-accent/45 bg-accent/10'
-                  : 'border-transparent bg-app-border/[0.03] hover:bg-app-surface-2'
+                  ? 'bg-app-surface-2 text-app-text'
+                  : 'text-app-muted hover:bg-app-surface-2/50 hover:text-app-text'
               }`}
             >
-              <span className="flex items-start gap-2">
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">
+              <span className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-app-text">
                   {session.title}
                 </span>
-                <span className={session.kind === 'mock' ? 'pill-info' : 'pill-success'}>
+                <span className="shrink-0 text-[11px] font-medium text-app-muted">
                   {session.kind === 'mock' ? '模拟' : '正式'}
                 </span>
               </span>
-              <span className="mt-1 block truncate text-xs text-app-muted">
-                {session.role || '未填写岗位'} · {session.turns.length} 个问题
+              <span className="mt-1 block truncate text-xs tabular-nums text-app-muted">
+                {session.role || '未填写岗位'}，{session.turns.length} 题
               </span>
-              <span className="mt-0.5 block text-[11px] text-app-muted/70">
+              <span className="mt-0.5 block text-[11px] tabular-nums text-app-muted/70">
                 {new Date(session.startedAt).toLocaleString('zh-CN')}
               </span>
             </button>

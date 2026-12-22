@@ -145,13 +145,13 @@ export function createMainWindow(): BrowserWindow {
     minHeight: 620,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: '#0f1115',
+    backgroundColor: '#141413',
     // Windows 上隐藏原生标题栏但保留系统窗口按钮，兼顾观感与可用性
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#0f1115',
-      symbolColor: '#c9d1d9',
-      height: 40
+      color: '#181816',
+      symbolColor: '#a1a09a',
+      height: 36
     },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

@@ -2,6 +2,7 @@ import { logger } from '../logger'
 import { app, safeStorage } from 'electron'
 import fs from 'fs'
 import path from 'path'
+import { writeFileAtomicSync } from './atomicWrite'
 
 /**
  * 凭证存储 —— 对应原 Mac 版的 Apple Keychain（`Shared/KeychainStore.swift`）。
@@ -89,7 +90,7 @@ export class SecretStore {
     }
   }
 
-  private persist(): void {
+  private persist(preEncrypted?: Record<string, string>): boolean {
     try {
       const keys = new Set<string>([...Object.keys(this.rawCache), ...this.dirtyKeys])
       const out: Record<string, string> = {}
@@ -111,7 +112,7 @@ export class SecretStore {
         const value = this.cache[key]
         if (!value) continue
 
-        const encrypted = this.encrypt(value)
+        const encrypted = preEncrypted?.[key] ?? this.encrypt(value)
         if (encrypted === null) {
           logger.error(`[secrets] 加密不可用，${key} 的新值未写入（磁盘上的原密文保留）`)
           this.lastWriteBlocked = true
@@ -121,16 +122,15 @@ export class SecretStore {
         out[key] = encrypted
       }
 
-      fs.mkdirSync(path.dirname(this.filePath), { recursive: true })
-      // 先写临时文件再改名：写一半被中断不会留下半截 JSON
-      const tmp = `${this.filePath}.tmp`
-      fs.writeFileSync(tmp, JSON.stringify(out, null, 2), 'utf-8')
-      fs.renameSync(tmp, this.filePath)
+      // 原子写 + Windows EPERM/EBUSY 回退 + 失败清理临时文件
+      writeFileAtomicSync(this.filePath, JSON.stringify(out, null, 2))
 
       this.rawCache = out
       this.dirtyKeys.clear()
+      return true
     } catch (error) {
       logger.error('[secrets] 写入凭证失败:', error)
+      return false
     }
   }
 
@@ -170,14 +170,37 @@ export class SecretStore {
   }
 
   write(key: string, value: string): void {
+    const hadCache = Object.prototype.hasOwnProperty.call(this.cache, key)
+    const prevValue = this.cache[key]
+    const hadFailed = this.failedKeys.has(key)
+    const hadDirty = this.dirtyKeys.has(key)
+
+    let preEncrypted: Record<string, string> | undefined
     if (value) {
+      // 先确认系统加密可用再改内存，杜绝「界面显示已保存、重启后 Key 丢失」的假成功
+      const encrypted = this.encrypt(value)
+      if (encrypted === null) {
+        logger.error(`[secrets] 加密不可用，${key} 的新值未写入（磁盘上的原密文保留）`)
+        this.lastWriteBlocked = true
+        throw new Error('系统安全存储当前不可用，凭证未保存（原有凭证已保留）')
+      }
+      preEncrypted = { [key]: encrypted }
       this.cache[key] = value
+      this.failedKeys.delete(key)
     } else {
       delete this.cache[key]
       this.failedKeys.delete(key)
     }
+    this.lastWriteBlocked = false
     this.dirtyKeys.add(key)
-    this.persist()
+
+    if (!this.persist(preEncrypted)) {
+      if (hadCache) this.cache[key] = prevValue
+      else delete this.cache[key]
+      if (hadFailed) this.failedKeys.add(key)
+      if (!hadDirty) this.dirtyKeys.delete(key)
+      throw new Error('写入凭证文件失败，原有凭证已保留')
+    }
   }
 
   /** 仅返回是否已配置，绝不把密钥回传渲染进程 */

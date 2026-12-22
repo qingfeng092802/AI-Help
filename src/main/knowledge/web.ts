@@ -17,6 +17,10 @@ const MAX_CONTENT_LENGTH = 40_000
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 const MAX_REDIRECTS = 5
 
+function safeCodePoint(code: number): string {
+  return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
+}
+
 function decodeEntities(text: string): string {
   return text
     .replace(/&nbsp;/g, ' ')
@@ -28,8 +32,9 @@ function decodeEntities(text: string): string {
     .replace(/&mdash;/g, '—')
     .replace(/&ndash;/g, '–')
     .replace(/&hellip;/g, '…')
+    .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex) => safeCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_match, code) => safeCodePoint(Number(code)))
     .replace(/&amp;/g, '&')
-    .replace(/&#(\d+);/g, (_match, code) => String.fromCharCode(Number(code)))
 }
 
 /** 抽取 <title> */
@@ -40,11 +45,10 @@ export function extractTitle(html: string): string {
 
 /** 把 HTML 转成可读正文 */
 export function htmlToText(html: string): string {
-  // 优先取语义化的正文容器，取不到再退回整页
+  // 优先取语义化的正文容器（移除脆弱的嵌套 <div> 懒惰正则），取不到再退回整页
   const candidates = [
     /<article[^>]*>([\s\S]*?)<\/article>/i,
-    /<main[^>]*>([\s\S]*?)<\/main>/i,
-    /<div[^>]+(?:id|class)="[^"]*(?:content|article|post|markdown)[^"]*"[^>]*>([\s\S]*?)<\/div>/i
+    /<main[^>]*>([\s\S]*?)<\/main>/i
   ]
   let body = ''
   for (const pattern of candidates) {
@@ -93,8 +97,15 @@ export interface FetchedPage {
  */
 async function assertResolvesPublic(hostname: string): Promise<void> {
   if (net.isIP(hostname)) return
-  const addresses = await dns.lookup(hostname, { all: true }).catch(() => [])
-  if (addresses.length === 0) return // 解析不了就交给 fetch 去报错
+  let addresses: Array<{ address: string }>
+  try {
+    addresses = await dns.lookup(hostname, { all: true })
+  } catch {
+    throw new Error('无法解析目标域名，请检查网址或网络连接')
+  }
+  if (addresses.length === 0) {
+    throw new Error('无法解析目标域名，请检查网址或网络连接')
+  }
   for (const entry of addresses) {
     if (isBlockedFetchHost(entry.address)) {
       throw new Error('不允许抓取本机或内网地址')
@@ -133,17 +144,41 @@ async function fetchGuarded(
   throw new Error('重定向次数过多')
 }
 
-/** 读取响应体，超过上限直接拒绝（先看 content-length，再兜底看实际长度） */
+/** 流式读取响应体，超过上限立即 cancel（防 Transfer-Encoding: chunked 内存炸弹） */
 async function readLimitedText(response: Response): Promise<string> {
   const declared = Number(response.headers.get('content-length') ?? '0')
-  if (declared > MAX_RESPONSE_BYTES) {
+  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+    void response.body?.cancel().catch(() => {})
     throw new Error('页面体积过大，已跳过')
   }
-  const raw = await response.text()
-  if (raw.length > MAX_RESPONSE_BYTES) {
-    throw new Error('页面体积过大，已跳过')
+  const reader = response.body?.getReader()
+  if (!reader) {
+    const raw = await response.text()
+    if (Buffer.byteLength(raw, 'utf-8') > MAX_RESPONSE_BYTES) {
+      throw new Error('页面体积过大，已跳过')
+    }
+    return raw
   }
-  return raw
+
+  const decoder = new TextDecoder('utf-8', { fatal: false })
+  let totalBytes = 0
+  let text = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      totalBytes += value.byteLength
+      if (totalBytes > MAX_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => {})
+        throw new Error('页面体积过大，已跳过')
+      }
+      text += decoder.decode(value, { stream: true })
+    }
+    text += decoder.decode()
+    return text
+  } finally {
+    reader.releaseLock()
+  }
 }
 
 /** 抓取一个公开网页并抽取正文 */
@@ -188,8 +223,10 @@ export async function fetchUrl(url: string): Promise<FetchedPage> {
   // 先校验一次：非法的目标不必走到 GitHub 分支才发现
   assertPublicHttpUrl(/^https?:\/\//i.test(url) ? url : `https://${url}`)
 
-  const githubMatch = url.match(/^https?:\/\/github\.com\/([^/]+)\/([^/?#]+)\/?$/i)
-  if (githubMatch) {
+  const githubMatch = url.match(/^https?:\/\/github\.com\/([^/?#]+)\/([^/?#]+)\/?$/i)
+  const validSegment = (seg: string): boolean =>
+    /^[A-Za-z0-9._-]+$/.test(seg) && seg !== '.' && seg !== '..'
+  if (githubMatch && validSegment(githubMatch[1]) && validSegment(githubMatch[2])) {
     const [, owner, repo] = githubMatch
     for (const branch of ['main', 'master']) {
       /**

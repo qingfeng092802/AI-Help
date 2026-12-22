@@ -839,14 +839,15 @@ async function main(): Promise<void> {
     fs.writeFileSync(path.join(newDir, 'interview-assistant.json'), targetOld, 'utf-8')
     migrateDataDir(oldDir, newDir)
     const sourceJson = '{"sessions":[],"knowledgeBases":[]}'
-    ok(
-      '覆盖目标数据文件前留了 .bak',
-      fs.existsSync(path.join(newDir, 'interview-assistant.json.bak'))
+    const bakFiles = fs
+      .readdirSync(newDir)
+      .filter((name) => name.startsWith('interview-assistant.json.bak-'))
+      .sort()
+    const hasTargetOld = bakFiles.some(
+      (name) => fs.readFileSync(path.join(newDir, name), 'utf-8') === targetOld
     )
-    ok(
-      '.bak 里是目标目录原来的内容',
-      fs.readFileSync(path.join(newDir, 'interview-assistant.json.bak'), 'utf-8') === targetOld
-    )
+    ok('覆盖目标数据文件前留了带时间戳的 .bak', bakFiles.length >= 1)
+    ok('.bak 里是目标目录原来的内容', hasTargetOld)
     ok(
       '数据文件本身被源目录覆盖',
       fs.readFileSync(path.join(newDir, 'interview-assistant.json'), 'utf-8') === sourceJson
@@ -4701,6 +4702,7 @@ kind: interview-tips
   if (failures.length) {
     console.log('失败项：')
     for (const f of failures) console.log('   - ' + f)
+    process.exitCode = 1
   }
 }
 

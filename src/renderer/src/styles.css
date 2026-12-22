@@ -9,28 +9,30 @@
 
 :root,
 .theme-dark {
-  --app-bg: 11 16 32; /* #0B1020 */
-  --app-surface: 17 24 39; /* #111827 */
-  --app-surface-2: 30 41 59; /* #1E293B */
+  /* Linear 2026 暖石墨暗色体系：去除冷蓝黑与紫蓝霓虹，降低长时间阅读眼疲劳 */
+  --app-bg: 20 20 19; /* #141413 */
+  --app-surface: 28 28 26; /* #1C1C1A */
+  --app-surface-2: 39 39 36; /* #272724 */
   --app-border: 255 255 255;
-  --app-text: 248 250 252; /* #F8FAFC */
-  --app-muted: 148 163 184; /* #94A3B8 */
-  --app-accent: 99 102 241; /* #6366F1 */
-  --app-accent-soft: 79 70 229; /* #4F46E5 */
-  --app-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  --app-text: 242 241 237; /* #F2F1ED */
+  --app-muted: 155 154 148; /* #9B9A94 */
+  --app-accent: 201 138 50; /* #C98A32 克制暖琥珀点缀色 */
+  --app-accent-soft: 176 118 38; /* #B07626 */
+  --app-shadow: 0 20px 44px -16px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   color-scheme: dark;
 }
 
 .theme-light {
-  --app-bg: 248 250 252;
-  --app-surface: 255 255 255;
-  --app-surface-2: 241 245 249;
-  --app-border: 15 23 42;
-  --app-text: 15 23 42;
-  --app-muted: 100 116 139;
-  --app-accent: 99 102 241;
-  --app-accent-soft: 79 70 229;
-  --app-shadow: 0 8px 32px rgba(15, 23, 42, 0.12);
+  /* 温润纸白体系 */
+  --app-bg: 245 244 240; /* #F5F4F0 */
+  --app-surface: 255 255 255; /* #FFFFFF */
+  --app-surface-2: 236 235 230; /* #ECEBE6 */
+  --app-border: 24 24 22;
+  --app-text: 27 26 24; /* #1B1A18 */
+  --app-muted: 110 108 102; /* #6E6C66 */
+  --app-accent: 166 106 24; /* #A66A18 */
+  --app-accent-soft: 140 88 18; /* #8C5812 */
+  --app-shadow: 0 14px 32px -12px rgba(24, 24, 22, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   color-scheme: light;
 }
 
@@ -153,59 +155,59 @@ body.resizing {
    ========================================================================== */
 
 @layer components {
-  /* 卡片 —— DESIGN_SYSTEM「Premium Card」 */
+  /* 卡片 —— Linear 2026 克制桌面容器：极细描边 + 利落圆角，拒绝厚重发光卡片 */
   .card {
-    @apply rounded-[20px] border border-app-border/10 bg-app-surface/80 p-5;
+    @apply rounded-xl border border-app-border/[0.08] bg-app-surface/95 p-5;
     box-shadow: var(--app-shadow);
   }
 
   .card-hover {
-    @apply transition-colors hover:bg-app-surface-2/70;
+    @apply transition-colors duration-150 hover:bg-app-surface-2/70;
   }
 
-  /* 按钮 */
+  /* 按钮 —— Raycast 浅底深字主操作，不用彩色高亮填充 */
   .btn {
-    @apply inline-flex h-[42px] items-center justify-center gap-2 rounded-2xl px-[18px] text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45;
+    @apply inline-flex h-[38px] items-center justify-center gap-2 rounded-[9px] px-4 text-[13px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45;
   }
 
   .btn-primary {
-    @apply btn bg-accent text-white hover:bg-accent-soft;
+    @apply btn bg-app-text text-app-bg hover:opacity-90;
   }
 
   .btn-secondary {
-    @apply btn bg-app-border/10 text-app-text hover:bg-app-surface-2;
+    @apply btn border border-app-border/[0.1] bg-app-surface-2/80 text-app-text hover:bg-app-surface-2;
   }
 
   .btn-ghost {
-    @apply btn bg-transparent text-app-text hover:bg-app-border/10;
+    @apply btn bg-transparent text-app-muted hover:bg-app-border/[0.08] hover:text-app-text;
   }
 
   .btn-danger {
-    @apply btn bg-red-500/15 text-red-400 hover:bg-red-500/25;
+    @apply btn bg-red-500/12 text-red-400 hover:bg-red-500/20;
   }
 
-  /* 输入框 —— DESIGN_SYSTEM「Filled input」 */
+  /* 输入框 */
   .input {
-    @apply min-h-12 w-full rounded-2xl border border-transparent bg-app-border/[0.055] px-3.5 py-3 text-sm text-app-text outline-none transition placeholder:text-app-muted/70 focus:border-accent/40 focus:ring-2 focus:ring-accent/25;
+    @apply min-h-[40px] w-full rounded-[9px] border border-app-border/[0.09] bg-app-surface-2/55 px-3.5 py-2.5 text-sm text-app-text outline-none transition-colors duration-150 placeholder:text-app-muted/65 focus:border-app-border/25;
   }
 
-  /* 字段标签 —— 与设置页 Row / Field 的标题同字号，整站一致 */
+  /* 字段标签 —— 整站一致 */
   .label {
-    @apply mb-2 block text-[15px] font-medium leading-6 text-app-text;
+    @apply mb-2 block text-[14px] font-medium leading-6 text-app-text;
   }
 
-  /* 侧边栏导航项 */
+  /* 侧边栏导航项 —— Linear 紧凑导轨 */
   .nav-item {
-    @apply flex h-[46px] items-center gap-3 rounded-2xl px-3.5 text-sm font-medium text-app-muted transition-colors hover:bg-app-surface-2 data-[active=true]:bg-app-border/[0.075] data-[active=true]:text-app-text;
+    @apply flex h-[36px] items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-app-muted transition-colors duration-150 hover:bg-app-surface-2/70 hover:text-app-text data-[active=true]:bg-app-surface-2 data-[active=true]:text-app-text;
   }
 
   /* 分段控件 */
   .segmented {
-    @apply inline-flex rounded-2xl bg-app-border/[0.055] p-1;
+    @apply inline-flex rounded-[9px] border border-app-border/[0.08] bg-app-border/[0.04] p-0.5;
   }
 
   .segmented-item {
-    @apply h-9 rounded-xl px-4 text-sm font-medium text-app-muted transition-colors data-[active=true]:bg-accent data-[active=true]:text-white;
+    @apply h-8 rounded-[7px] px-3.5 text-[13px] font-medium text-app-muted transition-colors duration-150 hover:text-app-text data-[active=true]:bg-app-surface-2 data-[active=true]:text-app-text data-[active=true]:shadow-sm;
   }
 
   /* 状态徽标 */
@@ -350,9 +352,27 @@ body.resizing {
 .overlay-shell {
   position: relative; /* 让右下角缩放手柄有定位基准 */
   /* 不透明度只作用于面板底色，文字保持不透明，调到多低都还看得清 */
-  background: rgb(var(--app-bg) / var(--overlay-alpha, 0.72));
-  border: 1px solid rgb(var(--app-border) / 0.1);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  background: rgb(var(--app-bg) / var(--overlay-alpha, 0.88));
+  border: 1px solid rgb(var(--app-border) / 0.09);
+  box-shadow:
+    0 24px 52px -14px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+/* 渐进披露：静默时淡化顶栏与底栏控件，悬停或聚焦时恢复 */
+.overlay-toolbar,
+.overlay-panic {
+  opacity: 0.76;
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.overlay-shell:hover .overlay-toolbar,
+.overlay-shell:focus-within .overlay-toolbar,
+.overlay-shell:hover .overlay-panic,
+.overlay-shell:focus-within .overlay-panic {
+  opacity: 1;
 }
 
 /* 提示板不显示滚动条：低可见度时那 10px 的滑块是整块面板上最扎眼的东西，
@@ -375,77 +395,76 @@ body.resizing {
   transition: height 80ms linear;
 }
 
-/* 首句结论：提词器级大字报，1 秒抓到重点 */
+/* 首句结论：提词器级首句加粗，1 秒抓到重点 */
 .overlay-lead {
   margin: 0 0 0.45em;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.45;
   color: rgb(var(--app-text));
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
-/* 正文：**连续段落**，靠浏览器按宽度自然折行。
-   行高 1.9 是提词器场景的硬指标——1.5 在深色半透明底上会让上下两行粘成一片，
-   边念边瞄时极容易看错行。pre-wrap 只保留模型自己写的换行，绝不人为插 <br>。 */
+/* 正文：**连续段落**，靠浏览器按宽度自然折行。 */
 .overlay-body {
   margin: 0;
-  line-height: 1.9;
+  line-height: 1.85;
   letter-spacing: 0.01em;
   white-space: pre-wrap;
   word-break: break-word;
-  color: rgb(var(--app-text) / 0.94);
+  color: rgb(var(--app-text) / 0.93);
 }
 
-/* 胶囊：对比度拉满，数字与专有名词要能被视线瞬间捕捉 */
+/* 克制强调：去除彩色霓虹胶囊，改用字重与极淡中性底色托起数字和术语 */
 .metric-pill {
-  border-radius: 6px;
-  background: rgb(var(--app-accent) / 0.32);
-  color: rgb(224 231 255);
-  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgb(var(--app-border) / 0.08);
+  color: rgb(var(--app-text));
+  padding: 0 5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .term-pill {
-  border-radius: 6px;
-  background: rgb(56 189 248 / 0.24);
-  color: rgb(186 230 253);
-  padding: 1px 6px;
-  font-weight: 600;
+  border-radius: 4px;
+  background: rgb(var(--app-border) / 0.055);
+  border-bottom: 1px solid rgb(var(--app-border) / 0.18);
+  color: rgb(var(--app-text));
+  padding: 0 4px;
+  font-weight: 500;
 }
 
 /* 0ms 垫话器：首字到达前先给一句能开口的话，首字一到淡出 */
 .overlay-filler {
   margin-top: 2px;
   line-height: 1.5;
-  color: rgb(253 224 71 / 0.8);
-  transition: opacity 220ms ease;
+  color: rgb(var(--app-accent) / 0.9);
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .overlay-filler[data-hidden='true'] {
   opacity: 0;
 }
 
-/* Alt+E 极速纠偏输入框：作为 flex 子项压在最上面，不浮在正文之上。
-   浮层会盖住第一行题目，而这一行恰恰是「我现在在答第几题」的唯一线索。
-   打开时窗口被临时改成可聚焦（见 overlay:setInputMode），所以这里用青色描边
-   明确区分于黄色的垫话：这里表达的是「我改口供」。 */
+/* Alt+E 极速纠偏输入框：暖石墨原生条，去除刺眼青色发光 */
 .overlay-override {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px 4px 8px;
-  border-bottom: 1px solid rgb(34 211 238 / 0.35);
-  background: rgb(34 211 238 / 0.1);
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid rgb(var(--app-border) / 0.1);
+  background: rgb(var(--app-surface) / 0.96);
 }
 
 .overlay-override-key {
   flex-shrink: 0;
   padding: 1px 5px;
   border-radius: 5px;
-  border: 1px solid rgb(34 211 238 / 0.4);
-  color: rgb(165 243 252);
+  border: 1px solid rgb(var(--app-border) / 0.12);
+  background: rgb(var(--app-surface-2));
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  color: rgb(var(--app-accent));
+  font-family: 'Cascadia Code', Consolas, Menlo, monospace;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
@@ -455,9 +474,8 @@ body.resizing {
   min-width: 0;
   padding: 2px 4px;
   border: 0;
-  border-bottom: 1px solid rgb(34 211 238 / 0.5);
   background: transparent;
-  color: rgb(236 254 255);
+  color: rgb(var(--app-text));
   font-size: 12px;
   line-height: 1.5;
   outline: none;
@@ -465,18 +483,16 @@ body.resizing {
 }
 
 .overlay-override-input::placeholder {
-  color: rgb(165 243 252 / 0.55);
+  color: rgb(var(--app-muted) / 0.75);
 }
 
-/* 嘴瓢急救：底部四个常驻胶囊，Alt+1..4。
-   作为 flex 子项排在滚动区之后，而不是 absolute 覆盖在上面 ——
-   覆盖会和「跟随尾巴滚动」打架：滚动对齐到容器底边时，最后一行正好被压住
-   （2026-11-11 截图实测，最后一句藏在按钮后面）。右侧留 18px 给缩放手柄。 */
+/* 嘴瓢急救：底部单行物理键帽栏，Alt+1..5。右侧留 18px 给缩放手柄。 */
 .overlay-panic {
   display: flex;
   flex-shrink: 0;
   gap: 4px;
-  padding: 2px 18px 3px 6px;
+  padding: 6px 18px 6px 8px;
+  border-top: 1px solid rgb(var(--app-border) / 0.07);
 }
 
 .overlay-panic button {
@@ -485,29 +501,45 @@ body.resizing {
   min-width: 0;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 2px 4px;
+  gap: 4px;
+  padding: 4px 5px;
   border-radius: 7px;
-  border: 1px solid rgb(var(--app-border) / 0.24);
-  background: rgb(var(--app-bg) / 0.55);
+  border: 1px solid transparent;
+  background: transparent;
   color: rgb(var(--app-muted));
-  font-size: 10px;
-  line-height: 1.4;
+  font-size: 11px;
+  line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   transition:
-    background 120ms ease,
-    color 120ms ease;
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .overlay-panic button:hover {
-  background: rgb(var(--app-accent) / 0.18);
-  color: rgb(var(--app-accent));
+  background: rgb(var(--app-border) / 0.07);
+  border-color: rgb(var(--app-border) / 0.09);
+  color: rgb(var(--app-text));
 }
 
 .overlay-panic-key {
   flex-shrink: 0;
-  opacity: 0.6;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid rgb(var(--app-border) / 0.1);
+  background: rgb(var(--app-surface-2) / 0.85);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.24);
+  font-family: 'Cascadia Code', Consolas, Menlo, monospace;
+  font-size: 10px;
+  color: rgb(var(--app-muted));
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

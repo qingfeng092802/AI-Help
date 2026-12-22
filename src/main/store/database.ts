@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { normalizeAliases } from '../../shared/kbMatch'
+import { writeFileAtomicSync } from './atomicWrite'
 import type {
   ConversationTurn,
   InterviewSession,
@@ -33,8 +34,15 @@ export class Database {
   private data: DatabaseShape = { knowledgeBases: [], sessions: [] }
   private saveTimer: NodeJS.Timeout | null = null
   private dirty = false
+  private writeInFlight = false
+  private writeVersion = 0
+  private committedVersion = 0
+  /** 每次同步 flush 自增，用于废止仍在途中的旧版本 flushAsync */
+  private syncFlushEpoch = 0
+  private asyncFailCount = 0
   /** 本次启动是从「损坏的数据文件」恢复的：此时禁止任何自动落盘 */
   private loadedFromCorrupt = false
+  private recoveryWarning: string | null = null
 
   constructor(dataDir: string) {
     this.dataDir = dataDir
@@ -95,10 +103,17 @@ export class Database {
       if (!fs.existsSync(this.dataPath)) return
       const backup = `${this.dataPath}.corrupt-${Date.now()}`
       fs.renameSync(this.dataPath, backup)
+      this.recoveryWarning = `检测到数据文件损坏，已备份至 ${path.basename(backup)} 并以空库启动`
       logger.warn(`[db] 已把损坏的数据文件备份为 ${backup}`)
     } catch (error) {
+      this.recoveryWarning = '检测到数据文件损坏且备份失败，请手动检查数据目录'
       logger.error('[db] 备份损坏文件失败:', error)
     }
+  }
+
+  /** 若本次启动发生过损坏恢复，返回可读告警文案供界面提示 */
+  getRecoveryWarning(): string | null {
+    return this.recoveryWarning
   }
 
   /** 对应 Swift `ModelContext.seedDefaultsIfNeeded()`：首次运行预置两个知识库 */
@@ -112,7 +127,7 @@ export class Database {
     this.markDirty(true)
   }
 
-  /** 防抖落盘，避免高频写入（流式回答、逐条转写）时反复 IO */
+  /** 防抖异步落盘，避免高频写入（流式回答、逐条转写）阻塞主进程事件循环 */
   private markDirty(internal = false): void {
     /**
      * 数据文件损坏后的恢复态：只允许「用户真的改了数据」触发落盘。
@@ -121,24 +136,103 @@ export class Database {
     if (internal && this.loadedFromCorrupt) return
     this.loadedFromCorrupt = false
     this.dirty = true
+    this.writeVersion += 1
     if (this.saveTimer) clearTimeout(this.saveTimer)
-    this.saveTimer = setTimeout(() => this.flush(), 400)
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null
+      void this.flushAsync()
+    }, 400)
   }
 
-  /** 立即写盘（退出前、切换数据目录前调用） */
+  /** Windows 杀软/索引器瞬时占用目标文件时对 rename 做短暂退避重试 */
+  private async renameAsyncWithRetry(tmp: string, target: string): Promise<void> {
+    const delays = [15, 40, 100]
+    for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+      try {
+        await fs.promises.rename(tmp, target)
+        return
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException)?.code
+        if ((code === 'EPERM' || code === 'EBUSY') && attempt < delays.length) {
+          await new Promise((resolve) => setTimeout(resolve, delays[attempt]))
+          continue
+        }
+        throw error
+      }
+    }
+  }
+
+  /** 串行化异步落盘：不阻塞主线程，且写盘期间若有新改动会自动续写；若期间触发同步 flush 则放弃覆盖 */
+  async flushAsync(): Promise<void> {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer)
+      this.saveTimer = null
+    }
+    if (!this.dirty || this.writeInFlight) return
+    this.writeInFlight = true
+    const version = this.writeVersion
+    const epoch = this.syncFlushEpoch
+    const tmp = `${this.dataPath}.${process.pid}.${version}.tmp`
+    try {
+      await fs.promises.mkdir(path.dirname(this.dataPath), { recursive: true })
+      const payload = JSON.stringify(this.data)
+      await fs.promises.writeFile(tmp, payload, 'utf-8')
+      // 若写入期间发生了同步 flush 或已有更新版本落盘，直接丢弃本次旧快照避免回写覆盖
+      if (epoch !== this.syncFlushEpoch || version < this.committedVersion) {
+        try {
+          await fs.promises.rm(tmp, { force: true })
+        } catch {
+          /* ignore tmp cleanup */
+        }
+        return
+      }
+      await this.renameAsyncWithRetry(tmp, this.dataPath)
+      if (version > this.committedVersion) {
+        this.committedVersion = version
+      }
+      this.asyncFailCount = 0
+      if (this.writeVersion === this.committedVersion) {
+        this.dirty = false
+      }
+    } catch (error) {
+      this.asyncFailCount += 1
+      logger.error('[db] 异步写入数据文件失败:', error)
+      try {
+        await fs.promises.rm(tmp, { force: true })
+      } catch {
+        /* ignore tmp cleanup */
+      }
+    } finally {
+      this.writeInFlight = false
+      if (this.dirty && !this.saveTimer) {
+        const retryMs = this.asyncFailCount >= 3 ? 2000 : 100
+        this.saveTimer = setTimeout(() => {
+          this.saveTimer = null
+          void this.flushAsync()
+        }, retryMs)
+      }
+    }
+  }
+
+  /** 立即同步写盘（退出前、切换数据目录前调用） */
   flush(): void {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer)
       this.saveTimer = null
     }
-    if (!this.dirty) return
+    // 废止任何仍在途中的旧版本 flushAsync
+    this.syncFlushEpoch += 1
+    if (!this.dirty && this.writeVersion === this.committedVersion) return
+    const version = this.writeVersion
     try {
-      fs.mkdirSync(path.dirname(this.dataPath), { recursive: true })
-      // 先写临时文件再改名，避免写入过程中崩溃导致数据文件损坏
-      const tmp = `${this.dataPath}.tmp`
-      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf-8')
-      fs.renameSync(tmp, this.dataPath)
-      this.dirty = false
+      writeFileAtomicSync(this.dataPath, JSON.stringify(this.data))
+      if (version > this.committedVersion) {
+        this.committedVersion = version
+      }
+      this.asyncFailCount = 0
+      if (this.writeVersion === this.committedVersion) {
+        this.dirty = false
+      }
     } catch (error) {
       logger.error('[db] 写入数据文件失败:', error)
     }

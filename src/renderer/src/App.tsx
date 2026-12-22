@@ -28,31 +28,49 @@ export default function App(): JSX.Element {
   }, [loadAll])
 
   useEffect(() => {
-    // 主进程在数据变化时通知界面刷新
-    window.api.on('data:changed', () => {
-      void reloadKnowledgeBases()
-      void reloadSessions()
-    })
-    window.api.on('settings:changed', () => {
-      void reloadSettings()
-    })
-    // 用户按下截图热键时，确保提示板处于显示状态（截图与问答都在提示板里完成）
-    window.api.on('shortcut:screenshot', () => {
-      void window.api.overlay.show().then(() => {
-        useAppStore.getState().setOverlayVisible(true)
+    const unsubscribers = [
+      // 主进程在数据变化时通知界面刷新
+      window.api.subscribe('data:changed', () => {
+        void reloadKnowledgeBases()
+        void reloadSessions()
+      }),
+      window.api.subscribe('settings:changed', () => {
+        void reloadSettings()
+      }),
+      // 用户按下截图热键时，确保提示板处于显示状态（截图与问答都在提示板里完成）
+      window.api.subscribe('shortcut:screenshot', () => {
+        void window.api.overlay.show().then(() => {
+          useAppStore.getState().setOverlayVisible(true)
+        })
       })
-    })
+    ]
+    return () => {
+      for (const unsubscribe of unsubscribers) unsubscribe()
+    }
   }, [reloadKnowledgeBases, reloadSessions, reloadSettings])
 
+  const PAGE_TITLES: Record<string, string> = {
+    setup: '面试准备',
+    mock: '模拟面试',
+    knowledge: '知识库',
+    history: '历史记录',
+    overlay: '提示板',
+    settings: '设置'
+  }
+
   return (
-    <div className="flex h-screen flex-col bg-app-bg">
+    <div className="flex h-screen flex-col bg-app-bg text-app-text">
       {/* 无边框窗口的拖拽区域，高度与 titleBarOverlay 对齐 */}
-      <div className="drag-region h-10 shrink-0 border-b border-app-border/[0.06]" />
+      <div className="drag-region flex h-9 shrink-0 items-center border-b border-app-border/[0.07] bg-app-surface/60 px-4">
+        <span className="text-xs font-medium text-app-muted">
+          Interview Copilot / {PAGE_TITLES[page] ?? page}
+        </span>
+      </div>
 
       <div className="flex min-h-0 flex-1">
         <Sidebar />
         <main
-          className="min-w-0 flex-1 overflow-y-auto"
+          className="min-w-0 flex-1 overflow-y-auto bg-app-bg"
           data-testid="page-root"
           data-page={page}
         >

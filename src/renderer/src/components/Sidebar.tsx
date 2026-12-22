@@ -93,7 +93,9 @@ export default function Sidebar(): JSX.Element {
   useEffect(() => {
     void window.api.overlay.isVisible().then(setOverlayVisible)
     // 用户在提示板上点关闭时，侧边栏的开关状态要跟着变
-    window.api.on('overlay:visibility', (visible) => setOverlayVisible(visible as boolean))
+    return window.api.subscribe('overlay:visibility', (visible) =>
+      setOverlayVisible(visible as boolean)
+    )
   }, [setOverlayVisible])
 
   const toggleOverlay = async (): Promise<void> => {
@@ -103,18 +105,15 @@ export default function Sidebar(): JSX.Element {
   }
 
   return (
-    <aside className="flex w-[240px] shrink-0 flex-col border-r border-app-border/[0.06] bg-app-surface/40 p-[18px]">
-      <div className="mb-6 flex items-center gap-3 px-1.5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-sm font-bold text-white">
-          IA
+    <aside className="flex w-[224px] shrink-0 flex-col border-r border-app-border/[0.07] bg-app-surface/75 p-4">
+      <div className="mb-5 px-2">
+        <div className="truncate text-sm font-semibold tracking-tight text-app-text">
+          Interview Copilot
         </div>
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold">Interview AI</div>
-          <div className="truncate text-[11px] text-app-muted">实时面试辅助</div>
-        </div>
+        <div className="mt-0.5 truncate text-xs text-app-muted">实时面试辅助</div>
       </div>
 
-      <nav className="flex flex-col gap-1">
+      <nav className="flex flex-col gap-0.5">
         {NAV_ITEMS.map((item) => (
           <button
             key={item.key}
@@ -130,21 +129,21 @@ export default function Sidebar(): JSX.Element {
         ))}
       </nav>
 
-      <div className="mt-auto pt-4">
+      <div className="mt-auto border-t border-app-border/[0.07] pt-3">
         <button
           type="button"
           data-testid="sidebar-overlay-toggle"
           data-visible={overlayVisible}
           onClick={toggleOverlay}
-          className={`flex w-full items-center gap-2.5 rounded-2xl border px-3.5 py-3 text-left text-sm font-medium transition-colors ${
+          className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-xs font-medium transition-colors duration-150 ${
             overlayVisible
-              ? 'border-accent/40 bg-accent/12 text-app-text'
-              : 'border-app-border/10 bg-app-border/[0.04] text-app-muted hover:bg-app-surface-2'
+              ? 'border-app-border/[0.14] bg-app-surface-2 text-app-text'
+              : 'border-app-border/[0.08] bg-transparent text-app-muted hover:bg-app-surface-2/70 hover:text-app-text'
           }`}
         >
           <span
             className={`h-2 w-2 shrink-0 rounded-full ${
-              overlayVisible ? 'bg-emerald-400 animate-pulse-dot' : 'bg-app-muted/50'
+              overlayVisible ? 'bg-accent' : 'bg-app-muted/45'
             }`}
           />
           <span className="min-w-0 flex-1 truncate">
