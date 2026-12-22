@@ -1,4 +1,3 @@
-import { ipcMain } from 'electron'
 import {
   evaluateMockAnswer,
   generateMockFollowup,
@@ -8,28 +7,29 @@ import {
   type MockStartInput
 } from '../../services/mockInterviewService'
 import { DATA_CHANGED, mutatingAsync } from '../guards'
+import { handleTyped } from '../typedIpc'
 
 export function registerMockHandlers(): void {
-  ipcMain.handle(
+  handleTyped(
     'mock:start',
     mutatingAsync(DATA_CHANGED, async (_event, payload: MockStartInput) => startMockInterview(payload))
   )
 
-  ipcMain.handle(
+  handleTyped(
     'mock:evaluate',
     mutatingAsync(DATA_CHANGED, async (_event, payload: MockEvaluateInput) =>
       evaluateMockAnswer(payload)
     )
   )
 
-  ipcMain.handle(
+  handleTyped(
     'mock:followup',
     mutatingAsync(DATA_CHANGED, async (_event, payload: { sessionId?: string; turnId?: string }) =>
       generateMockFollowup(payload)
     )
   )
 
-  ipcMain.handle(
+  handleTyped(
     'mock:summary',
     mutatingAsync(DATA_CHANGED, async (_event, sessionId: string) => generateMockSummary(sessionId))
   )

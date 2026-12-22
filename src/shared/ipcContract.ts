@@ -2,6 +2,9 @@
  * IPC 契约常量单一真相源（主进程护栏、预加载桥、测试共用）。
  */
 
+import type { ActionResult } from './updaterController'
+import type { UpdaterState } from './updaterState'
+
 export const MAX_TURN_TEXT = 20_000
 
 export const SESSION_WRITABLE_KEYS = new Set([
@@ -39,3 +42,241 @@ export const ALLOWED_SECRET_KEYS = new Set<string>([
   'asr-whisper-api-key',
   'search-api-key-deepseek'
 ])
+
+/**
+ * IPC invoke 频道强类型契约（主进程 handleTyped 与预加载 invoke 共用）。
+ * 未逐步收紧返回类型的通道暂保留 any，重点锁死频道名与参数元组，零第三方依赖。
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export interface IpcInvokeMap {
+  'settings:get': { args: []; return: any }
+  'settings:patch': { args: [patch: Record<string, unknown>]; return: any }
+  'settings:setApiKey': { args: [provider: string, key: string]; return: any }
+  'settings:setAsrCredential': { args: [name: string, value: string]; return: any }
+  'settings:getAsrCredentialMasked': { args: [name: string]; return: any }
+  'settings:chooseDataDir': { args: []; return: any }
+  'settings:clearAllData': { args: []; return: any }
+
+  'ai:abort': { args: []; return: { ok: boolean; aborted: boolean } }
+  'ai:testConnection': { args: [provider?: string]; return: any }
+  'ai:ask': {
+    args: [
+      payload: {
+        requestId: string
+        sessionId: string
+        question: string
+        saveTurn?: boolean
+        charBudget?: number
+        skipShortcuts?: boolean
+      }
+    ]
+    return: any
+  }
+  'ai:overrideLastSpoken': {
+    args: [payload: { sessionId: string; text: string; turnId?: string }]
+    return: any
+  }
+  'ai:askScreenshot': {
+    args: [
+      payload: {
+        requestId: string
+        sessionId: string
+        imageDataUrl: string
+        question?: string
+        saveTurn?: boolean
+      }
+    ]
+    return: any
+  }
+  'ai:researchCompany': {
+    args: [payload: { companyName?: string; url?: string }]
+    return: any
+  }
+  'ai:prepPlan': {
+    args: [payload: { role?: string; jd?: string; company?: string; kbIds?: string[] }]
+    return: any
+  }
+  'ai:generateIntro': {
+    args: [payload: { jd?: string; resume?: string; activeKBIds?: string[] }]
+    return: any
+  }
+  'ai:analyzeResume': {
+    args: [payload: { resume?: string; jd?: string; role?: string }]
+    return: any
+  }
+  'resume:extractPdf': {
+    args: [payload: { name: string; data: Uint8Array }]
+    return: any
+  }
+
+  'kb:list': { args: []; return: any }
+  'kb:create': { args: [name: string, desc: string]; return: any }
+  'kb:update': { args: [id: string, patch: { name?: string; desc?: string }]; return: any }
+  'kb:delete': { args: [id: string]; return: any }
+  'kb:addEntry': {
+    args: [kbId: string, input: { title: string; content: string; source?: string }]
+    return: any
+  }
+  'kb:updateEntry': {
+    args: [
+      kbId: string,
+      entryId: string,
+      patch: {
+        title?: string
+        content?: string
+        aliases?: string[]
+        isEnabled?: boolean
+        verbatim?: boolean
+      }
+    ]
+    return: any
+  }
+  'kb:deleteEntry': { args: [kbId: string, entryId: string]; return: any }
+  'kb:importFiles': { args: [kbId: string]; return: any }
+  'kb:importUrl': { args: [kbId: string, url: string]; return: any }
+
+  'presets:list': { args: []; return: any }
+
+  'session:list': { args: []; return: any }
+  'session:create': {
+    args: [
+      input: {
+        title: string
+        role?: string
+        context?: string
+        activeKBIds?: string[]
+        kind?: 'formal' | 'mock'
+      }
+    ]
+    return: any
+  }
+  'session:update': { args: [id: string, patch: Record<string, unknown>]; return: any }
+  'session:end': { args: [id: string]; return: any }
+  'session:delete': { args: [id: string]; return: any }
+  'session:addTurn': {
+    args: [
+      sessionId: string,
+      input: { question: string; answer: string; speakerLabel?: string }
+    ]
+    return: any
+  }
+  'session:updateTurn': {
+    args: [sessionId: string, turnId: string, patch: Record<string, unknown>]
+    return: any
+  }
+  'session:deleteTurn': { args: [sessionId: string, turnId: string]; return: any }
+  'session:getScreenshot': { args: [turnId: string]; return: any }
+  'session:export': {
+    args: [payload: { sessionId: string; format: 'md' | 'txt' | 'json' }]
+    return: any
+  }
+
+  'mock:start': {
+    args: [
+      payload: {
+        role: string
+        context?: string
+        activeKBIds?: string[]
+        count?: number
+        difficulty?: 'easy' | 'normal' | 'hard'
+        customQuestions?: string[]
+      }
+    ]
+    return: any
+  }
+  'mock:evaluate': {
+    args: [payload: { sessionId: string; turnId: string; answer: string }]
+    return: any
+  }
+  'mock:followup': {
+    args: [payload: { sessionId: string; turnId: string }]
+    return: any
+  }
+  'mock:summary': { args: [sessionId: string]; return: any }
+
+  'asr:start': { args: [payload: { provider: string; audioSource: string }]; return: any }
+  'asr:stop': { args: []; return: any }
+  'asr:testConnection': { args: [provider: string]; return: any }
+  'asr:setAnswerFilterLevel': { args: [level: string]; return: any }
+  'asr:setCandidateContext': { args: [enabled: boolean]; return: any }
+  'asr:setDictation': { args: [enabled: boolean]; return: boolean }
+
+  'capture:full': { args: []; return: any }
+  'capture:region': { args: []; return: any }
+  'capture:preset': { args: []; return: any }
+
+  'overlay:show': { args: []; return: any }
+  'overlay:hide': { args: []; return: any }
+  'overlay:toggle': { args: []; return: any }
+  'overlay:isVisible': { args: []; return: any }
+  'overlay:resizeTo': { args: [width: number, height: number]; return: any }
+  'overlay:getSize': { args: []; return: any }
+  'overlay:setContentProtection': { args: [enabled: boolean]; return: any }
+  'overlay:setSpeakerGating': { args: [enabled: boolean]; return: any }
+  'overlay:applyRenderMode': { args: []; return: any }
+  'overlay:setCollapsed': { args: [collapsed: boolean]; return: any }
+  'overlay:toggleCollapsed': { args: []; return: any }
+  'overlay:isCollapsed': { args: []; return: any }
+  'overlay:isAlwaysOnTop': { args: []; return: any }
+  'overlay:triggerAsrSource': { args: [source: string]; return: any }
+  'overlay:isContentProtected': { args: []; return: any }
+  'overlay:setAlwaysOnTop': { args: [enabled: boolean]; return: any }
+  'overlay:setInputMode': { args: [enabled: boolean]; return: any }
+
+  'shortcuts:hide': { args: []; return: any }
+  'shortcuts:isVisible': { args: []; return: any }
+
+  'window:minimize': { args: []; return: any }
+  'window:maximize': { args: []; return: any }
+  'window:close': { args: []; return: any }
+  'window:isMaximized': { args: []; return: any }
+
+  'app:version': { args: []; return: any }
+  'app:openDataDir': { args: []; return: any }
+  'app:openExternal': { args: [url: string]; return: any }
+  'app:setScreenshotShortcut': { args: [accelerator: string]; return: any }
+  'app:isTrayReady': { args: []; return: any }
+  'app:showMainWindow': { args: []; return: any }
+  'app:applyAsrShortcuts': { args: []; return: any }
+  'app:restart': { args: []; return: any }
+  'app:getRecoveryWarning': { args: []; return: string | null }
+
+  'updater:check': { args: []; return: ActionResult }
+  'updater:download': { args: []; return: ActionResult }
+  'updater:install': { args: []; return: ActionResult }
+  'updater:state': { args: []; return: UpdaterState }
+}
+
+/**
+ * 主进程广播事件契约（渲染端 subscribe 强类型校验频道名）。
+ */
+export interface IpcEventMap {
+  'data:changed': unknown
+  'settings:changed': unknown
+  'shortcut:screenshot': unknown
+  'session:ended': unknown
+  'overlay:visibility': unknown
+  'overlay:hidden': unknown
+  'overlay:collapsed-changed': unknown
+  'overlay:rebuilt': unknown
+  'overlay:override-open': unknown
+  'overlay:size': unknown
+  'overlay:command': unknown
+  'overlay:panic': unknown
+  'overlay:clear': unknown
+  'overlay:setSource': unknown
+  'ai:token': unknown
+  'ai:firstToken': unknown
+  'ai:replace': unknown
+  'ai:done': unknown
+  'ai:kbTruncated': unknown
+  'asr:status': unknown
+  'asr:warning': { droppedCount: number; message: string }
+  'asr:level': unknown
+  'asr:utterance': unknown
+  'asr:dropped': unknown
+  'asr:dictation': unknown
+  'shortcuts:refresh': unknown
+  'updater:state': unknown
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */

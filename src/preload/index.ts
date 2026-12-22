@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { ActionResult } from '../shared/updaterController'
+import type { IpcEventMap, IpcInvokeMap } from '../shared/ipcContract'
 import type { UpdaterState } from '../shared/updaterState'
 
 /**
@@ -7,8 +7,10 @@ import type { UpdaterState } from '../shared/updaterState'
  * 保持 contextIsolation，渲染进程拿不到 Node 能力，也拿不到 API Key 明文。
  */
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-function invoke<T = any>(channel: string, ...args: unknown[]): Promise<T> {
+function invoke<K extends keyof IpcInvokeMap, T = IpcInvokeMap[K]['return']>(
+  channel: K,
+  ...args: IpcInvokeMap[K]['args']
+): Promise<T> {
   return ipcRenderer.invoke(channel, ...args) as Promise<T>
 }
 
@@ -203,7 +205,7 @@ const api = {
      * 与 `start` 完全独立：模拟面试页不听面试官，只要一支麦克风把口述变成文字。
      * 返回是否真的连上了识别服务。
      */
-    setDictation: (enabled: boolean) => invoke<boolean>('asr:setDictation', enabled),
+    setDictation: (enabled: boolean) => invoke('asr:setDictation', enabled),
     /** 推送语音作答音频（16k / 单声道 / PCM16） */
     pushDictationAudio: (buffer: ArrayBuffer) =>
       ipcRenderer.send('asr:pushDictationAudio', buffer)
@@ -283,7 +285,7 @@ const api = {
     /** 完全退出当前进程并重新启动（换到新版本后用它切过去） */
     restart: () => invoke('app:restart'),
     /** 若本次启动发生过数据损坏恢复，返回告警文案供主窗口提示 */
-    getRecoveryWarning: () => invoke<string | null>('app:getRecoveryWarning')
+    getRecoveryWarning: () => invoke('app:getRecoveryWarning')
   },
 
   /* ------------------------------ 应用更新 ------------------------------ */
@@ -293,13 +295,13 @@ const api = {
    */
   updater: {
     /** 手动检查更新；开发环境返回「当前为开发环境，跳过更新」，不报错 */
-    check: () => invoke<ActionResult>('updater:check'),
+    check: () => invoke('updater:check'),
     /** 用户在「发现新版本」弹窗里点了「立即更新」 */
-    download: () => invoke<ActionResult>('updater:download'),
+    download: () => invoke('updater:download'),
     /** 用户在「更新已就绪」弹窗里点了「立即重启」 */
-    install: () => invoke<ActionResult>('updater:install'),
+    install: () => invoke('updater:install'),
     /** 设置页晚于事件打开时补一次当前状态 */
-    getState: () => invoke<UpdaterState>('updater:state'),
+    getState: () => invoke('updater:state'),
     /**
      * 订阅全部 6 类事件（checking / available / not-available / progress /
      * downloaded / error）合并成的状态快照。返回取消订阅函数。
@@ -334,9 +336,12 @@ const api = {
 
   /* ------------------------------ 事件订阅 ------------------------------ */
   /** 安全订阅：只移除自身 listener，返回取消函数，不会顶掉同通道的其他订阅者 */
-  subscribe: (channel: string, callback: (...args: unknown[]) => void): (() => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, ...args: unknown[]): void =>
-      callback(...args)
+  subscribe: <K extends keyof IpcEventMap>(
+    channel: K,
+    callback: (payload: IpcEventMap[K]) => void
+  ): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: IpcEventMap[K]): void =>
+      callback(payload)
     ipcRenderer.on(channel, listener)
     return () => ipcRenderer.removeListener(channel, listener)
   },

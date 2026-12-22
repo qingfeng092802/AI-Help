@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain } from 'electron'
+import { app, dialog } from 'electron'
 import path from 'path'
 import {
   buildExportFileName,
@@ -18,11 +18,12 @@ import {
   TURN_WRITABLE_KEYS
 } from '../guards'
 import { clearAnswerLanguageState } from './ai.ipc'
+import { handleTyped } from '../typedIpc'
 
 export function registerSessionHandlers(): void {
-  ipcMain.handle('session:list', () => services.database.listSessions())
+  handleTyped('session:list', () => services.database.listSessions())
 
-  ipcMain.handle(
+  handleTyped(
     'session:create',
     (
       _event,
@@ -40,7 +41,7 @@ export function registerSessionHandlers(): void {
     }
   )
 
-  ipcMain.handle('session:update', (_event, id: string, patch: Record<string, unknown>) => {
+  handleTyped('session:update', (_event, id: string, patch: Record<string, unknown>) => {
     const safe = pickWritable(patch, SESSION_WRITABLE_KEYS)
     const session = services.database.updateSession(id, safe)
     if (safe.endedAt) {
@@ -53,7 +54,7 @@ export function registerSessionHandlers(): void {
     return session
   })
 
-  ipcMain.handle(
+  handleTyped(
     'session:end',
     mutating(DATA_CHANGED, (_event, id: string) => {
       const session = services.database.updateSession(id, { endedAt: Date.now() })
@@ -65,7 +66,7 @@ export function registerSessionHandlers(): void {
     })
   )
 
-  ipcMain.handle('session:getScreenshot', async (_event, turnId: string) => {
+  handleTyped('session:getScreenshot', async (_event, turnId: string) => {
     for (const session of services.database.listSessions()) {
       const turn = session.turns.find((item) => item.id === turnId)
       if (!turn) continue
@@ -86,7 +87,7 @@ export function registerSessionHandlers(): void {
     return null
   })
 
-  ipcMain.handle(
+  handleTyped(
     'session:export',
     async (
       _event,
@@ -128,7 +129,7 @@ export function registerSessionHandlers(): void {
     }
   )
 
-  ipcMain.handle('session:delete', (_event, id: string) => {
+  handleTyped('session:delete', (_event, id: string) => {
     const shotsToRemove =
       services.database
         .listSessions()
@@ -144,7 +145,7 @@ export function registerSessionHandlers(): void {
     return result
   })
 
-  ipcMain.handle(
+  handleTyped(
     'session:addTurn',
     mutating(
       DATA_CHANGED,
@@ -154,7 +155,7 @@ export function registerSessionHandlers(): void {
         input: {
           question: string
           answer: string
-          speakerLabel?: 'unknown' | 'candidate' | 'interviewer'
+          speakerLabel?: string
         }
       ) => {
         if (typeof sessionId !== 'string' || !sessionId) throw new Error('会话 ID 无效')
@@ -174,7 +175,7 @@ export function registerSessionHandlers(): void {
     )
   )
 
-  ipcMain.handle(
+  handleTyped(
     'session:updateTurn',
     mutating(
       DATA_CHANGED,
@@ -183,7 +184,7 @@ export function registerSessionHandlers(): void {
     )
   )
 
-  ipcMain.handle(
+  handleTyped(
     'ai:overrideLastSpoken',
     mutating(
       DATA_CHANGED,
@@ -215,7 +216,7 @@ export function registerSessionHandlers(): void {
     )
   )
 
-  ipcMain.handle(
+  handleTyped(
     'session:deleteTurn',
     mutating(DATA_CHANGED, (_event, sessionId: string, turnId: string) => {
       const session = services.database.listSessions().find((item) => item.id === sessionId)

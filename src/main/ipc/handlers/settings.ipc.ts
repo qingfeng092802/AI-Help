@@ -1,4 +1,4 @@
-import { dialog, ipcMain } from 'electron'
+import { dialog } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import { PROVIDERS } from '../../../shared/providers'
@@ -19,16 +19,17 @@ import {
   SETTINGS_CHANGED
 } from '../guards'
 import { clearAllAnswerLanguageStates } from './ai.ipc'
+import { handleTyped } from '../typedIpc'
 
 export function registerUpdaterHandlers(): void {
-  ipcMain.handle('updater:check', async () => getUpdaterController().check())
-  ipcMain.handle('updater:download', async () => getUpdaterController().download())
-  ipcMain.handle('updater:install', () => getUpdaterController().install())
-  ipcMain.handle('updater:state', () => getUpdaterController().getState())
+  handleTyped('updater:check', async () => getUpdaterController().check())
+  handleTyped('updater:download', async () => getUpdaterController().download())
+  handleTyped('updater:install', () => getUpdaterController().install())
+  handleTyped('updater:state', () => getUpdaterController().getState())
 }
 
 export function registerSettingsHandlers(): void {
-  ipcMain.handle(
+  handleTyped(
     'settings:get',
     (): AppSettings & { apiKeyMasked: Record<string, string>; searchKeyMasked: string } => {
       const all = services.settings.all()
@@ -41,14 +42,14 @@ export function registerSettingsHandlers(): void {
     }
   )
 
-  ipcMain.handle(
+  handleTyped(
     'settings:patch',
     mutating(SETTINGS_CHANGED, (_event, patch: Partial<AppSettings>) => {
       return services.settings.patch(sanitizeSettingsPatch(patch))
     })
   )
 
-  ipcMain.handle(
+  handleTyped(
     'settings:setApiKey',
     mutating(SETTINGS_CHANGED, (_event, provider: string, key: string) => {
       const validProvider = assertValidProvider(provider)
@@ -57,7 +58,7 @@ export function registerSettingsHandlers(): void {
     })
   )
 
-  ipcMain.handle(
+  handleTyped(
     'settings:setAsrCredential',
     mutating(SETTINGS_CHANGED, (_event, name: string, value: string) => {
       const validKey = assertValidSecretKey(name)
@@ -66,11 +67,11 @@ export function registerSettingsHandlers(): void {
     })
   )
 
-  ipcMain.handle('settings:getAsrCredentialMasked', (_event, name: string) =>
+  handleTyped('settings:getAsrCredentialMasked', (_event, name: string) =>
     services.secrets.masked(assertValidSecretKey(name))
   )
 
-  ipcMain.handle(
+  handleTyped(
     'settings:chooseDataDir',
     mutatingAsync(
       DATA_AND_SETTINGS,
@@ -113,7 +114,7 @@ export function registerSettingsHandlers(): void {
     )
   )
 
-  ipcMain.handle(
+  handleTyped(
     'settings:clearAllData',
     mutating(DATA_AND_SETTINGS, () => {
       services.database.clearAll()

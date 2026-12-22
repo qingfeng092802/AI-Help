@@ -4,6 +4,7 @@ import type { ASRProvider, AudioSource } from '../../../shared/types'
 import { testAsrConnection } from '../../asr'
 import { services, writeDiagLog } from '../../container'
 import { volcanoConfig, whisperConfig } from '../../services/configBuilder'
+import { handleTyped } from '../typedIpc'
 
 export function toPcmBuffer(data: unknown): Buffer | null {
   if (Buffer.isBuffer(data)) return data.byteLength > 0 ? data : null
@@ -16,26 +17,24 @@ export function toPcmBuffer(data: unknown): Buffer | null {
 }
 
 export function registerAsrHandlers(): void {
-  ipcMain.handle(
-    'asr:start',
-    async (_event, payload: { provider: ASRProvider; audioSource: AudioSource }) => {
-      writeDiagLog(`[asr_start] provider=${payload.provider} source=${payload.audioSource}`)
-      services.asr.setWhisperConfig(whisperConfig(services))
-      return services.asr.start({
-        provider: payload.provider,
-        audioSource: payload.audioSource,
-        volcano: volcanoConfig(services),
-        silenceDurationSeconds: services.settings.get('silenceDurationSeconds')
-      })
-    }
-  )
+  handleTyped('asr:start', async (_event, payload) => {
+    const p = payload as { provider: ASRProvider; audioSource: AudioSource }
+    writeDiagLog(`[asr_start] provider=${p.provider} source=${p.audioSource}`)
+    services.asr.setWhisperConfig(whisperConfig(services))
+    return services.asr.start({
+      provider: p.provider,
+      audioSource: p.audioSource,
+      volcano: volcanoConfig(services),
+      silenceDurationSeconds: services.settings.get('silenceDurationSeconds')
+    })
+  })
 
-  ipcMain.handle('asr:stop', () => {
+  handleTyped('asr:stop', () => {
     services.asr.stop()
     return true
   })
 
-  ipcMain.handle('asr:setCandidateContext', async (_event, enabled: boolean) => {
+  handleTyped('asr:setCandidateContext', async (_event, enabled: boolean) => {
     const ok = await services.asr.setCandidateContextEnabled(
       Boolean(enabled),
       volcanoConfig(services)
@@ -50,7 +49,7 @@ export function registerAsrHandlers(): void {
     services.asr.pushCandidateAudio(buffer)
   })
 
-  ipcMain.handle('asr:setDictation', async (_event, enabled: boolean) => {
+  handleTyped('asr:setDictation', async (_event, enabled: boolean) => {
     services.asr.setWhisperConfig(whisperConfig(services))
     const ok = await services.asr.setDictationEnabled(
       Boolean(enabled),
@@ -69,8 +68,8 @@ export function registerAsrHandlers(): void {
     services.asr.pushDictationAudio(buffer)
   })
 
-  ipcMain.handle('asr:testConnection', (_event, provider: ASRProvider) =>
-    testAsrConnection(provider, volcanoConfig(services), whisperConfig(services))
+  handleTyped('asr:testConnection', (_event, provider) =>
+    testAsrConnection(provider as ASRProvider, volcanoConfig(services), whisperConfig(services))
   )
 
   ipcMain.on('asr:pushAudio', (_event, data: ArrayBuffer | Uint8Array) => {
@@ -86,8 +85,8 @@ export function registerAsrHandlers(): void {
     services.asr.setEnergySnapshot({ micDb, systemDb })
   })
 
-  ipcMain.handle('asr:setAnswerFilterLevel', (_event, level: AnswerFilterLevel) => {
-    const next = normalizeLevel(level)
+  handleTyped('asr:setAnswerFilterLevel', (_event, level) => {
+    const next = normalizeLevel(level as AnswerFilterLevel)
     services.asr.setAnswerFilterLevel(next)
     services.settings.patch({ answerFilterLevel: next })
     return next

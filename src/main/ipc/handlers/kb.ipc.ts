@@ -1,4 +1,4 @@
-import { dialog, ipcMain } from 'electron'
+import { dialog } from 'electron'
 import path from 'path'
 import { warmKbCache } from '../../../shared/kbMatch'
 import { services } from '../../container'
@@ -6,17 +6,18 @@ import { extractDocument, SUPPORTED_EXTENSIONS } from '../../knowledge/importer'
 import { presetSummaries } from '../../knowledge/presets'
 import { fetchUrl } from '../../knowledge/web'
 import { broadcastToAll, getMainWindow } from '../../windows'
+import { handleTyped } from '../typedIpc'
 
 export function registerKnowledgeHandlers(): void {
-  ipcMain.handle('presets:list', () => presetSummaries())
+  handleTyped('presets:list', () => presetSummaries())
 
-  ipcMain.handle('kb:list', () => {
+  handleTyped('kb:list', () => {
     const list = services.database.listKnowledgeBases()
     setImmediate(() => warmKbCache(list))
     return list
   })
 
-  ipcMain.handle('kb:create', (_event, name: string, desc: string) => {
+  handleTyped('kb:create', (_event, name: string, desc: string) => {
     if (typeof name !== 'string' || !name.trim()) {
       throw new Error('创建知识库失败：名称必须是非空字符串')
     }
@@ -28,19 +29,19 @@ export function registerKnowledgeHandlers(): void {
     return kb
   })
 
-  ipcMain.handle('kb:update', (_event, id: string, patch: { name?: string; desc?: string }) => {
+  handleTyped('kb:update', (_event, id: string, patch: { name?: string; desc?: string }) => {
     const kb = services.database.updateKnowledgeBase(id, patch)
     broadcastToAll('data:changed')
     return kb
   })
 
-  ipcMain.handle('kb:delete', (_event, id: string) => {
+  handleTyped('kb:delete', (_event, id: string) => {
     const result = services.database.deleteKnowledgeBase(id)
     broadcastToAll('data:changed')
     return result
   })
 
-  ipcMain.handle(
+  handleTyped(
     'kb:addEntry',
     (_event, kbId: string, input: { title: string; content: string; source?: string }) => {
       const entry = services.database.addEntry(kbId, input)
@@ -49,7 +50,7 @@ export function registerKnowledgeHandlers(): void {
     }
   )
 
-  ipcMain.handle(
+  handleTyped(
     'kb:updateEntry',
     (
       _event,
@@ -69,13 +70,13 @@ export function registerKnowledgeHandlers(): void {
     }
   )
 
-  ipcMain.handle('kb:deleteEntry', (_event, kbId: string, entryId: string) => {
+  handleTyped('kb:deleteEntry', (_event, kbId: string, entryId: string) => {
     const result = services.database.deleteEntry(kbId, entryId)
     broadcastToAll('data:changed')
     return result
   })
 
-  ipcMain.handle('kb:importFiles', async (_event, kbId: string) => {
+  handleTyped('kb:importFiles', async (_event, kbId: string) => {
     const window = getMainWindow()
     const dialogOptions: Electron.OpenDialogOptions = {
       title: '导入知识库文件',
@@ -115,7 +116,7 @@ export function registerKnowledgeHandlers(): void {
     return { imported, failed }
   })
 
-  ipcMain.handle('kb:importUrl', async (_event, kbId: string, url: string) => {
+  handleTyped('kb:importUrl', async (_event, kbId: string, url: string) => {
     const page = await fetchUrl(url)
     const entry = services.database.addEntry(kbId, {
       title: page.title,

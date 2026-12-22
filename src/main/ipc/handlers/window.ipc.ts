@@ -16,6 +16,7 @@ import {
   toggleOverlayCollapsedFromAnywhere,
   triggerAsrSource
 } from '../../services/hotkeyManager'
+import { handleTyped } from '../typedIpc'
 import {
   applyContentProtection,
   broadcastToAll,
@@ -49,12 +50,12 @@ export function setShortcutUpdater(fn: (accelerator: string) => boolean): void {
 }
 
 export function registerCaptureHandlers(): void {
-  ipcMain.handle('capture:full', async () => {
+  handleTyped('capture:full', async () => {
     const captured = await captureFullScreen()
     return downscaleForModel(captured)
   })
 
-  ipcMain.handle('capture:region', async () => {
+  handleTyped('capture:region', async () => {
     hideOverlay()
     const region = await createRegionWindow()
     showOverlay()
@@ -71,7 +72,7 @@ export function registerCaptureHandlers(): void {
     }
   )
 
-  ipcMain.handle('capture:preset', async () => {
+  handleTyped('capture:preset', async () => {
     const region = services.settings.get('screenshotRegion')
     const captured = region ? await captureRegion(region) : await captureFullScreen()
     return downscaleForModel(captured)
@@ -79,48 +80,48 @@ export function registerCaptureHandlers(): void {
 }
 
 export function registerWindowHandlers(): void {
-  ipcMain.handle('overlay:show', () => {
+  handleTyped('overlay:show', () => {
     showOverlay()
     return true
   })
 
-  ipcMain.handle('overlay:hide', () => {
+  handleTyped('overlay:hide', () => {
     stopRecognitionAndNotify()
     hideOverlay()
     return false
   })
 
-  ipcMain.handle('overlay:toggle', () => {
+  handleTyped('overlay:toggle', () => {
     const wasVisible = getOverlayWindow()?.isVisible() ?? false
     const visible = toggleOverlay()
     if (wasVisible && !visible) stopRecognitionAndNotify()
     return visible
   })
 
-  ipcMain.handle('overlay:isVisible', () => isOverlayVisible())
+  handleTyped('overlay:isVisible', () => isOverlayVisible())
 
-  ipcMain.handle('overlay:resizeTo', (_event, width: number, height: number) => {
+  handleTyped('overlay:resizeTo', (_event, width: number, height: number) => {
     const applied = resizeOverlayTo(width, height)
     scheduleOverlaySizePersist(applied.width, applied.height)
     getOverlayWindow()?.webContents.send('overlay:size', applied)
     return true
   })
 
-  ipcMain.handle('overlay:getSize', () => getOverlayBoundsSize())
+  handleTyped('overlay:getSize', () => getOverlayBoundsSize())
 
-  ipcMain.handle('overlay:setContentProtection', (_event, enabled: boolean) => {
+  handleTyped('overlay:setContentProtection', (_event, enabled: boolean) => {
     applyContentProtection(enabled)
     services.settings.patch({ hiddenFromScreenCapture: enabled })
     return enabled
   })
 
-  ipcMain.handle('overlay:setAlwaysOnTop', (_event, enabled: boolean) => {
+  handleTyped('overlay:setAlwaysOnTop', (_event, enabled: boolean) => {
     setOverlayAlwaysOnTop(enabled)
     services.settings.patch({ overlayPinned: enabled === true })
     return enabled
   })
 
-  ipcMain.handle('overlay:setInputMode', (_event, enabled: boolean) => {
+  handleTyped('overlay:setInputMode', (_event, enabled: boolean) => {
     const window = getOverlayWindow()
     if (!window) return false
     if (enabled) {
@@ -136,29 +137,29 @@ export function registerWindowHandlers(): void {
     return true
   })
 
-  ipcMain.handle('window:minimize', () => getMainWindow()?.minimize())
-  ipcMain.handle('window:maximize', () => {
+  handleTyped('window:minimize', () => getMainWindow()?.minimize())
+  handleTyped('window:maximize', () => {
     const window = getMainWindow()
     if (!window) return false
     if (window.isMaximized()) window.unmaximize()
     else window.maximize()
     return window.isMaximized()
   })
-  ipcMain.handle('window:close', () => getMainWindow()?.close())
-  ipcMain.handle('window:isMaximized', () => getMainWindow()?.isMaximized() ?? false)
+  handleTyped('window:close', () => getMainWindow()?.close())
+  handleTyped('window:isMaximized', () => getMainWindow()?.isMaximized() ?? false)
 }
 
 export function registerAppHandlers(): void {
-  ipcMain.handle('app:version', () => app.getVersion())
+  handleTyped('app:version', () => app.getVersion())
 
-  ipcMain.handle('app:openDataDir', async () => {
+  handleTyped('app:openDataDir', async () => {
     const dir = services.settings.get('dataDir')
     fs.mkdirSync(dir, { recursive: true })
     await shell.openPath(dir)
     return dir
   })
 
-  ipcMain.handle('app:openExternal', async (_event, url: string) => {
+  handleTyped('app:openExternal', async (_event, url: string) => {
     if (!isAllowedExternalUrl(url)) {
       logger.warn(`[app] 已拒绝打开非 http(s) 链接: ${String(url).slice(0, 200)}`)
       return false
@@ -167,62 +168,62 @@ export function registerAppHandlers(): void {
     return true
   })
 
-  ipcMain.handle('app:showMainWindow', () => {
+  handleTyped('app:showMainWindow', () => {
     createMainWindow()
     return true
   })
 
-  ipcMain.handle('app:restart', () => {
+  handleTyped('app:restart', () => {
     flushDatabase()
     app.relaunch({ args: process.argv.slice(1).concat(['--ia-restarted']) })
     app.exit(0)
     return true
   })
 
-  ipcMain.handle('overlay:isContentProtected', () => isContentProtectionEnabled())
+  handleTyped('overlay:isContentProtected', () => isContentProtectionEnabled())
 
-  ipcMain.handle('overlay:setSpeakerGating', (_event, enabled: boolean) => {
+  handleTyped('overlay:setSpeakerGating', (_event, enabled: boolean) => {
     const next = Boolean(enabled)
     services.asr.setSpeakerGating(next)
     services.settings.patch({ speakerGating: next })
     return next
   })
 
-  ipcMain.handle('overlay:setCollapsed', (_event, collapsed: boolean) => {
+  handleTyped('overlay:setCollapsed', (_event, collapsed: boolean) => {
     const value = setOverlayCollapsed(collapsed === true)
     broadcastToAll('overlay:collapsed-changed', value)
     return value
   })
 
-  ipcMain.handle('overlay:toggleCollapsed', () => toggleOverlayCollapsedFromAnywhere())
-  ipcMain.handle('overlay:isCollapsed', () => isOverlayCollapsed())
-  ipcMain.handle('overlay:isAlwaysOnTop', () => isOverlayPinned())
-  ipcMain.handle('app:isTrayReady', () => isTrayReady())
-  ipcMain.handle('app:getRecoveryWarning', () => services.database.getRecoveryWarning())
+  handleTyped('overlay:toggleCollapsed', () => toggleOverlayCollapsedFromAnywhere())
+  handleTyped('overlay:isCollapsed', () => isOverlayCollapsed())
+  handleTyped('overlay:isAlwaysOnTop', () => isOverlayPinned())
+  handleTyped('app:isTrayReady', () => isTrayReady())
+  handleTyped('app:getRecoveryWarning', () => services.database.getRecoveryWarning())
 
-  ipcMain.handle('app:applyAsrShortcuts', () =>
+  handleTyped('app:applyAsrShortcuts', () =>
     applyAsrShortcuts(services.settings.get('asrShortcuts'))
   )
 
-  ipcMain.handle('overlay:triggerAsrSource', (_event, source: AudioSource) => {
-    triggerAsrSource(source)
+  handleTyped('overlay:triggerAsrSource', (_event, source) => {
+    triggerAsrSource(source as AudioSource)
     return true
   })
 
-  ipcMain.handle('overlay:applyRenderMode', () => {
+  handleTyped('overlay:applyRenderMode', () => {
     setOverlayOpaque(services.settings.get('overlayOpaque'))
     rebuildOverlayWindow()
     return true
   })
 
-  ipcMain.handle('shortcuts:hide', () => {
+  handleTyped('shortcuts:hide', () => {
     hideShortcutSheet()
     return false
   })
 
-  ipcMain.handle('shortcuts:isVisible', () => isShortcutSheetVisible())
+  handleTyped('shortcuts:isVisible', () => isShortcutSheetVisible())
 
-  ipcMain.handle('app:setScreenshotShortcut', (_event, accelerator: string) => {
+  handleTyped('app:setScreenshotShortcut', (_event, accelerator: string) => {
     if (!shortcutUpdater) return false
     return shortcutUpdater(accelerator)
   })
