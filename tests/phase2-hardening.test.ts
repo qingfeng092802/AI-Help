@@ -40,6 +40,9 @@ import {
   TURN_WRITABLE_KEYS
 } from '../src/main/ipc/guards'
 import { extractDocument } from '../src/main/knowledge/importer'
+import http from 'node:http'
+import https from 'node:https'
+import { EventEmitter } from 'node:events'
 import { fetchWebPage, htmlToText } from '../src/main/knowledge/web'
 import { writeFileAtomicSync } from '../src/main/store/atomicWrite'
 import { Database } from '../src/main/store/database'
@@ -286,28 +289,48 @@ describe('Phase A7: web.ts 实体解码、嵌套 div 提取与流式体积限制
     expect(text).toContain('尾部不能丢')
   })
 
-  it('无 content-length 的 chunked 超大流会被中途 cancel', async () => {
-    let cancelled = false
-    const chunk = new Uint8Array(600 * 1024)
-    let count = 0
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(
-        new ReadableStream<Uint8Array>({
-          pull(controller) {
-            count += 1
-            if (count > 10) controller.close()
-            else controller.enqueue(chunk)
-          },
-          cancel() {
-            cancelled = true
-          }
-        }),
-        { status: 200, headers: { 'content-type': 'text/html' } }
-      )
-    )
+  it('无 content-length 的 chunked 超大流会被中途 destroy', async () => {
+    let destroyed = false
+    const chunk = Buffer.alloc(600 * 1024)
+    const reqMock = Object.assign(new EventEmitter(), {
+      end() {
+        process.nextTick(() => {
+          const resMock = Object.assign(new EventEmitter(), {
+            statusCode: 200,
+            headers: { 'content-type': 'text/html' },
+            pause() {
+              return this
+            },
+            resume() {
+              setImmediate(() => {
+                for (let i = 0; i < 10; i += 1) {
+                  if (destroyed) break
+                  resMock.emit('data', chunk)
+                }
+                if (!destroyed) resMock.emit('end')
+              })
+              return this
+            },
+            destroy() {
+              destroyed = true
+            }
+          })
+          cb(resMock as unknown as http.IncomingMessage)
+        })
+      },
+      destroy() {
+        destroyed = true
+        return this
+      }
+    })
+    let cb: (res: http.IncomingMessage) => void = () => {}
+    vi.spyOn(https, 'request').mockImplementationOnce(((_opts: unknown, callback: unknown) => {
+      cb = callback as (res: http.IncomingMessage) => void
+      return reqMock as unknown as http.ClientRequest
+    }) as typeof https.request)
 
     await expect(fetchWebPage('https://93.184.216.34/huge')).rejects.toThrow(/体积过大/)
-    expect(cancelled).toBe(true)
+    expect(destroyed).toBe(true)
   })
 })
 

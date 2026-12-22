@@ -27,6 +27,15 @@ import {
 const isDev = !!process.env['ELECTRON_RENDERER_URL']
 const rendererUrl = process.env['ELECTRON_RENDERER_URL']
 
+/** 应急回滚开关：设为 1 时退回无 OS 级渲染进程沙箱 */
+const RENDERER_SANDBOX = process.env.INTERVIEW_ASSISTANT_DISABLE_RENDERER_SANDBOX !== '1'
+const BASE_WEB_PREFERENCES = {
+  preload: join(__dirname, '../preload/index.js'),
+  sandbox: RENDERER_SANDBOX,
+  contextIsolation: true,
+  nodeIntegration: false
+} as const
+
 /**
  * 尺寸常量与钳位规则放在 shared/overlaySize.ts（纯函数，Vitest 可直接跑）；
  * 这里 re-export，保持主进程其余代码原有的导入路径不变。
@@ -154,10 +163,7 @@ export function createMainWindow(): BrowserWindow {
       height: 36
     },
     webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-      contextIsolation: true,
-      nodeIntegration: false
+      ...BASE_WEB_PREFERENCES
     }
   })
 
@@ -418,10 +424,7 @@ export function createOverlayWindow(): BrowserWindow {
     // 构造时写死 true 会让重建出来的窗口又变成置顶（真实踩过）
     alwaysOnTop: overlayPinned,
     webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-      contextIsolation: true,
-      nodeIntegration: false,
+      ...BASE_WEB_PREFERENCES,
       // 窗口隐藏时音频采集不能被节流，否则系统音频识别会断流
       backgroundThrottling: false
     }
@@ -783,10 +786,7 @@ export function createRegionWindow(): Promise<{ x: number; y: number; width: num
       show: false,
       enableLargerThanScreen: true,
       webPreferences: {
-        preload: join(__dirname, '../preload/index.js'),
-        sandbox: false,
-        contextIsolation: true,
-        nodeIntegration: false
+        ...BASE_WEB_PREFERENCES
       }
     })
 
@@ -905,10 +905,7 @@ export function createShortcutSheetWindow(): BrowserWindow {
     focusable: false,
     alwaysOnTop: true,
     webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-      contextIsolation: true,
-      nodeIntegration: false,
+      ...BASE_WEB_PREFERENCES,
       backgroundThrottling: false
     }
   })

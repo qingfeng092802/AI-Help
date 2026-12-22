@@ -56,12 +56,13 @@ if (process.env.INTERVIEW_ASSISTANT_ENABLE_GPU !== '1') {
    * 看起来像应用坏了，其实是 GPU 进程崩了把主进程带走了。
    * 加上这个开关后实测 GPU 崩溃次数 6 → 0，应用可正常启动。
    *
-   * 安全影响：**这个开关只关 GPU 进程的沙箱**，但不要因此以为渲染进程有沙箱 ——
-   * 三个窗口的 `webPreferences` 里本来就写着 `sandbox: false`（见 windows.ts），
-   * 所以真实姿态是「GPU 进程与渲染进程同时没有 OS 级沙箱」，只剩 `contextIsolation`
-   * 这一层 JS 上下文边界（它不是进程边界）。
-   * 补偿措施：三个窗口都带严格 CSP、只加载本地页面、窗口层统一 deny 新窗口与外部导航、
-   * 权限请求校验来源。想恢复默认行为，设 INTERVIEW_ASSISTANT_ENABLE_GPU=1 即可。
+   * 安全影响：**这个开关只关 GPU 进程的沙箱**。全部 4 个渲染窗口（主窗、提示板、
+   * 框选、快捷键提示窗）已在 windows.ts 中通过 `BASE_WEB_PREFERENCES` 启用 OS 级
+   * `sandbox: true`（叠加 `contextIsolation: true`、`nodeIntegration: false`）；
+   * 若极端 Windows 环境出现渲染进程兼容性问题，可设
+   * `INTERVIEW_ASSISTANT_DISABLE_RENDERER_SANDBOX=1` 应急关闭。
+   * 补偿措施：4 个窗口均带严格 CSP、只加载本地页面、窗口层统一 deny 新窗口与外部导航、
+   * 权限请求校验来源。想恢复 GPU 默认行为，设 INTERVIEW_ASSISTANT_ENABLE_GPU=1 即可。
    */
   app.commandLine.appendSwitch('disable-gpu-sandbox')
 }

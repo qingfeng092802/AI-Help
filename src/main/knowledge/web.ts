@@ -6,6 +6,8 @@
  * 裸 `fetch()` 只允许用在「地址完全由代码写死」的地方。
  */
 import dns from 'node:dns/promises'
+import http from 'node:http'
+import https from 'node:https'
 import net from 'node:net'
 import { assertPublicHttpUrl, isBlockedFetchHost } from '../../shared/url'
 
@@ -88,18 +90,46 @@ export interface FetchedPage {
   text: string
 }
 
+interface PinnedTarget {
+  address: string
+  family: 4 | 6
+  bareHost: string
+}
+
+interface GuardedResponse {
+  status: number
+  ok: boolean
+  headers: http.IncomingHttpHeaders
+  req: http.ClientRequest
+  res: http.IncomingMessage
+  cleanupAbort: () => void
+}
+
+function headerValue(headers: http.IncomingHttpHeaders, name: string): string {
+  const raw = headers[name.toLowerCase()]
+  if (Array.isArray(raw)) return raw[0] ?? ''
+  return typeof raw === 'string' ? raw : ''
+}
+
 /**
- * 域名解析后二次校验（防 DNS rebinding）。
+ * 域名解析并钉扎首个合法公网 IP（根治 DNS Rebinding TOCTOU）。
  *
- * 只校验字符串是不够的：`evil.example` 可以解析到 127.0.0.1。所以真正发请求前
- * 再解析一次，只要解析结果里出现内网地址就拒绝。仍有 TOCTOU 窗口（解析与
- * 连接之间可能变），但把「随手填个域名指向内网」这条路堵住了。
+ * 全部返回地址都必须通过 `isBlockedFetchHost` 校验；连接阶段通过自定义
+ * `lookup` 直接复用本次校验过的 IP，避免二次 DNS 解析被切换成内网地址。
  */
-async function assertResolvesPublic(hostname: string): Promise<void> {
-  if (net.isIP(hostname)) return
-  let addresses: Array<{ address: string }>
+async function resolveAndPinPublic(hostname: string): Promise<PinnedTarget> {
+  const bareHost = hostname.replace(/^\[|\]$/g, '')
+  const ipKind = net.isIP(bareHost)
+  if (ipKind !== 0) {
+    if (isBlockedFetchHost(bareHost)) {
+      throw new Error('不允许抓取本机或内网地址')
+    }
+    return { address: bareHost, family: ipKind === 6 ? 6 : 4, bareHost }
+  }
+
+  let addresses: Array<{ address: string; family: number }>
   try {
-    addresses = await dns.lookup(hostname, { all: true })
+    addresses = await dns.lookup(bareHost, { all: true })
   } catch {
     throw new Error('无法解析目标域名，请检查网址或网络连接')
   }
@@ -111,30 +141,124 @@ async function assertResolvesPublic(hostname: string): Promise<void> {
       throw new Error('不允许抓取本机或内网地址')
     }
   }
+  const first = addresses[0]
+  return {
+    address: first.address,
+    family: first.family === 6 ? 6 : 4,
+    bareHost
+  }
+}
+
+function requestPinned(
+  target: URL,
+  pinned: PinnedTarget,
+  signal: AbortSignal,
+  headers: Record<string, string>
+): Promise<GuardedResponse> {
+  if (signal.aborted) {
+    return Promise.reject(new Error('请求已取消'))
+  }
+
+  const isHttps = target.protocol === 'https:'
+  const client = isHttps ? https : http
+  const port = target.port ? Number(target.port) : isHttps ? 443 : 80
+  const reqPath = `${target.pathname}${target.search}`
+
+  return new Promise<GuardedResponse>((resolve, reject) => {
+    let settled = false
+    const onAbort = (): void => {
+      const err = new Error('请求已取消')
+      req.destroy(err)
+      if (!settled) {
+        settled = true
+        reject(err)
+      }
+    }
+    const cleanupAbort = (): void => {
+      signal.removeEventListener('abort', onAbort)
+    }
+
+    const requestOptions: https.RequestOptions = {
+      protocol: target.protocol,
+      hostname: pinned.bareHost,
+      port,
+      path: reqPath,
+      method: 'GET',
+      headers: {
+        ...headers,
+        Host: target.host
+      },
+      ...(isHttps
+        ? {
+            rejectUnauthorized: true,
+            ...(net.isIP(pinned.bareHost) === 0 ? { servername: pinned.bareHost } : {})
+          }
+        : {}),
+      lookup: (_host, opts, cb) => {
+        if (opts && (opts as { all?: boolean }).all) {
+          ;(
+            cb as (
+              err: NodeJS.ErrnoException | null,
+              addresses: Array<{ address: string; family: number }>
+            ) => void
+          )(null, [{ address: pinned.address, family: pinned.family }])
+        } else {
+          cb(null, pinned.address, pinned.family)
+        }
+      }
+    }
+
+    const req = client.request(requestOptions, (res) => {
+      if (settled) {
+        res.destroy()
+        return
+      }
+      settled = true
+      res.pause()
+      const status = res.statusCode ?? 0
+      resolve({
+        status,
+        ok: status >= 200 && status < 300,
+        headers: res.headers,
+        req,
+        res,
+        cleanupAbort
+      })
+    })
+
+    req.on('error', (err) => {
+      cleanupAbort()
+      if (!settled) {
+        settled = true
+        reject(err)
+      }
+    })
+
+    signal.addEventListener('abort', onAbort, { once: true })
+    req.end()
+  })
 }
 
 /**
- * 带 SSRF 防护的 GET。
+ * 带 SSRF 防护与 IP 钉扎的 GET。
  *
- * `redirect: 'manual'` 是关键：`follow` 会让 fetch 自己把 302 跟到内网地址，
- * 我们连看一眼的机会都没有（安全审计已实测复现：302 → 内网仍返回 200）。
+ * 手动跟随 3xx 重定向：每一跳都会重新校验 URL、重新 DNS 解析校验并钉扎 IP。
  */
 async function fetchGuarded(
   rawUrl: string,
   signal: AbortSignal,
   headers: Record<string, string>
-): Promise<Response> {
+): Promise<GuardedResponse> {
   let current = rawUrl
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     const target = assertPublicHttpUrl(current)
-    await assertResolvesPublic(target.hostname)
-    const response = await fetch(target.toString(), {
-      headers,
-      redirect: 'manual',
-      signal
-    })
+    const pinned = await resolveAndPinPublic(target.hostname)
+    const response = await requestPinned(target, pinned, signal, headers)
     if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get('location')
+      const location = headerValue(response.headers, 'location')
+      response.cleanupAbort()
+      response.res.destroy()
+      response.req.destroy()
       if (!location) throw new Error(`重定向缺少 Location（HTTP ${response.status}）`)
       current = new URL(location, target).toString()
       continue
@@ -144,41 +268,65 @@ async function fetchGuarded(
   throw new Error('重定向次数过多')
 }
 
-/** 流式读取响应体，超过上限立即 cancel（防 Transfer-Encoding: chunked 内存炸弹） */
-async function readLimitedText(response: Response): Promise<string> {
-  const declared = Number(response.headers.get('content-length') ?? '0')
+/** 流式读取响应体，超过上限立即销毁请求与响应流（防 chunked 内存炸弹） */
+async function readLimitedText(response: GuardedResponse): Promise<string> {
+  const { res, req, cleanupAbort } = response
+  const declared = Number(headerValue(response.headers, 'content-length') || '0')
   if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
-    void response.body?.cancel().catch(() => {})
+    cleanupAbort()
+    res.destroy()
+    req.destroy()
     throw new Error('页面体积过大，已跳过')
   }
-  const reader = response.body?.getReader()
-  if (!reader) {
-    const raw = await response.text()
-    if (Buffer.byteLength(raw, 'utf-8') > MAX_RESPONSE_BYTES) {
-      throw new Error('页面体积过大，已跳过')
-    }
-    return raw
-  }
 
-  const decoder = new TextDecoder('utf-8', { fatal: false })
-  let totalBytes = 0
-  let text = ''
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      totalBytes += value.byteLength
-      if (totalBytes > MAX_RESPONSE_BYTES) {
-        await reader.cancel().catch(() => {})
-        throw new Error('页面体积过大，已跳过')
-      }
-      text += decoder.decode(value, { stream: true })
+  return new Promise<string>((resolve, reject) => {
+    const decoder = new TextDecoder('utf-8', { fatal: false })
+    let totalBytes = 0
+    let text = ''
+    let settled = false
+
+    const fail = (err: Error): void => {
+      if (settled) return
+      settled = true
+      cleanupAbort()
+      res.destroy()
+      req.destroy()
+      reject(err)
     }
-    text += decoder.decode()
-    return text
-  } finally {
-    reader.releaseLock()
-  }
+
+    res.on('data', (chunk: Buffer | string) => {
+      if (settled) return
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+      totalBytes += buf.byteLength
+      if (totalBytes > MAX_RESPONSE_BYTES) {
+        fail(new Error('页面体积过大，已跳过'))
+        return
+      }
+      text += decoder.decode(buf, { stream: true })
+    })
+
+    res.on('end', () => {
+      if (settled) return
+      settled = true
+      cleanupAbort()
+      text += decoder.decode()
+      resolve(text)
+    })
+
+    res.on('error', (err) => {
+      fail(err instanceof Error ? err : new Error(String(err)))
+    })
+
+    res.on('aborted', () => {
+      fail(new Error('响应中断'))
+    })
+
+    req.on('error', (err) => {
+      fail(err instanceof Error ? err : new Error(String(err)))
+    })
+
+    res.resume()
+  })
 }
 
 /** 抓取一个公开网页并抽取正文 */
@@ -187,32 +335,35 @@ export async function fetchWebPage(url: string): Promise<FetchedPage> {
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 20_000)
-  let response: Response
+  let response: GuardedResponse
   try {
     response = await fetchGuarded(normalized, controller.signal, {
       'User-Agent': USER_AGENT,
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
     })
+
+    if (!response.ok) {
+      response.cleanupAbort()
+      response.res.destroy()
+      response.req.destroy()
+      throw new Error(`抓取失败：HTTP ${response.status}`)
+    }
+
+    const contentType = headerValue(response.headers, 'content-type')
+    const raw = await readLimitedText(response)
+
+    if (contentType.includes('application/json')) {
+      return { url: normalized, title: normalized, text: raw.slice(0, MAX_CONTENT_LENGTH) }
+    }
+
+    const text = htmlToText(raw)
+    if (!text) throw new Error('该页面没有可提取的正文（可能依赖浏览器端渲染）')
+
+    return { url: normalized, title: extractTitle(raw) || normalized, text }
   } finally {
     clearTimeout(timer)
   }
-
-  if (!response.ok) {
-    throw new Error(`抓取失败：HTTP ${response.status}`)
-  }
-
-  const contentType = response.headers.get('content-type') ?? ''
-  const raw = await readLimitedText(response)
-
-  if (contentType.includes('application/json')) {
-    return { url: normalized, title: normalized, text: raw.slice(0, MAX_CONTENT_LENGTH) }
-  }
-
-  const text = htmlToText(raw)
-  if (!text) throw new Error('该页面没有可提取的正文（可能依赖浏览器端渲染）')
-
-  return { url: normalized, title: extractTitle(raw) || normalized, text }
 }
 
 /**
@@ -247,6 +398,9 @@ export async function fetchUrl(url: string): Promise<FetchedPage> {
             text: text.slice(0, MAX_CONTENT_LENGTH)
           }
         }
+        response.cleanupAbort()
+        response.res.destroy()
+        response.req.destroy()
       } catch {
         /* 换下一个分支名继续尝试；超时也走这里 */
       } finally {
