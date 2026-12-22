@@ -216,6 +216,8 @@ export interface VolcanoASRConfig {
    * 纠正词修的是「发音跑偏」——热词提示救不了的那类错误。
    */
   corrections: Array<{ from: string; to: string }>
+  /** 实验性：音频帧跳过 gzip，直接以 COMPRESSION_NONE (0x00) 发送原始 PCM */
+  disableGzip?: boolean
 }
 
 export interface WhisperASRConfig {
@@ -242,6 +244,8 @@ export interface AppSettings {
   asrProvider: ASRProvider
   asrLanguage: string
   volcanoResourceId: string
+  /** 实验性：火山 ASR 音频帧关闭 gzip 压缩（默认 false） */
+  volcanoDisableGzip?: boolean
   /** 截图 */
   screenshotShortcut: string
   screenshotMode: 'preset' | 'manual'
@@ -275,6 +279,8 @@ export interface AppSettings {
   answerFilterLevel: AnswerFilterLevel
   /** 实验性：精确匹配未命中时用 BM25 兜底（默认关闭） */
   enableBM25: boolean
+  /** 实验性：启用 SQLite FTS5 持久化索引通道（默认 false，双轨评估用） */
+  kbFts5Enabled?: boolean
   /**
    * 大库自动检索：库体量（条目数或总字数）越过阈值时只注入最相关的几条。
    *

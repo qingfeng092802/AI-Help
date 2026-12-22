@@ -563,7 +563,8 @@ export class VolcanoASREngine {
     this.sendChain = this.sendChain
       .then(async () => {
         if (epoch !== this.sendEpoch || !this.connected || !this.socket) return
-        const payload = await gzipAsync(snapshot)
+        const useRaw = this.config.disableGzip === true
+        const payload = useRaw ? snapshot : await gzipAsync(snapshot)
         if (
           epoch !== this.sendEpoch ||
           !this.connected ||
@@ -577,7 +578,7 @@ export class VolcanoASREngine {
           messageType: MSG_AUDIO_ONLY_REQUEST,
           flags: FLAG_POSITIVE_SEQUENCE,
           serialization: SERIALIZATION_NONE,
-          compression: COMPRESSION_GZIP,
+          compression: useRaw ? COMPRESSION_NONE : COMPRESSION_GZIP,
           sequence: this.sequenceNumber,
           payload
         })
@@ -853,13 +854,14 @@ export class VolcanoASREngine {
     this.sendEpoch += 1
     if (this.connected && this.socket && this.socket.readyState === WebSocket.OPEN && this.hasSentAudio) {
       this.sequenceNumber += 1
+      const useRaw = this.config.disableGzip === true
       const frame = buildFrame({
         messageType: MSG_AUDIO_ONLY_REQUEST,
         flags: FLAG_NEGATIVE_SEQUENCE,
         serialization: SERIALIZATION_NONE,
-        compression: COMPRESSION_GZIP,
+        compression: useRaw ? COMPRESSION_NONE : COMPRESSION_GZIP,
         sequence: -this.sequenceNumber,
-        payload: EMPTY_GZIP
+        payload: useRaw ? Buffer.alloc(0) : EMPTY_GZIP
       })
       try {
         this.socket.send(frame)

@@ -28,6 +28,8 @@ extraResources:
 asarUnpack:
   - resources/**
   - '**/node_modules/pdfjs-dist/**'
+  - out/main/importerWorker.js
+  - out/main/chunks/**
 
 win:
   executableName: InterviewAssistant

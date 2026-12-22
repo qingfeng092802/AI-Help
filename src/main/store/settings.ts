@@ -23,6 +23,7 @@ export function defaultSettings(): AppSettings {
     asrProvider: 'volcano',
     asrLanguage: 'zh-CN',
     volcanoResourceId: 'volc.seedasr.sauc.duration',
+    volcanoDisableGzip: false,
     screenshotShortcut: DEFAULT_SCREENSHOT_SHORTCUT,
     screenshotMode: 'manual',
     screenshotRegion: null,
@@ -40,6 +41,8 @@ export function defaultSettings(): AppSettings {
     answerFilterLevel: DEFAULT_ANSWER_FILTER_LEVEL,
     // 实验性：BM25 兜底检索。默认值来自 shared/kbLimits，与测试同一事实源
     enableBM25: DEFAULT_ENABLE_BM25,
+    // SQLite FTS5 持久化检索：默认关闭，先双轨 A/B 验收
+    kbFts5Enabled: false,
     // 大库自动检索：默认关闭，理由见 types.ts 里该字段的注释（小库整库更省且更准）
     kbRetrievalEnabled: false,
     // 答案采样温度：默认 0.7（表达有变化但不飘）。0 = 最稳、2 = 最散，

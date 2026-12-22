@@ -141,6 +141,18 @@ export default function SettingsPage(): JSX.Element {
     showToast(next ? '已开启 BM25 深度混合检索（实验性）' : '已关闭 BM25 深度混合检索', 'success')
   }
 
+  const toggleVolcanoDisableGzip = async (): Promise<void> => {
+    const next = !settings?.volcanoDisableGzip
+    const updated = await window.api.settings.patch({ volcanoDisableGzip: next })
+    if (updated) applySettings(updated)
+    showToast(
+      next
+        ? '已关闭火山 ASR 音频帧 Gzip 压缩（实验性）'
+        : '已恢复火山 ASR 音频帧 Gzip 压缩（默认）',
+      'success'
+    )
+  }
+
   const toggleKbRetrieval = async (): Promise<void> => {
     const next = !settings?.kbRetrievalEnabled
     const updated = await window.api.settings.patch({ kbRetrievalEnabled: next })
@@ -1485,6 +1497,19 @@ export default function SettingsPage(): JSX.Element {
             on={Boolean(settings?.enableBM25)}
             onChange={() => void toggleBM25()}
             label="切换深度混合检索"
+          />
+        </Row>
+        <Row
+          label="火山 ASR 跳过音频 Gzip 压缩"
+          hint="实验性：仅在确认豆包服务端支持未压缩帧时开启，可降低音频发送端的 CPU 与压缩延迟。"
+        >
+          <span className="text-[13px] text-app-muted">
+            {settings?.volcanoDisableGzip ? '已开启（实验性）' : '已关闭（默认）'}
+          </span>
+          <Toggle
+            on={Boolean(settings?.volcanoDisableGzip)}
+            onChange={() => void toggleVolcanoDisableGzip()}
+            label="切换火山 ASR Gzip 压缩"
           />
         </Row>
       </Section>

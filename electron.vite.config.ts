@@ -40,6 +40,14 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
     resolve: {
       alias: { '@shared': resolve('src/shared') }
+    },
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve('src/main/index.ts'),
+          importerWorker: resolve('src/main/knowledge/importerWorker.ts')
+        }
+      }
     }
   },
   preload: {

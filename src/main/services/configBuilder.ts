@@ -79,7 +79,8 @@ export function volcanoConfig(deps: Pick<ConfigDeps, 'settings' | 'secrets'>): V
     resourceId: deps.settings.get('volcanoResourceId') || 'volc.seedasr.sauc.duration',
     language: deps.settings.get('asrLanguage') || 'zh-CN',
     hotwords: context.hotwords,
-    corrections: context.corrections
+    corrections: context.corrections,
+    disableGzip: Boolean(deps.settings.get('volcanoDisableGzip'))
   }
 }
 

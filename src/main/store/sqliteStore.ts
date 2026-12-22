@@ -1,6 +1,7 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import fs from 'fs'
 import path from 'path'
+import { normalizeAliases, segmentForSearch } from '../../shared/kbMatch'
 import type {
   ConversationTurn,
   InterviewSession,
@@ -80,7 +81,34 @@ CREATE TABLE IF NOT EXISTS turns (
   FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_turns_session_id ON turns(session_id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS kb_fts USING fts5(
+  entry_id UNINDEXED,
+  kb_id UNINDEXED,
+  title_tokens,
+  alias_tokens,
+  content_tokens,
+  tokenize='unicode61'
+);
 `
+
+const SCHEMA_VERSION = 2
+
+function toFtsTokens(text: string): string {
+  return segmentForSearch(text).join(' ')
+}
+
+/** 构造安全的 FTS5 OR 查询串：严格双引号包裹与转义，防止注入与语法错误 */
+export function buildFtsMatchQuery(query: string): string {
+  const unique = new Set<string>()
+  for (const token of segmentForSearch(query)) {
+    const cleaned = token.replace(/[\0\r\n]/g, ' ').trim()
+    if (!cleaned) continue
+    unique.add(cleaned)
+    if (unique.size >= 32) break
+  }
+  return [...unique].map((tok) => `"${tok.replace(/"/g, '""')}"`).join(' OR ')
+}
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (raw === null || raw === undefined) return fallback
@@ -277,6 +305,7 @@ export class SqliteStore {
     try {
       this.conn.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
       this.conn.exec(SCHEMA_SQL)
+      this.migrateSchemaIfNeeded()
     } catch (error) {
       try {
         this.conn.close()
@@ -336,7 +365,110 @@ export class SqliteStore {
     ).run(kb.id, kb.name, kb.desc, kb.createdAt, kb.updatedAt)
   }
 
+  private migrateSchemaIfNeeded(): void {
+    const row = this.conn.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined
+    const version = Number(row?.user_version ?? 0)
+    if (version >= SCHEMA_VERSION) return
+    this.runTransaction(() => {
+      this.rebuildFtsIndexInternal()
+      this.conn.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
+    })
+  }
+
+  private rebuildFtsIndexInternal(): void {
+    this.conn.exec('DELETE FROM kb_fts;')
+    const rows = this.conn
+      .prepare('SELECT id, kb_id, title, content, aliases_json, is_enabled FROM knowledge_entries')
+      .all() as Array<{
+      id: string
+      kb_id: string
+      title: string
+      content: string
+      aliases_json: string | null
+      is_enabled: number
+    }>
+    const insert = this.conn.prepare(
+      'INSERT INTO kb_fts (entry_id, kb_id, title_tokens, alias_tokens, content_tokens) VALUES (?, ?, ?, ?, ?)'
+    )
+    for (const row of rows) {
+      if (row.is_enabled !== 1 || !row.content.trim()) continue
+      const aliases = normalizeAliases(safeJsonParse<string[]>(row.aliases_json, [])).join(' ')
+      insert.run(
+        row.id,
+        row.kb_id,
+        toFtsTokens(row.title),
+        toFtsTokens(aliases),
+        toFtsTokens(row.content)
+      )
+    }
+  }
+
+  private syncEntryFts(kbId: string, entry: KnowledgeEntry): void {
+    this.stmt('deleteFtsEntry', 'DELETE FROM kb_fts WHERE entry_id = ?').run(entry.id)
+    if (!entry.isEnabled || !entry.content.trim()) return
+    const aliases = normalizeAliases(entry.aliases).join(' ')
+    this.stmt(
+      'insertFtsEntry',
+      'INSERT INTO kb_fts (entry_id, kb_id, title_tokens, alias_tokens, content_tokens) VALUES (?, ?, ?, ?, ?)'
+    ).run(
+      entry.id,
+      kbId,
+      toFtsTokens(entry.title),
+      toFtsTokens(aliases),
+      toFtsTokens(entry.content)
+    )
+  }
+
+  /** 使用 SQLite FTS5 BM25 检索知识库条目（默认由 kbFts5Enabled 开关控制，与 MiniSearch 双轨并存） */
+  searchEntriesFts(
+    query: string,
+    activeKBIds?: string[],
+    limit = 10
+  ): Array<{ kbId: string; entryId: string; score: number }> {
+    const ftsQuery = buildFtsMatchQuery(query)
+    if (!ftsQuery) return []
+    const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)))
+    if (activeKBIds && activeKBIds.length === 0) return []
+
+    try {
+      if (activeKBIds && activeKBIds.length > 0) {
+        const placeholders = activeKBIds.map(() => '?').join(', ')
+        const rows = this.conn
+          .prepare(
+            `SELECT kb_id, entry_id, -bm25(kb_fts, 2.0, 1.5, 1.0) AS score ` +
+              `FROM kb_fts WHERE kb_fts MATCH ? AND kb_id IN (${placeholders}) ` +
+              `ORDER BY bm25(kb_fts, 2.0, 1.5, 1.0) ASC LIMIT ?`
+          )
+          .all(ftsQuery, ...activeKBIds, safeLimit) as Array<{
+          kb_id: string
+          entry_id: string
+          score: number
+        }>
+        return rows.map((row) => ({
+          kbId: row.kb_id,
+          entryId: row.entry_id,
+          score: Number(row.score)
+        }))
+      }
+      const rows = this.conn
+        .prepare(
+          'SELECT kb_id, entry_id, -bm25(kb_fts, 2.0, 1.5, 1.0) AS score ' +
+            'FROM kb_fts WHERE kb_fts MATCH ? ' +
+            'ORDER BY bm25(kb_fts, 2.0, 1.5, 1.0) ASC LIMIT ?'
+        )
+        .all(ftsQuery, safeLimit) as Array<{ kb_id: string; entry_id: string; score: number }>
+      return rows.map((row) => ({
+        kbId: row.kb_id,
+        entryId: row.entry_id,
+        score: Number(row.score)
+      }))
+    } catch {
+      return []
+    }
+  }
+
   deleteKB(id: string): void {
+    this.stmt('deleteFtsByKb', 'DELETE FROM kb_fts WHERE kb_id = ?').run(id)
     this.stmt('deleteKB', 'DELETE FROM knowledge_bases WHERE id = ?').run(id)
   }
 
@@ -362,9 +494,11 @@ export class SqliteStore {
       entry.createdAt,
       entry.updatedAt
     )
+    this.syncEntryFts(kbId, entry)
   }
 
   deleteEntry(entryId: string): void {
+    this.stmt('deleteFtsEntry', 'DELETE FROM kb_fts WHERE entry_id = ?').run(entryId)
     this.stmt('deleteEntry', 'DELETE FROM knowledge_entries WHERE id = ?').run(entryId)
   }
 
@@ -458,7 +592,7 @@ export class SqliteStore {
 
   replaceAll(shape: DatabaseShape): void {
     this.runTransaction(() => {
-      this.conn.exec('DELETE FROM turns; DELETE FROM sessions; DELETE FROM knowledge_entries; DELETE FROM knowledge_bases;')
+      this.conn.exec('DELETE FROM turns; DELETE FROM sessions; DELETE FROM kb_fts; DELETE FROM knowledge_entries; DELETE FROM knowledge_bases;')
       for (const kb of shape.knowledgeBases) {
         this.upsertKB(kb)
         for (const entry of kb.entries ?? []) {
