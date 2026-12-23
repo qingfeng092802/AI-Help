@@ -495,7 +495,7 @@ export default function OverlayApp(): JSX.Element {
 
   const statusTone =
     asr.status.state === 'error'
-      ? 'bg-red-400'
+      ? 'bg-status-danger'
       : asr.capture.running
         ? 'bg-accent'
         : 'bg-app-muted/45'
@@ -510,7 +510,7 @@ export default function OverlayApp(): JSX.Element {
           aria-label="展开提示板（Ctrl+Enter）"
           className={`flex h-8 w-8 items-center justify-center rounded-full border-2 bg-transparent transition-colors duration-150 hover:border-accent hover:bg-accent/10 ${
             asr.status.state === 'error'
-              ? 'border-red-400/80'
+              ? 'border-status-danger/80'
               : asr.capture.running
                 ? 'border-accent/85'
                 : 'border-app-muted/45'

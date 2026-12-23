@@ -60,7 +60,7 @@ export default function MockOverview({ session }: { session: InterviewSession })
         <div className="mt-4 grid grid-cols-2 gap-4 border-t border-app-border/[0.06] pt-3.5">
           <div>
             <div className="mb-2 flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span className="h-1.5 w-1.5 rounded-full bg-status-success" />
               <span className="text-xs font-semibold">强项</span>
             </div>
             <ul className="flex flex-col gap-1.5">
@@ -74,7 +74,7 @@ export default function MockOverview({ session }: { session: InterviewSession })
 
           <div>
             <div className="mb-2 flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              <span className="h-1.5 w-1.5 rounded-full bg-status-warning" />
               <span className="text-xs font-semibold">待改进</span>
             </div>
             <ul className="flex flex-col gap-1.5">

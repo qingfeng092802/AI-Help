@@ -62,8 +62,8 @@ export default function UpdateDialog(): JSX.Element | null {
         aria-modal="true"
         aria-labelledby="updater-dialog-title"
         data-testid="updater-dialog"
-        className={`w-full max-w-[480px] rounded-2xl border bg-app-surface p-6 shadow-2xl ${
-          isError ? 'border-red-500/40' : 'border-app-border/12'
+        className={`w-full max-w-[480px] rounded-xl border bg-app-surface p-6 shadow-2xl ${
+          isError ? 'border-status-danger/40' : 'border-app-border/12'
         }`}
       >
         <h2 id="updater-dialog-title" className="text-base font-semibold text-app-text">
@@ -129,7 +129,7 @@ export default function UpdateDialog(): JSX.Element | null {
           <p className="mt-4 text-sm text-app-muted">{state.message}</p>
         )}
 
-        {isError && <p className="mt-4 text-sm leading-relaxed text-red-400">{state.message}</p>}
+        {isError && <p className="mt-4 text-sm leading-relaxed text-status-danger">{state.message}</p>}
 
         {actionError && (
           <p className="mt-3 text-xs text-app-muted" data-testid="updater-action-error">

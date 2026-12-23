@@ -82,7 +82,7 @@ export default function RegionApp(): JSX.Element {
 
       {/* 提示 */}
       {!start && (
-        <div className="pointer-events-none absolute left-1/2 top-10 -translate-x-1/2 rounded-2xl bg-black/75 px-4 py-2.5 text-sm text-white backdrop-blur">
+        <div className="pointer-events-none absolute left-1/2 top-10 -translate-x-1/2 rounded-xl bg-black/75 px-4 py-2.5 text-sm text-white backdrop-blur">
           拖拽选择截图区域 · 松开鼠标确认 · 按 Esc 取消
         </div>
       )}

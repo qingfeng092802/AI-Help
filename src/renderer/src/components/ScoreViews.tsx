@@ -10,10 +10,10 @@ import type { ConversationTurn } from '@shared/types'
  */
 
 const TONE_TEXT: Record<string, string> = {
-  success: 'text-emerald-400',
+  success: 'text-status-success',
   info: 'text-accent',
-  warning: 'text-amber-400',
-  danger: 'text-red-400'
+  warning: 'text-status-warning',
+  danger: 'text-status-danger'
 }
 
 const TONE_PILL: Record<string, string> = {

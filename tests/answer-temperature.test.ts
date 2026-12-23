@@ -44,7 +44,7 @@ describe('回答温度：口径与默认值', () => {
 
 describe('回答温度：设置页警告', () => {
   it('设置页把「1.3 以上乱码/语无伦次」写成最高级别警告', () => {
-    const src = fs.readFileSync(path.resolve(__dirname, '../src/renderer/src/pages/SettingsPage.tsx'), 'utf8')
+    const src = fs.readFileSync(path.resolve(__dirname, '../src/renderer/src/pages/settings/ModelsSection.tsx'), 'utf8')
     expect(src).toContain('最高级别警告')
     expect(src).toContain('1.3 以上会导致模型乱码')
     expect(src).toContain('禁止用于正式作答')

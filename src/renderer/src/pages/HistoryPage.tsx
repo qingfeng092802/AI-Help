@@ -37,14 +37,14 @@ function ShotImage({
 
   if (missing) {
     return (
-      <div className="mb-3 flex h-[64px] items-center justify-center rounded-2xl border border-dashed border-app-border/20 text-[11px] text-app-muted">
+      <div className="mb-3 flex h-[64px] items-center justify-center rounded-xl border border-dashed border-app-border/20 text-[11px] text-app-muted">
         图片已丢失（文件不在了）
       </div>
     )
   }
 
   if (!src) {
-    return <div className="mb-3 h-[120px] animate-pulse rounded-2xl border border-app-border/10 bg-app-border/10" />
+    return <div className="mb-3 h-[120px] rounded-xl border border-app-border/10 bg-app-border/10" />
   }
 
   return (
@@ -52,7 +52,7 @@ function ShotImage({
       <img
         src={src}
         alt="截图"
-        className="max-h-[220px] cursor-pointer rounded-2xl border border-app-border/10"
+        className="max-h-[220px] cursor-pointer rounded-xl border border-app-border/10"
         onClick={() => onPreview(src)}
       />
     </div>
@@ -66,6 +66,7 @@ export default function HistoryPage(): JSX.Element {
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [turnFilter, setTurnFilter] = useState<'all' | 'matched' | 'unmatched' | 'low'>('all')
   const [previewImage, setPreviewImage] = useState<string | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -129,6 +130,15 @@ export default function HistoryPage(): JSX.Element {
     [sessions, selectedId, filtered]
   )
 
+  const filteredTurns = useMemo(() => {
+    if (!selected) return []
+    const sorted = [...selected.turns].sort((a, b) => a.createdAt - b.createdAt)
+    if (turnFilter === 'matched') return sorted.filter((turn) => Boolean(turn.kbMatched))
+    if (turnFilter === 'unmatched') return sorted.filter((turn) => !turn.kbMatched)
+    if (turnFilter === 'low') return sorted.filter((turn) => turn.score > 0 && turn.score < 60)
+    return sorted
+  }, [selected, turnFilter])
+
   const removeSession = async (id: string): Promise<void> => {
     if (!window.confirm('确定删除这条面试记录？')) return
     await window.api.session.remove(id)
@@ -190,7 +200,7 @@ export default function HistoryPage(): JSX.Element {
               key={session.id}
               type="button"
               onClick={() => setSelectedId(session.id)}
-              className={`rounded-lg px-3 py-2.5 text-left transition-colors duration-150 ${
+              className={`rounded-lg px-3 py-2.5 text-left ${
                 session.id === selected?.id
                   ? 'bg-app-surface-2 text-app-text'
                   : 'text-app-muted hover:bg-app-surface-2/50 hover:text-app-text'
@@ -264,7 +274,7 @@ export default function HistoryPage(): JSX.Element {
                   <>
                     {/* 点空白处收起。用一层透明遮罩比给 document 挂监听更省事，也不会漏解绑 */}
                     <div className="fixed inset-0 z-10" onClick={() => setExportOpen(false)} />
-                    <div className="absolute right-0 z-20 mt-1.5 w-52 overflow-hidden rounded-2xl border border-app-border/15 bg-app-surface shadow-xl">
+                    <div className="absolute right-0 z-20 mt-1.5 w-52 overflow-hidden rounded-xl border border-app-border/15 bg-app-surface shadow-xl">
                       {EXPORT_FORMATS.map((format) => (
                         <button
                           key={format.id}
@@ -369,13 +379,46 @@ export default function HistoryPage(): JSX.Element {
                 </div>
               )}
 
-              {selected.turns.length === 0 && (
+              {selected.turns.length === 0 ? (
                 <div className="py-10 text-center text-xs text-app-muted">还没有对话内容</div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ['all', '全部'],
+                      ['matched', '命中知识库'],
+                      ['unmatched', '未命中'],
+                      ['low', '低分 <60']
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      data-testid={`history-filter-${value}`}
+                      data-active={turnFilter === value}
+                      onClick={() => setTurnFilter(value)}
+                      className={`rounded-full border px-3 py-1 text-xs font-medium ${
+                        turnFilter === value
+                          ? 'border-accent/50 bg-accent/12 text-app-text'
+                          : 'border-app-border/15 bg-app-surface text-app-muted hover:text-app-text'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  <span className="ml-auto text-[11px] tabular-nums text-app-muted">
+                    显示 {filteredTurns.length} / {selected.turns.length} 题
+                  </span>
+                </div>
               )}
 
-              {[...selected.turns]
-                .sort((a, b) => a.createdAt - b.createdAt)
-                .map((turn, index) => (
+              {selected.turns.length > 0 && filteredTurns.length === 0 && (
+                <div className="rounded-xl border border-app-border/10 bg-app-surface p-6 text-center text-xs text-app-muted">
+                  当前筛选条件下没有匹配的问题
+                </div>
+              )}
+
+              {filteredTurns.map((turn, index) => (
                   <div key={turn.id} className="card p-4">
                     <div className="mb-3 flex flex-wrap items-center gap-2">
                       <span className="pill-muted">第 {index + 1} 题</span>
@@ -401,7 +444,7 @@ export default function HistoryPage(): JSX.Element {
                       </span>
                     </div>
 
-                    <div className="mb-3 rounded-2xl border border-app-border/10 bg-app-border/[0.03] px-4 py-3">
+                    <div className="mb-3 rounded-xl border border-app-border/10 bg-app-border/[0.03] px-4 py-3">
                       <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-app-muted">
                         问题
                       </div>
@@ -449,7 +492,7 @@ export default function HistoryPage(): JSX.Element {
                         <summary className="cursor-pointer text-xs font-medium text-accent">
                           看示范答案
                         </summary>
-                        <div className="mt-2 whitespace-pre-wrap rounded-2xl border border-accent/20 bg-accent/[0.06] px-4 py-3 text-sm leading-relaxed">
+                        <div className="mt-2 whitespace-pre-wrap rounded-xl border border-accent/20 bg-accent/[0.06] px-4 py-3 text-sm leading-relaxed">
                           {turn.suggestedAnswer}
                         </div>
                       </details>
@@ -526,7 +569,7 @@ export default function HistoryPage(): JSX.Element {
           <img
             src={previewImage}
             alt="截图预览"
-            className="max-h-full max-w-full rounded-2xl"
+            className="max-h-full max-w-full rounded-xl"
           />
         </div>
       )}

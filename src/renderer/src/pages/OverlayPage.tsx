@@ -6,8 +6,14 @@ import {
   formatAccelerator,
   groupHotkeyEntries
 } from '@shared/hotkeys'
+import { Keycap } from '../components/ui/Keycap'
+import OverlayAnswer from '../components/OverlayAnswer'
+import { hexToRgbTriplet, hexToRgba } from '../overlay/hooks/useOverlaySettings'
 import { Field, Section, Toggle } from '../components/SettingsSection'
 import { useAppStore } from '../lib/store'
+
+const PREVIEW_SAMPLE_ANSWER =
+  '核心思路是把读多写少的热点数据放在多级缓存里，避免直接打穿数据库。我们线上先用 Redis 承接 95% 的查询，配合本地 LRU 减少网络 RTT，再通过布隆过滤器拦截不存在的键；实测 P99 从 180ms 降到 24ms。*解析：先抛结论句与量化收益，再按分层顺序展开，面试官更容易抓住重点。*'
 
 /** 档位的中文名，用于开关后的提示文案 */
 const ANSWER_FILTER_LABELS: Record<string, string> = {
@@ -29,6 +35,7 @@ export default function OverlayPage(): JSX.Element {
   const reloadSettings = useAppStore((state) => state.reloadSettings)
   const overlayVisible = useAppStore((state) => state.overlayVisible)
   const setOverlayVisible = useAppStore((state) => state.setOverlayVisible)
+  const setPage = useAppStore((state) => state.setPage)
   const showToast = useAppStore((state) => state.showToast)
   const [clickThrough, setClickThrough] = useState(false)
   const [duo, setDuo] = useState<{
@@ -148,16 +155,156 @@ export default function OverlayPage(): JSX.Element {
     showToast(next ? '已切换为不透明窗口' : '已恢复透明窗口', 'success')
   }
 
+  const patchOverlay = async (patch: Record<string, unknown>): Promise<void> => {
+    const updated = await window.api.settings.patch(patch)
+    if (updated) applySettings(updated)
+  }
+
+  const effectiveOpacity = Math.max(
+    0.2,
+    Math.min(1, (settings.overlayOpacity ?? 0.94) * (settings.overlayVisibility ?? 1))
+  )
+
   return (
-    // 视觉对齐远端 v1.3.0 设置页：内容列收窄居中、页标题 28px、下面一行灰字说明。
-    // 原来这里只有 `<>`，页面直接贴在窗口边上（`App.tsx:55` 的 main 没有 padding）。
-    <div className="mx-auto max-w-[820px] px-10 py-10">
+    <div className="mx-auto max-w-[1040px] px-8 py-8">
       <div className="mb-8">
-        <h1 className="text-[24px] font-semibold tracking-tight leading-tight">提示板</h1>
+        <h1 className="text-[24px] font-semibold leading-tight tracking-tight">提示板</h1>
         <p className="mt-1.5 text-[13px] leading-relaxed text-app-muted">
           悬浮窗不抢焦点（focusable: false），以下快捷键在会议软件全屏或聚焦时同样生效。
         </p>
       </div>
+
+      {/* 左控右看 1:1 实时预览沙盒 */}
+      <Section
+        title="实时预览沙盒"
+        description="左侧调整实时同步到真实提示板，右侧在模拟会议背景下渲染真实 OverlayAnswer 组件"
+      >
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(340px,440px)]">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[13px] text-app-text">问题标题字号</span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="range"
+                  min={11}
+                  max={20}
+                  step={1}
+                  className="w-[140px]"
+                  value={settings.overlayTitleFontSize}
+                  onChange={(event) =>
+                    void patchOverlay({ overlayTitleFontSize: Number(event.target.value) })
+                  }
+                />
+                <span className="w-11 text-right font-mono text-xs tabular-nums text-app-muted">
+                  {settings.overlayTitleFontSize}px
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[13px] text-app-text">正文字号</span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="range"
+                  min={14}
+                  max={28}
+                  step={1}
+                  className="w-[140px]"
+                  value={settings.overlayBodyFontSize}
+                  onChange={(event) =>
+                    void patchOverlay({ overlayBodyFontSize: Number(event.target.value) })
+                  }
+                />
+                <span className="w-11 text-right font-mono text-xs tabular-nums text-app-muted">
+                  {settings.overlayBodyFontSize}px
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[13px] text-app-text">不透明度</span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="range"
+                  min={0.5}
+                  max={1}
+                  step={0.02}
+                  className="w-[140px]"
+                  value={settings.overlayOpacity}
+                  onChange={(event) =>
+                    void patchOverlay({ overlayOpacity: Number(event.target.value) })
+                  }
+                />
+                <span className="w-11 text-right font-mono text-xs tabular-nums text-app-muted">
+                  {Math.round(settings.overlayOpacity * 100)}%
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 border-t border-app-border/[0.06] pt-3">
+              <div>
+                <div className="text-[13px] text-app-text">仅答案模式</div>
+                <div className="text-xs text-app-muted">剥离「*解析：*」类元说明</div>
+              </div>
+              <Toggle
+                on={Boolean(settings.answerOnlyMode)}
+                onChange={() => void patchOverlay({ answerOnlyMode: !settings.answerOnlyMode })}
+                label="切换预览仅答案模式"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                className="btn-secondary h-8 px-3 text-xs"
+                onClick={() => setPage('settings')}
+              >
+                打开完整配色与尺寸设置
+              </button>
+              <span className="font-mono text-[11px] tabular-nums text-app-muted">
+                底色 {settings.overlayBgColor} · 文字 {settings.overlayTextColor}
+              </span>
+            </div>
+          </div>
+
+          {/* 模拟视频会议底图 */}
+          <div className="relative overflow-hidden rounded-xl border border-app-border/15 bg-[radial-gradient(circle_at_20%_20%,rgba(201,138,50,0.18),transparent_48%),linear-gradient(135deg,#242933_0%,#191d24_55%,#27211d_100%)] p-3.5">
+            <div className="mb-2 flex items-center justify-between text-[10px] text-white/55">
+              <span>模拟视频会议画面</span>
+              <span className="tabular-nums">
+                {settings.overlayWidth} × {settings.overlayHeight}
+              </span>
+            </div>
+            <div
+              className="overflow-hidden rounded-xl border border-white/15 shadow-lg"
+              style={{
+                ['--app-text' as string]: hexToRgbTriplet(settings.overlayTextColor || '#FFFFFF'),
+                background: hexToRgba(settings.overlayBgColor || '#000000', effectiveOpacity),
+                color: settings.overlayTextColor || '#FFFFFF'
+              }}
+            >
+              <div className="glass-chrome flex items-center justify-between border-b border-white/10 px-3 py-1.5 text-[11px]">
+                <span className="font-medium opacity-90">监听中 · 系统音频</span>
+                <span className="font-mono text-[10px] opacity-65 tabular-nums">126 字 · 约 25s</span>
+              </div>
+              <div className="border-l-2 border-accent px-3.5 py-2.5">
+                <div
+                  className="mb-1.5 font-medium opacity-75"
+                  style={{ fontSize: `${settings.overlayTitleFontSize}px` }}
+                >
+                  高并发场景下怎么防止缓存击穿和缓存穿透？
+                </div>
+                <OverlayAnswer
+                  text={PREVIEW_SAMPLE_ANSWER}
+                  fontSize={settings.overlayBodyFontSize}
+                  answerOnly={Boolean(settings.answerOnlyMode)}
+                  onLinkBlocked={() => undefined}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </Section>
 
       <div className="mb-8">
         <h2 className="mb-2.5 text-[13px] font-semibold text-app-text/85">全局热键</h2>
@@ -186,9 +333,7 @@ export default function OverlayPage(): JSX.Element {
                     >
                       <td className="px-5 py-3 leading-relaxed text-app-text/85">{entry.label}</td>
                       <td className="whitespace-nowrap px-5 py-3 text-right align-top">
-                        <span className="inline-flex items-center rounded-[5px] border border-app-border/[0.12] bg-app-surface-2 px-2 py-0.5 font-mono text-[11px] tabular-nums text-app-text shadow-[inset_0_-1px_0_rgba(0,0,0,0.22)]">
-                          {entry.keys}
-                        </span>
+                        <Keycap>{entry.keys}</Keycap>
                       </td>
                     </tr>
                   ))
@@ -198,10 +343,7 @@ export default function OverlayPage(): JSX.Element {
           </table>
         </div>
         <p className="mt-2.5 text-xs leading-relaxed text-app-muted">
-          面试中随时按{' '}
-          <span className="inline-flex items-center rounded-[5px] border border-app-border/[0.12] bg-app-surface-2 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-app-text">
-            {formatAccelerator(SHORTCUT_SHEET_SHORTCUT)}
-          </span>{' '}
+          面试中随时按 <Keycap>{formatAccelerator(SHORTCUT_SHEET_SHORTCUT)}</Keycap>{' '}
           弹出快捷键速查窗，无需切回主窗口。
         </p>
       </div>

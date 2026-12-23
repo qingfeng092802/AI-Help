@@ -245,7 +245,7 @@ export default function KnowledgePage(): JSX.Element {
           <span className="text-[13px] font-semibold text-app-text">知识库</span>
           <button
             type="button"
-            className="rounded-md px-2 py-1 text-xs font-medium text-app-muted transition-colors duration-150 hover:bg-app-surface-2 hover:text-app-text"
+            className="rounded-md px-2 py-1 text-xs font-medium text-app-muted hover:bg-app-surface-2 hover:text-app-text"
             onClick={createKnowledgeBase}
           >
             + 新建
@@ -260,7 +260,7 @@ export default function KnowledgePage(): JSX.Element {
                 setSelectedId(kb.id)
                 setSelectedEntryId(null)
               }}
-              className={`rounded-lg px-3 py-2.5 text-left transition-colors duration-150 ${
+              className={`rounded-lg px-3 py-2.5 text-left ${
                 kb.id === selectedId
                   ? 'bg-app-surface-2 text-app-text'
                   : 'text-app-muted hover:bg-app-surface-2/50 hover:text-app-text'
@@ -270,7 +270,7 @@ export default function KnowledgePage(): JSX.Element {
                 <span className="block min-w-0 truncate text-[13px] font-medium">{kb.name}</span>
                 {duplicateNames.has(kb.name.trim()) && (
                   <span
-                    className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] leading-none text-amber-400"
+                    className="shrink-0 rounded bg-status-warning/15 px-1.5 py-0.5 text-[10px] leading-none text-status-warning"
                     title="存在同名知识库。副标题显示创建时间（精确到分钟）以便区分——选错库会让答题检索到另一套资料。"
                   >
                     同名
@@ -378,7 +378,7 @@ export default function KnowledgePage(): JSX.Element {
                   key={entry.id}
                   type="button"
                   onClick={() => setSelectedEntryId(entry.id)}
-                  className={`rounded-2xl border px-3.5 py-2.5 text-left transition-colors ${
+                  className={`rounded-xl border px-3.5 py-2.5 text-left ${
                     entry.id === selectedEntryId
                       ? 'border-accent/45 bg-accent/10'
                       : 'border-transparent bg-app-border/[0.03] hover:bg-app-surface-2'
@@ -395,7 +395,7 @@ export default function KnowledgePage(): JSX.Element {
                     <span
                       className={`shrink-0 text-[11px] tabular-nums ${
                         countAnswerChars(entry.content) > KB_ENTRY_CHAR_LIMIT
-                          ? 'text-amber-400'
+                          ? 'text-status-warning'
                           : 'text-app-muted'
                       }`}
                       title={
@@ -447,7 +447,7 @@ export default function KnowledgePage(): JSX.Element {
               </span>
               <button
                 type="button"
-                className="ml-auto text-xs text-red-400 hover:underline"
+                className="ml-auto text-xs text-status-danger hover:underline"
                 onClick={deleteEntry}
               >
                 删除
@@ -484,6 +484,29 @@ export default function KnowledgePage(): JSX.Element {
                 onChange={(event) => entryAliasDraft.setValue(event.target.value)}
                 onBlur={entryAliasDraft.flush}
               />
+              {(() => {
+                const chips = normalizeAliases(entryAliasDraft.value)
+                if (chips.length === 0) return null
+                const shown = chips.slice(0, 8)
+                const extra = chips.length - shown.length
+                return (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {shown.map((alias) => (
+                      <span
+                        key={alias}
+                        className="rounded-md border border-app-border/15 bg-app-surface-2 px-2 py-0.5 text-[11px] text-app-text"
+                      >
+                        {alias}
+                      </span>
+                    ))}
+                    {extra > 0 && (
+                      <span className="rounded-md border border-app-border/15 bg-app-border/10 px-2 py-0.5 text-[11px] tabular-nums text-app-muted">
+                        +{extra}
+                      </span>
+                    )}
+                  </div>
+                )
+              })()}
               <p className="mt-1 text-xs text-app-muted">
                 标题只有一个，但面试官问同一道题的说法有十几种。把别的问法写在这里，
                 标题对不上也能命中。逗号 / 顿号 / 分号 / 换行都能分隔，最多 {KB_ALIAS_MAX} 条。
@@ -500,7 +523,7 @@ export default function KnowledgePage(): JSX.Element {
                 <span
                   className={`text-[11px] tabular-nums ${
                     countAnswerChars(entryContentDraft.value) > KB_ENTRY_CHAR_LIMIT
-                      ? 'text-amber-400'
+                      ? 'text-status-warning'
                       : 'text-app-muted'
                   }`}
                 >
@@ -517,7 +540,7 @@ export default function KnowledgePage(): JSX.Element {
                 onBlur={entryContentDraft.flush}
               />
               {countAnswerChars(entryContentDraft.value) > KB_ENTRY_CHAR_LIMIT && (
-                <p className="mt-1 text-xs text-amber-400">
+                <p className="mt-1 text-xs text-status-warning">
                   单条上限 {KB_ENTRY_CHAR_LIMIT} 字。超长的一条建议拆成几条（各自起标题），
                   否则后半段既进不了提示词，也匹配不到。
                 </p>

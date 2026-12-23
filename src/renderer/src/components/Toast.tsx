@@ -8,9 +8,9 @@ export default function Toast(): JSX.Element | null {
 
   const tone =
     toast.kind === 'error'
-      ? 'border-red-500/40 bg-red-500/12 text-red-300'
+      ? 'border-status-danger/40 bg-status-danger/12 text-status-danger'
       : toast.kind === 'success'
-        ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300'
+        ? 'border-status-success/40 bg-status-success/12 text-status-success'
         : 'border-app-border/15 bg-app-surface-2 text-app-text'
 
   return (
