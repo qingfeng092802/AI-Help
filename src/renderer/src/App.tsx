@@ -1,8 +1,12 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { selectActiveSession } from '@shared/sessions'
 import { useAppStore } from './lib/store'
 import Sidebar from './components/Sidebar'
 import Toast from './components/Toast'
 import UpdateDialog from './components/UpdateDialog'
+import { CommandPalette } from './components/ui/CommandPalette'
+import { Keycap } from './components/ui/Keycap'
+import { StatusPill } from './components/ui/StatusPill'
 import { initUpdaterStore } from './lib/updaterStore'
 import SetupPage from './pages/SetupPage'
 import MockPage from './pages/MockPage'
@@ -17,6 +21,33 @@ export default function App(): JSX.Element {
   const reloadKnowledgeBases = useAppStore((state) => state.reloadKnowledgeBases)
   const reloadSessions = useAppStore((state) => state.reloadSessions)
   const reloadSettings = useAppStore((state) => state.reloadSettings)
+  const sessions = useAppStore((state) => state.sessions)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 960
+  )
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const activeSession = selectActiveSession(sessions, 'formal')
+
+  useEffect(() => {
+    const onResize = (): void => {
+      if (window.innerWidth < 960) setSidebarCollapsed(true)
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPaletteOpen((prev) => !prev)
+      } else if ((event.ctrlKey || event.metaKey) && event.key === '\\') {
+        event.preventDefault()
+        setSidebarCollapsed((prev) => !prev)
+      }
+    }
+    window.addEventListener('resize', onResize)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [])
 
   useEffect(() => {
     void loadAll()
@@ -68,15 +99,34 @@ export default function App(): JSX.Element {
 
   return (
     <div className="flex h-screen flex-col bg-app-bg text-app-text">
-      {/* 无边框窗口的拖拽区域，高度与 titleBarOverlay 对齐 */}
-      <div className="drag-region flex h-9 shrink-0 items-center border-b border-app-border/[0.07] bg-app-surface/60 px-4">
-        <span className="text-xs font-medium text-app-muted">
+      {/* 无边框窗口拖拽栏（单层玻璃 + 右侧留出 titleBarOverlay 原生按钮间距） */}
+      <div className="glass-chrome drag-region flex h-9 shrink-0 items-center justify-between border-b px-4 pr-36">
+        <span className="truncate text-xs font-medium text-app-muted">
           Interview Copilot / {PAGE_TITLES[page] ?? page}
         </span>
+        <div className="no-drag flex shrink-0 items-center gap-2">
+          {activeSession && (
+            <StatusPill tone="info" className="py-0.5 text-[11px]">
+              进行中：{activeSession.title || activeSession.role || '正式面试'}
+            </StatusPill>
+          )}
+          <button
+            type="button"
+            data-testid="command-palette-trigger"
+            onClick={() => setPaletteOpen(true)}
+            className="flex h-6 items-center gap-1.5 rounded-[6px] border border-app-border/[0.1] bg-app-surface-2/65 px-2 text-[11px] text-app-muted hover:text-app-text"
+          >
+            <span>跳转</span>
+            <Keycap className="text-[10px]">Ctrl+K</Keycap>
+          </button>
+        </div>
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <Sidebar />
+        <Sidebar
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+        />
         <main
           className="min-w-0 flex-1 overflow-y-auto bg-app-bg"
           data-testid="page-root"
@@ -93,6 +143,7 @@ export default function App(): JSX.Element {
 
       <Toast />
       <UpdateDialog />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   )
 }

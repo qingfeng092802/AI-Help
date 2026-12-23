@@ -83,7 +83,13 @@ const NAV_ITEMS: NavItem[] = [
   }
 ]
 
-export default function Sidebar(): JSX.Element {
+export default function Sidebar({
+  collapsed = false,
+  onToggleCollapse
+}: {
+  collapsed?: boolean
+  onToggleCollapse?: () => void
+}): JSX.Element {
   const page = useAppStore((state) => state.page)
   const setPage = useAppStore((state) => state.setPage)
   const overlayVisible = useAppStore((state) => state.overlayVisible)
@@ -105,37 +111,81 @@ export default function Sidebar(): JSX.Element {
   }
 
   return (
-    <aside className="flex w-[224px] shrink-0 flex-col border-r border-app-border/[0.07] bg-app-surface/75 p-4">
-      <div className="mb-5 px-2">
-        <div className="truncate text-sm font-semibold tracking-tight text-app-text">
-          Interview Copilot
-        </div>
-        <div className="mt-0.5 truncate text-xs text-app-muted">实时面试辅助</div>
+    <aside
+      data-testid="sidebar"
+      data-collapsed={collapsed}
+      className={`flex shrink-0 flex-col border-r border-app-border/[0.07] bg-app-surface/75 ${
+        collapsed ? 'w-[64px] items-center px-2 py-4' : 'w-[224px] p-4'
+      }`}
+    >
+      <div className={`mb-5 flex w-full items-center ${collapsed ? 'justify-center' : 'justify-between px-2'}`}>
+        {!collapsed ? (
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold tracking-tight text-app-text">
+              Interview Copilot
+            </div>
+            <div className="mt-0.5 truncate text-xs text-app-muted">实时面试辅助</div>
+          </div>
+        ) : (
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-app-surface-2 text-xs font-semibold text-accent">
+            IC
+          </div>
+        )}
+        {onToggleCollapse && !collapsed && (
+          <button
+            type="button"
+            data-testid="sidebar-collapse-toggle"
+            aria-label="收起侧边栏（Ctrl+\\）"
+            onClick={onToggleCollapse}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-app-muted hover:bg-app-surface-2 hover:text-app-text"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+        )}
       </div>
 
-      <nav className="flex flex-col gap-0.5">
+      <nav className={`flex w-full flex-col gap-0.5 ${collapsed ? 'items-center' : ''}`}>
         {NAV_ITEMS.map((item) => (
           <button
             key={item.key}
             type="button"
             data-testid={`nav-${item.key}`}
             data-active={page === item.key}
-            className="nav-item"
+            aria-label={item.label}
+            className={`nav-item ${collapsed ? 'w-10 justify-center px-0' : 'w-full'}`}
             onClick={() => setPage(item.key)}
           >
             {item.icon}
-            <span>{item.label}</span>
+            {!collapsed && <span>{item.label}</span>}
           </button>
         ))}
       </nav>
 
-      <div className="mt-auto border-t border-app-border/[0.07] pt-3">
+      <div className="mt-auto w-full border-t border-app-border/[0.07] pt-3">
+        {onToggleCollapse && collapsed && (
+          <button
+            type="button"
+            data-testid="sidebar-collapse-toggle"
+            aria-label="展开侧边栏（Ctrl+\\）"
+            onClick={onToggleCollapse}
+            className="mb-2 flex h-9 w-full items-center justify-center rounded-lg text-app-muted hover:bg-app-surface-2 hover:text-app-text"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+          </button>
+        )}
         <button
           type="button"
           data-testid="sidebar-overlay-toggle"
           data-visible={overlayVisible}
+          aria-label={overlayVisible ? '提示板已开启' : '提示板已关闭'}
           onClick={toggleOverlay}
-          className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-xs font-medium transition-colors duration-150 ${
+          className={`flex w-full items-center rounded-lg border text-left text-xs font-medium ${
+            collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2.5'
+          } ${
             overlayVisible
               ? 'border-app-border/[0.14] bg-app-surface-2 text-app-text'
               : 'border-app-border/[0.08] bg-transparent text-app-muted hover:bg-app-surface-2/70 hover:text-app-text'
@@ -146,9 +196,11 @@ export default function Sidebar(): JSX.Element {
               overlayVisible ? 'bg-accent' : 'bg-app-muted/45'
             }`}
           />
-          <span className="min-w-0 flex-1 truncate">
-            {overlayVisible ? '提示板已开启' : '提示板已关闭'}
-          </span>
+          {!collapsed && (
+            <span className="min-w-0 flex-1 truncate">
+              {overlayVisible ? '提示板已开启' : '提示板已关闭'}
+            </span>
+          )}
         </button>
       </div>
     </aside>
