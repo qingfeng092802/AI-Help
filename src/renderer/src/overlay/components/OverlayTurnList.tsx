@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useEffect, useState } from 'react'
 import type { MutableRefObject, RefObject } from 'react'
 import OverlayAnswer from '../../components/OverlayAnswer'
 
@@ -47,17 +47,31 @@ const TurnCard = memo(function TurnCard({
       data-testid={isCurrent ? 'overlay-live' : 'overlay-turn'}
       data-index={index}
       data-streaming={isLive ? streaming : undefined}
-      className={`mb-5 min-w-0 border-l-2 pl-3 transition-opacity duration-150 ${
+      className={`mb-5 min-w-0 border-l-2 pl-3 ${
         isCurrent ? 'border-accent' : 'border-app-border/12'
       }`}
     >
       <div
-        className={`mb-1 font-medium tabular-nums ${
+        className={`mb-1 flex items-center justify-between gap-2 font-medium tabular-nums ${
           isCurrent ? 'text-app-muted' : 'text-app-muted/55'
         }`}
         style={{ fontSize: `${Math.max(11, titleFont - 3)}px` }}
       >
-        第 {index + 1} 轮{isLive && streaming ? '，正在输出' : ''}
+        <span>
+          第 {index + 1} 轮{isLive && streaming ? '，正在输出' : ''}
+        </span>
+        {isCurrent && item.answer && (() => {
+          const chars = item.answer.replace(/\s+/g, '').length
+          const secs = Math.max(1, Math.round(chars / 5))
+          return (
+            <span
+              data-testid="overlay-pace-metric"
+              className="shrink-0 font-mono text-[10px] tracking-[0.01em] text-app-muted/85"
+            >
+              {chars} 字 · 约 {secs}s
+            </span>
+          )
+        })()}
       </div>
       <div
         className={`mb-2 font-medium leading-snug ${
@@ -146,23 +160,49 @@ export const OverlayTurnList = memo(function OverlayTurnList({
   answerOnlyMode,
   onLinkBlocked
 }: OverlayTurnListProps): JSX.Element {
+  const [awayFromBottom, setAwayFromBottom] = useState(false)
+
+  useEffect(() => {
+    if (!streaming) setAwayFromBottom(false)
+  }, [streaming])
+
+  const scrollToBottom = (): void => {
+    const el = scrollRef.current
+    if (!el) return
+    followTailRef.current = true
+    setAwayFromBottom(false)
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  }
+
   return (
-    <div
-      ref={scrollRef}
-      data-testid="overlay-turns"
-      className="min-h-0 w-full flex-1 overflow-y-auto px-4 pb-4 pt-1"
-      onWheel={(event) => {
-        followTailRef.current = event.deltaY > 0
-      }}
-      onScroll={(event) => {
-        const el = event.currentTarget
-        if (el.scrollHeight - el.scrollTop - el.clientHeight < 24) {
-          followTailRef.current = true
-        }
-      }}
-    >
+    <div className="relative flex min-h-0 w-full flex-1 flex-col">
+      <div
+        ref={scrollRef}
+        data-testid="overlay-turns"
+        className="min-h-0 w-full flex-1 overflow-y-auto px-4 pb-4 pt-1"
+        onWheel={(event) => {
+          const goingDown = event.deltaY > 0
+          followTailRef.current = goingDown
+          if (!goingDown) {
+            const el = event.currentTarget
+            if (el.scrollHeight - el.scrollTop - el.clientHeight > 40) {
+              setAwayFromBottom(true)
+            }
+          }
+        }}
+        onScroll={(event) => {
+          const el = event.currentTarget
+          const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+          if (atBottom) {
+            followTailRef.current = true
+            setAwayFromBottom(false)
+          } else if (!followTailRef.current) {
+            setAwayFromBottom(true)
+          }
+        }}
+      >
       {toastText && (
-        <div className="mb-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+        <div className="mb-2 rounded-xl border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-xs text-status-warning">
           {toastText}
         </div>
       )}
@@ -172,7 +212,7 @@ export const OverlayTurnList = memo(function OverlayTurnList({
           data-testid="overlay-no-session"
           className={`mb-2 rounded-xl border px-3 py-2.5 text-xs ${
             blockedHint
-              ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+              ? 'border-status-warning/30 bg-status-warning/10 text-status-warning'
               : 'border-app-border/12 bg-app-border/[0.04] text-app-muted'
           }`}
         >
@@ -180,7 +220,7 @@ export const OverlayTurnList = memo(function OverlayTurnList({
           <button
             type="button"
             onClick={() => void window.api.app.showMainWindow()}
-            className="rounded-md border border-app-border/20 px-2.5 py-1 text-[11px] font-medium text-app-text transition-colors duration-150 hover:bg-app-border/10"
+            className="rounded-md border border-app-border/20 px-2.5 py-1 text-[11px] font-medium text-app-text hover:bg-app-border/10"
           >
             打开主窗口
           </button>
@@ -242,6 +282,18 @@ export const OverlayTurnList = memo(function OverlayTurnList({
               : '先在主窗口点击「开始面试」，再回来点「麦克风」或「系统音频」'}
           </div>
         </div>
+      )}
+      </div>
+
+      {awayFromBottom && (
+        <button
+          type="button"
+          data-testid="overlay-scroll-bottom"
+          onClick={scrollToBottom}
+          className="glass-chrome absolute bottom-3 left-1/2 -translate-x-1/2 animate-fade-in rounded-full border px-3 py-1.5 text-[11px] font-medium text-app-text shadow-lg"
+        >
+          {streaming ? '新回答生成中 · 回到底部 ↓' : '回到底部 ↓'}
+        </button>
       )}
     </div>
   )

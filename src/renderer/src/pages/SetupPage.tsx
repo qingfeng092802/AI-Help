@@ -38,7 +38,7 @@ function KnowledgeRow({
       data-testid={testId}
       data-active={active}
       onClick={onToggle}
-      className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors ${
+      className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors ${
         active
           ? 'border-accent/45 bg-accent/10'
           : 'border-app-border/10 bg-app-border/[0.03] hover:bg-app-surface-2'

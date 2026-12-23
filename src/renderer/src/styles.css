@@ -18,6 +18,10 @@
   --app-muted: 155 154 148; /* #9B9A94 */
   --app-accent: 201 138 50; /* #C98A32 克制暖琥珀点缀色 */
   --app-accent-soft: 176 118 38; /* #B07626 */
+  --status-success: 52 211 153; /* #34D399 */
+  --status-warning: 251 191 36; /* #FBBF24 */
+  --status-danger: 248 113 113; /* #F87171 */
+  --status-info: 201 138 50; /* #C98A32 */
   --app-shadow: 0 20px 44px -16px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   color-scheme: dark;
 }
@@ -29,9 +33,13 @@
   --app-surface-2: 236 235 230; /* #ECEBE6 */
   --app-border: 24 24 22;
   --app-text: 27 26 24; /* #1B1A18 */
-  --app-muted: 110 108 102; /* #6E6C66 */
+  --app-muted: 103 101 95; /* #67655F (AA >= 4.8:1 on surface-2) */
   --app-accent: 166 106 24; /* #A66A18 */
   --app-accent-soft: 140 88 18; /* #8C5812 */
+  --status-success: 4 120 87; /* #047857 */
+  --status-warning: 161 72 8; /* #A14808 */
+  --status-danger: 185 28 28; /* #B91C1C */
+  --status-info: 138 82 12; /* #8A520C */
   --app-shadow: 0 14px 32px -12px rgba(24, 24, 22, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   color-scheme: light;
 }
@@ -183,7 +191,7 @@ body.resizing {
   }
 
   .btn-danger {
-    @apply btn bg-red-500/12 text-red-400 hover:bg-red-500/20;
+    @apply btn bg-status-danger/12 text-status-danger hover:bg-status-danger/20;
   }
 
   /* 输入框 */
@@ -196,9 +204,9 @@ body.resizing {
     @apply mb-2 block text-[14px] font-medium leading-6 text-app-text;
   }
 
-  /* 侧边栏导航项 —— Linear 紧凑导轨 */
+  /* 侧边栏导航项 —— 高频切换零过渡动画 */
   .nav-item {
-    @apply flex h-[36px] items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-app-muted transition-colors duration-150 hover:bg-app-surface-2/70 hover:text-app-text data-[active=true]:bg-app-surface-2 data-[active=true]:text-app-text;
+    @apply flex h-[36px] items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-app-muted hover:bg-app-surface-2/70 hover:text-app-text data-[active=true]:bg-app-surface-2 data-[active=true]:text-app-text;
   }
 
   /* 分段控件 */
@@ -207,24 +215,24 @@ body.resizing {
   }
 
   .segmented-item {
-    @apply h-8 rounded-[7px] px-3.5 text-[13px] font-medium text-app-muted transition-colors duration-150 hover:text-app-text data-[active=true]:bg-app-surface-2 data-[active=true]:text-app-text data-[active=true]:shadow-sm;
+    @apply h-8 rounded-[7px] px-3.5 text-[13px] font-medium text-app-muted hover:text-app-text data-[active=true]:bg-app-surface-2 data-[active=true]:text-app-text data-[active=true]:shadow-sm;
   }
 
-  /* 状态徽标 */
+  /* 状态徽标 —— 亮暗自适应 WCAG AA 语义变量 */
   .pill {
-    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium;
+    @apply inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-0.5 text-xs font-medium tabular-nums;
   }
 
   .pill-success {
-    @apply pill bg-emerald-500/12 text-emerald-400;
+    @apply pill bg-status-success/12 text-status-success;
   }
 
   .pill-warning {
-    @apply pill bg-amber-500/12 text-amber-400;
+    @apply pill bg-status-warning/12 text-status-warning;
   }
 
   .pill-info {
-    @apply pill bg-accent/15 text-accent;
+    @apply pill bg-status-info/15 text-status-info;
   }
 
   .pill-muted {
@@ -232,7 +240,15 @@ body.resizing {
   }
 
   .pill-danger {
-    @apply pill bg-red-500/12 text-red-400;
+    @apply pill bg-status-danger/12 text-status-danger;
+  }
+
+  /* 克制单层 Liquid Glass（仅用于浮动顶栏、标题栏、浮窗与 CommandPalette） */
+  .glass-chrome {
+    background: rgb(var(--app-surface) / 0.78);
+    backdrop-filter: blur(18px) saturate(1.15);
+    -webkit-backdrop-filter: blur(18px) saturate(1.15);
+    border-color: rgb(var(--app-border) / 0.1);
   }
 }
 
@@ -383,10 +399,15 @@ body.resizing {
 }
 
 /* 光标闪烁，表示正在流式输出 */
+@keyframes caret-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
 .caret::after {
   content: '▍';
   margin-left: 1px;
-  animation: pulse-dot 1s ease-in-out infinite;
+  animation: caret-blink 1s step-end infinite;
   color: rgb(var(--app-accent));
 }
 
@@ -535,6 +556,15 @@ body.resizing {
   font-size: 10px;
   color: rgb(var(--app-muted));
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-chrome,
+  .overlay-shell {
+    background: rgb(var(--app-bg)) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -73,7 +73,7 @@ function HotwordStatus({
           而用户此前完全看不到任何提示 */}
       {parsed.truncated.length > 0 && (
         <div className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2">
-          <div style={{ color: '#DC2626' }}>
+          <div className="text-status-danger">
             有 {parsed.truncated.length} 个词超过单条 {MAX_TERM_CHARS} 字符上限，已被截断。
             截断后的词大概率匹配不到真实术语，建议改写得更短：
           </div>
@@ -85,7 +85,7 @@ function HotwordStatus({
 
       {budget.truncated && (
         <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2">
-          <div style={{ color: '#D97706' }}>
+          <div className="text-status-warning">
             超出预算：实际只发送前 {budget.kept.length} 个，下面这 {budget.dropped}{' '}
             个词<strong>不会</strong>发给服务端（截断按顺序进行，保留靠前的）。
           </div>

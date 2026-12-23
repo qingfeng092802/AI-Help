@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { AudioSource } from '../hooks/useAsrStream'
 
 export interface OverlayToolbarProps {
@@ -55,10 +55,12 @@ const SOURCE_BUTTONS: Array<{ key: AudioSource; label: string; icon: JSX.Element
 ]
 
 const ICON_BUTTON_CLASS =
-  'flex h-7 w-7 items-center justify-center rounded-lg text-app-muted transition-colors hover:bg-app-border/10'
+  'flex h-7 w-7 items-center justify-center rounded-lg text-app-muted hover:bg-app-border/10 hover:text-app-text'
+
+const COMPACT_BREAKPOINT = 440
 
 /**
- * 提示板顶栏（可拖拽区 + 状态指示 + 音频电平 + 语音源/截图/置顶/收起/关闭按钮）。
+ * 提示板顶栏（单层 Liquid Glass + 宽度 < 440px 自动收纳低频控件进 Popover + 关闭键物理隔离）。
  * 所有按钮刻意不设原生 title，避免悬浮 tooltip 绕过 setContentProtection 泄露到屏幕共享中。
  */
 export const OverlayToolbar = memo(function OverlayToolbar({
@@ -80,8 +82,94 @@ export const OverlayToolbar = memo(function OverlayToolbar({
   onToggleCollapsed,
   onClose
 }: OverlayToolbarProps): JSX.Element {
+  const barRef = useRef<HTMLDivElement | null>(null)
+  const [compact, setCompact] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  useEffect(() => {
+    const el = barRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const update = (width: number): void => {
+      const next = width < COMPACT_BREAKPOINT
+      setCompact(next)
+      if (!next) setMenuOpen(false)
+    }
+    update(el.getBoundingClientRect().width)
+    const ro = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width
+      if (typeof width === 'number') update(width)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const renderSecondaryControls = (): JSX.Element => (
+    <>
+      {onToggleClickThrough && (
+        <button
+          type="button"
+          data-testid="overlay-click-through"
+          data-active={clickThrough}
+          aria-label={clickThrough ? '关闭鼠标穿透' : '开启鼠标穿透'}
+          onClick={() => {
+            onToggleClickThrough()
+            setMenuOpen(false)
+          }}
+          className={`flex h-7 w-7 items-center justify-center rounded-lg ${
+            clickThrough
+              ? 'bg-status-warning/20 text-status-warning'
+              : 'text-app-muted hover:bg-app-border/10 hover:text-app-text'
+          }`}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 4l7 16 2.5-6.5L20 11 4 4Z" />
+            <path d="m14 14 6 6" strokeDasharray="2 2" />
+          </svg>
+        </button>
+      )}
+
+      <button
+        type="button"
+        data-testid="overlay-pin"
+        data-active={pinned}
+        aria-label={pinned ? '取消置顶' : '置顶提示板'}
+        onClick={() => {
+          onTogglePin()
+          setMenuOpen(false)
+        }}
+        className={`flex h-7 w-7 items-center justify-center rounded-lg ${
+          pinned
+            ? 'bg-app-surface-2 text-accent'
+            : 'text-app-muted hover:bg-app-border/10 hover:text-app-text'
+        }`}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+          <path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Z" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        data-testid="overlay-collapse"
+        aria-label={collapsed ? '展开提示板' : '收起提示板'}
+        onClick={() => {
+          onToggleCollapsed()
+          setMenuOpen(false)
+        }}
+        className={ICON_BUTTON_CLASS}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+          {collapsed ? <path d="m6 15 6-6 6 6" /> : <path d="m6 9 6 6 6-6" />}
+        </svg>
+      </button>
+    </>
+  )
+
   return (
-    <div className="overlay-toolbar drag-region flex h-[40px] shrink-0 items-center gap-2 border-b border-app-border/[0.07] px-3">
+    <div
+      ref={barRef}
+      className="overlay-toolbar glass-chrome drag-region relative z-20 flex h-[40px] shrink-0 items-center gap-2 border-b px-3"
+    >
       <span className={`h-2 w-2 shrink-0 rounded-full ${statusTone}`} />
 
       <span
@@ -94,27 +182,28 @@ export const OverlayToolbar = memo(function OverlayToolbar({
       {clickThrough && (
         <span
           data-testid="overlay-click-through-badge"
-          className="shrink-0 rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-200"
+          className="shrink-0 rounded-[6px] border border-status-warning/40 bg-status-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-status-warning tabular-nums"
         >
-          穿透 · Alt+Shift+P
+          {compact ? '穿透' : '穿透 · Alt+Shift+P'}
         </span>
       )}
 
-      {/* 音频电平 */}
-      <span className="flex h-3.5 w-8 shrink-0 items-end gap-[2px]">
-        {[0, 1, 2, 3].map((index) => (
-          <span
-            key={index}
-            className="level-bar w-[3px] rounded-full bg-accent/85"
-            style={{
-              height: `${Math.max(2, Math.min(14, level * 14 * (1 - index * 0.18)))}px`
-            }}
-          />
-        ))}
-      </span>
+      {!compact && (
+        <span className="flex h-3.5 w-8 shrink-0 items-end gap-[2px]">
+          {[0, 1, 2, 3].map((index) => (
+            <span
+              key={index}
+              className="level-bar w-[3px] rounded-full bg-accent/85"
+              style={{
+                height: `${Math.max(2, Math.min(14, level * 14 * (1 - index * 0.18)))}px`
+              }}
+            />
+          ))}
+        </span>
+      )}
 
       <span className="no-drag flex shrink-0 items-center gap-1">
-        <span className="inline-flex items-center rounded-lg border border-app-border/[0.08] bg-app-border/[0.04] p-0.5">
+        <span className="inline-flex items-center rounded-[9px] border border-app-border/[0.08] bg-app-border/[0.04] p-0.5">
           {SOURCE_BUTTONS.map((button) => (
             <button
               key={button.key}
@@ -123,7 +212,7 @@ export const OverlayToolbar = memo(function OverlayToolbar({
               data-active={currentSource === button.key}
               aria-label={button.label}
               onClick={() => onSwitchSource(button.key)}
-              className={`flex h-6 w-6 items-center justify-center rounded-md transition-colors duration-150 ${
+              className={`flex h-6 w-6 items-center justify-center rounded-[6px] ${
                 currentSource === button.key
                   ? 'bg-app-surface-2 text-app-text shadow-sm'
                   : 'text-app-muted hover:text-app-text'
@@ -150,7 +239,7 @@ export const OverlayToolbar = memo(function OverlayToolbar({
         {shotQueueCount > 0 && (
           <span
             data-testid="overlay-shot-queue"
-            className="inline-flex h-6 items-center gap-0.5 rounded border border-accent/40 bg-accent/15 px-1.5 text-[10px] font-medium text-app-text"
+            className="inline-flex h-6 items-center gap-0.5 rounded-[6px] border border-accent/40 bg-accent/15 px-1.5 text-[10px] font-medium text-app-text"
           >
             <button
               type="button"
@@ -173,61 +262,43 @@ export const OverlayToolbar = memo(function OverlayToolbar({
           </span>
         )}
 
-        {onToggleClickThrough && (
-          <button
-            type="button"
-            data-testid="overlay-click-through"
-            data-active={clickThrough}
-            aria-label={clickThrough ? '关闭鼠标穿透' : '开启鼠标穿透'}
-            onClick={onToggleClickThrough}
-            className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-150 ${
-              clickThrough
-                ? 'bg-amber-500/20 text-amber-200'
-                : 'text-app-muted hover:bg-app-border/10 hover:text-app-text'
-            }`}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 4l7 16 2.5-6.5L20 11 4 4Z" />
-              <path d="m14 14 6 6" strokeDasharray="2 2" />
-            </svg>
-          </button>
+        {!compact ? (
+          renderSecondaryControls()
+        ) : (
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="overlay-more"
+              aria-label="更多面板选项"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((prev) => !prev)}
+              className={`${ICON_BUTTON_CLASS} ${menuOpen ? 'bg-app-surface-2 text-app-text' : ''}`}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="5" cy="12" r="1.7" />
+                <circle cx="12" cy="12" r="1.7" />
+                <circle cx="19" cy="12" r="1.7" />
+              </svg>
+            </button>
+            {menuOpen && (
+              <div
+                data-testid="overlay-more-menu"
+                className="glass-chrome no-drag absolute right-0 top-9 flex items-center gap-1 rounded-xl border p-1 shadow-xl"
+              >
+                {renderSecondaryControls()}
+              </div>
+            )}
+          </div>
         )}
 
-        <button
-          type="button"
-          data-testid="overlay-pin"
-          data-active={pinned}
-          aria-label={pinned ? '取消置顶' : '置顶提示板'}
-          onClick={onTogglePin}
-          className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-150 ${
-            pinned
-              ? 'bg-app-surface-2 text-accent'
-              : 'text-app-muted hover:bg-app-border/10 hover:text-app-text'
-          }`}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-            <path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Z" />
-          </svg>
-        </button>
-
-        <button
-          type="button"
-          data-testid="overlay-collapse"
-          aria-label={collapsed ? '展开提示板' : '收起提示板'}
-          onClick={onToggleCollapsed}
-          className={ICON_BUTTON_CLASS}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-            {collapsed ? <path d="m6 15 6-6 6 6" /> : <path d="m6 9 6 6 6-6" />}
-          </svg>
-        </button>
+        <span className="mx-1 h-4 w-px bg-app-border/15" aria-hidden="true" />
 
         <button
           type="button"
           data-testid="overlay-close"
           aria-label="关闭提示板"
           onClick={onClose}
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-app-muted transition-colors duration-150 hover:bg-red-500/15 hover:text-red-400"
+          className="flex h-7 w-7 items-center justify-center rounded-lg text-app-muted hover:bg-status-danger/15 hover:text-status-danger"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
             <path d="M6 6l12 12M18 6 6 18" />

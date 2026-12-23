@@ -39,10 +39,12 @@ export default function OverlayApp(): JSX.Element {
   /* Alt+E 极速纠偏状态 */
   const [overrideOpen, setOverrideOpen] = useState(false)
   const [overrideText, setOverrideText] = useState('')
+  const [overrideSecondsLeft, setOverrideSecondsLeft] = useState(0)
   const overrideInputRef = useRef<HTMLInputElement | null>(null)
   const overrideOpenRef = useRef(false)
   overrideOpenRef.current = overrideOpen
   const overrideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const overrideTickRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const showToast = useCallback((message: string): void => {
     setToastText(message)
@@ -70,9 +72,13 @@ export default function OverlayApp(): JSX.Element {
     document.body.classList.toggle('ring-mode', collapsed)
   }, [collapsed])
 
-  /* 记录页面级鼠标事件（用于定位 -webkit-app-region 命中问题） */
+  /* 仅调试模式挂载全局鼠标命中诊断，消除生产态 getComputedStyle 强制回流 */
   useEffect(() => {
-    diag('overlay 挂载，开始记录输入事件')
+    const debugEnabled =
+      window.location.search.includes('diag=1') ||
+      window.localStorage.getItem('ia-debug-clicks') === '1'
+    if (!debugEnabled) return
+    diag('overlay 挂载，开始记录输入事件（debug）')
     const describe = (target: EventTarget | null): string => {
       if (!(target instanceof Element)) return String(target)
       const tag = target.tagName.toLowerCase()
@@ -109,6 +115,11 @@ export default function OverlayApp(): JSX.Element {
       clearTimeout(overrideTimerRef.current)
       overrideTimerRef.current = null
     }
+    if (overrideTickRef.current) {
+      clearInterval(overrideTickRef.current)
+      overrideTickRef.current = null
+    }
+    setOverrideSecondsLeft(0)
   }, [])
 
   const closeOverride = useCallback((): void => {
@@ -118,18 +129,34 @@ export default function OverlayApp(): JSX.Element {
     void window.api.overlay.setInputMode(false)
   }, [clearOverrideTimer])
 
+  const startOverrideCountdown = useCallback((): void => {
+    clearOverrideTimer()
+    setOverrideSecondsLeft(60)
+    overrideTimerRef.current = setTimeout(() => closeOverride(), 60000)
+    overrideTickRef.current = setInterval(() => {
+      setOverrideSecondsLeft((prev) => (prev > 1 ? prev - 1 : 0))
+    }, 1000)
+  }, [clearOverrideTimer, closeOverride])
+
   const openOverride = useCallback((): void => {
     if (!turnsRef.current.length) {
       showToast('还没有可以纠偏的上一题')
       return
     }
-    clearOverrideTimer()
     setOverrideText('')
     setOverrideOpen(true)
     void window.api.overlay.setInputMode(true)
-    overrideTimerRef.current = setTimeout(() => closeOverride(), 60000)
+    startOverrideCountdown()
     diag('Alt+E 打开纠偏输入框')
-  }, [clearOverrideTimer, closeOverride, diag, showToast])
+  }, [diag, showToast, startOverrideCountdown])
+
+  const handleOverrideChange = useCallback(
+    (next: string): void => {
+      setOverrideText(next)
+      if (overrideOpenRef.current) startOverrideCountdown()
+    },
+    [startOverrideCountdown]
+  )
 
   useEffect(() => {
     if (!overrideOpen) return
@@ -525,7 +552,8 @@ export default function OverlayApp(): JSX.Element {
           <OverlayOverrideBar
             inputRef={overrideInputRef}
             value={overrideText}
-            onChange={setOverrideText}
+            secondsLeft={overrideSecondsLeft}
+            onChange={handleOverrideChange}
             onSubmit={handleSubmitOverride}
             onClose={closeOverride}
           />

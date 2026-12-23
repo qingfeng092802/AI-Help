@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 export interface OverlayOverrideBarProps {
   inputRef: RefObject<HTMLInputElement>
   value: string
+  secondsLeft?: number
   onChange: (next: string) => void
   onSubmit: () => void
   onClose: () => void
@@ -10,11 +11,12 @@ export interface OverlayOverrideBarProps {
 
 /**
  * Alt+E 极速纠偏输入框。
- * 贴在顶栏上方，不挤走正在读的答案；回车提交、Esc/失焦立即收起并还原不可聚焦态。
+ * 贴在顶栏上方，不挤走正在读的答案；保护中文输入法选词回车不误发，并展示剩余倒计时。
  */
 export function OverlayOverrideBar({
   inputRef,
   value,
+  secondsLeft,
   onChange,
   onSubmit,
   onClose
@@ -32,6 +34,7 @@ export function OverlayOverrideBar({
         spellCheck={false}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return
           if (event.key === 'Enter') {
             event.preventDefault()
             onSubmit()
@@ -44,6 +47,14 @@ export function OverlayOverrideBar({
         }}
         onBlur={onClose}
       />
+      {typeof secondsLeft === 'number' && secondsLeft > 0 && (
+        <span
+          data-testid="overlay-override-countdown"
+          className="shrink-0 font-mono text-[10px] tabular-nums text-app-muted"
+        >
+          {secondsLeft}s
+        </span>
+      )}
     </div>
   )
 }

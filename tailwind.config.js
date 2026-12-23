@@ -22,6 +22,12 @@ export default {
         accent: {
           DEFAULT: 'rgb(var(--app-accent) / <alpha-value>)',
           soft: 'rgb(var(--app-accent-soft) / <alpha-value>)'
+        },
+        status: {
+          success: 'rgb(var(--status-success) / <alpha-value>)',
+          warning: 'rgb(var(--status-warning) / <alpha-value>)',
+          danger: 'rgb(var(--status-danger) / <alpha-value>)',
+          info: 'rgb(var(--status-info) / <alpha-value>)'
         }
       },
       fontFamily: {
@@ -46,14 +52,14 @@ export default {
           from: { opacity: '0', transform: 'translateY(4px)' },
           to: { opacity: '1', transform: 'translateY(0)' }
         },
-        'pulse-dot': {
-          '0%, 100%': { opacity: '1' },
-          '50%': { opacity: '0.35' }
+        'caret-blink': {
+          '0%, 49%': { opacity: '1' },
+          '50%, 100%': { opacity: '0' }
         }
       },
       animation: {
-        'fade-in': 'fade-in 0.18s ease-out',
-        'pulse-dot': 'pulse-dot 1.2s ease-in-out infinite'
+        'fade-in': 'fade-in 0.16s cubic-bezier(0.23, 1, 0.32, 1)',
+        'caret-blink': 'caret-blink 1s step-end infinite'
       }
     }
   },

@@ -548,7 +548,7 @@ function MockSession({
                 data-testid={`mock-turn-${index}`}
                 data-active={index === activeIndex}
                 onClick={() => setActiveIndex(index)}
-                className={`rounded-2xl border px-3 py-2.5 text-left transition-colors ${
+                className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${
                   index === activeIndex
                     ? 'border-accent/45 bg-accent/10'
                     : 'border-transparent bg-app-border/[0.03] hover:bg-app-surface-2'
