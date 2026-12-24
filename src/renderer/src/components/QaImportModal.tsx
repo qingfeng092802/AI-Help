@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { KnowledgeBase, QaImportAction, QaImportCandidate } from '@shared/types'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 
 interface QaImportModalProps {
   open: boolean
@@ -22,6 +23,13 @@ export default function QaImportModal({
   const [actions, setActions] = useState<Record<string, QaImportAction>>({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+
+  useDialogFocus({
+    open,
+    containerRef: dialogRef,
+    onClose
+  })
 
   if (!open) return null
 
@@ -82,8 +90,15 @@ export default function QaImportModal({
       aria-modal="true"
       data-testid="qa-import-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
     >
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border border-app-border/[0.16] bg-app-surface p-5">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border border-app-border/[0.16] bg-app-surface p-5 outline-none"
+      >
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-sm font-semibold text-app-text">面经一键拆题入库（含相似题查重）</h3>

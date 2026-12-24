@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDialogFocus } from '../../hooks/useDialogFocus'
 import { useAppStore, type PageKey } from '../../lib/store'
 import { Keycap } from './Keycap'
 
@@ -34,14 +35,20 @@ export function CommandPalette({
   const sessions = useAppStore((s) => s.sessions)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
+  const dialogRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+
+  useDialogFocus({
+    open,
+    containerRef: dialogRef,
+    onClose,
+    initialFocusRef: inputRef
+  })
 
   useEffect(() => {
     if (!open) return
     setQuery('')
     setActiveIndex(0)
-    const id = window.setTimeout(() => inputRef.current?.focus(), 20)
-    return () => window.clearTimeout(id)
   }, [open])
 
   const items = useMemo<PaletteItem[]>(() => {
@@ -107,10 +114,13 @@ export function CommandPalette({
       data-testid="command-palette-backdrop"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
+        aria-modal="true"
         aria-label="快捷跳转"
         data-testid="command-palette"
-        className="glass-chrome w-full max-w-[520px] animate-fade-in overflow-hidden rounded-xl border shadow-2xl"
+        className="glass-chrome w-full max-w-[520px] animate-fade-in overflow-hidden rounded-xl border shadow-2xl outline-none"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center gap-2 border-b border-app-border/[0.08] px-3.5 py-2.5">
@@ -135,10 +145,7 @@ export function CommandPalette({
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return
-              if (event.key === 'Escape') {
-                event.preventDefault()
-                onClose()
-              } else if (event.key === 'ArrowDown') {
+              if (event.key === 'ArrowDown') {
                 event.preventDefault()
                 setActiveIndex((prev) => (items.length ? (prev + 1) % items.length : 0))
               } else if (event.key === 'ArrowUp') {

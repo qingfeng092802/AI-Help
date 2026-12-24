@@ -61,8 +61,8 @@ const isMain = (f) => f.includes(`${path.sep}main${path.sep}`) || f.includes('/m
 const isPreload = (f) => f.includes(`${path.sep}preload${path.sep}`) || f.includes('/preload/')
 const isRenderer = (f) => f.includes(`${path.sep}renderer${path.sep}`) || f.includes('/renderer/')
 
-// 主进程：handle / on
-const mainHandles = collect(isMain, /ipcMain\.handle\(\s*'([^']+)'/)
+// 主进程：handle / handleTyped / on
+const mainHandles = collect(isMain, /(?:ipcMain\.handle|handleTyped)\(\s*'([^']+)'/)
 const mainOns = collect(isMain, /ipcMain\.on\(\s*'([^']+)'/)
 
 // 主进程：webContents.send / broadcastToAll（字面量形式）
@@ -73,8 +73,8 @@ const mainBroadcasts = collect(isMain, /broadcastToAll\(\s*'([^']+)'/)
 const preloadInvokes = collect(isPreload, /invoke\(\s*'([^']+)'/)
 const preloadSends = collect(isPreload, /ipcRenderer\.send\(\s*'([^']+)'/)
 
-// 渲染进程：window.api.on / off
-const rendererOns = collect(isRenderer, /\.api\.on\(\s*'([^']+)'/)
+// 渲染进程：window.api.on / subscribe / off
+const rendererOns = collect(isRenderer, /\.api\.(?:on|subscribe)\(\s*'([^']+)'/)
 const rendererOffs = collect(isRenderer, /\.api\.off\(\s*'([^']+)'/)
 
 const allMainReceive = new Set([...mainHandles.keys(), ...mainOns.keys()])
@@ -105,14 +105,15 @@ function extractBlock(src, header) {
   return null
 }
 
-/** 通道别名：const DATA_CHANGED = ['data:changed'] as const */
+/** 通道别名：仅识别值均为 IPC 通道名（含 ':'）的数组，如 const DATA_CHANGED = ['data:changed'] as const
+ *  排除 MEDIA_KEYS = ['MediaPlayPause', 'MediaNextTrack', 'MediaPreviousTrack'] 这类全局快捷键列表 */
 const aliases = new Map()
 {
   const re = /const\s+([A-Za-z_$][\w$]*)\s*=\s*\[([^\]]*)\]\s*as\s+const/g
   let m
   while ((m = re.exec(mainSource)) !== null) {
     const chans = [...m[2].matchAll(/'([^']+)'/g)].map((x) => x[1])
-    if (chans.length) aliases.set(m[1], chans)
+    if (chans.length && chans.every((c) => c.includes(':'))) aliases.set(m[1], chans)
   }
 }
 
@@ -212,10 +213,11 @@ function findHandlerCall(src, channel) {
     const at = src.indexOf(needle, from)
     if (at === -1) return null
     const handleAt = src.lastIndexOf('ipcMain.handle(', at)
+    const typedAt = src.lastIndexOf('handleTyped(', at)
     const onAt = src.lastIndexOf('ipcMain.on(', at)
-    const callAt = Math.max(handleAt, onAt)
+    const callAt = Math.max(handleAt, typedAt, onAt)
     if (callAt !== -1 && at - callAt < 80) {
-      const open = src.indexOf('(', callAt + 'ipcMain.handle'.length)
+      const open = src.indexOf('(', callAt)
       if (open === -1) return null
 
       let depth = 0
@@ -384,10 +386,11 @@ report('写「设置」的 handle 未广播 settings:changed', [...new Set(setti
 const seenCh = new Set()
 const dupCh = []
 try {
-  const txt = fs.readFileSync('src/main/ipc.ts', 'utf-8')
-  for (const m of txt.matchAll(/ipcMain\.handle\(\s*'([^']+)'/g)) {
-    if (seenCh.has(m[1]) && !dupCh.includes(m[1])) dupCh.push(m[1])
-    seenCh.add(m[1])
+  for (const { src } of handlerSources) {
+    for (const m of src.matchAll(/(?:ipcMain\.handle|handleTyped)\(\s*'([^']+)'/g)) {
+      if (seenCh.has(m[1]) && !dupCh.includes(m[1])) dupCh.push(m[1])
+      seenCh.add(m[1])
+    }
   }
 } catch (error) {
   console.log('（重复注册检查跳过：' + error.message + '）')

@@ -3,7 +3,7 @@ import { DEFAULT_ANSWER_TEMPERATURE, clampAnswerTemperature } from '@shared/answ
 import { MAX_FALLBACK_PROVIDERS } from '@shared/providerFallback'
 import { PROVIDERS } from '@shared/providers'
 import type { AIProvider, AppSettings } from '@shared/types'
-import { useAppStore } from '../lib/store'
+import { clearSetupDraft, useAppStore } from '../lib/store'
 import { useDraftValue } from '../lib/useDraftValue'
 import { updaterActions, useUpdaterState } from '../lib/updaterStore'
 import { DataAndUpdatesSection } from './settings/DataAndUpdatesSection'
@@ -401,6 +401,7 @@ export default function SettingsPage(): JSX.Element {
   const clearAll = async (): Promise<void> => {
     if (!window.confirm('确定清空全部数据？面试历史与知识库将被删除，此操作不可撤销。')) return
     await window.api.settings.clearAllData()
+    clearSetupDraft()
     showToast('数据已清空', 'success')
   }
 

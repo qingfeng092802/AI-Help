@@ -71,6 +71,7 @@ interface AppState {
   setPage: (page: PageKey) => void
   patchDraft: (patch: Partial<SetupDraft>) => void
   resetDraft: () => void
+  clearSetupDraft: () => void
   /**
    * 首次进入时把知识库默认全选。
    *
@@ -95,9 +96,17 @@ interface AppState {
   applyEntry: (kbId: string, entry: KnowledgeEntry) => void
 }
 
-const DRAFT_KEY = 'interview-assistant-draft'
+export const DRAFT_KEY = 'interview-assistant-draft'
 
-function loadDraft(): SetupDraft {
+export function clearSetupDraftFromStorage(): void {
+  try {
+    localStorage.removeItem(DRAFT_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadDraft(): SetupDraft {
   try {
     const raw = localStorage.getItem(DRAFT_KEY)
     if (raw) return { ...EMPTY_DRAFT, ...(JSON.parse(raw) as Partial<SetupDraft>) }
@@ -167,6 +176,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     saveDraft(EMPTY_DRAFT)
     set({ draft: { ...EMPTY_DRAFT }, kbSelectionTouched: false })
     get().applyDefaultKbSelection()
+  },
+
+  clearSetupDraft: () => {
+    clearSetupDraftFromStorage()
+    set({ draft: { ...EMPTY_DRAFT }, kbSelectionTouched: false })
   },
 
   applyDefaultKbSelection: () => {
@@ -239,5 +253,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
 // 系统主题变化时，如果设置为「跟随系统」则同步刷新
 watchSystemTheme(() => useAppStore.getState().settings?.theme)
+
+export function clearSetupDraft(): void {
+  useAppStore.getState().clearSetupDraft()
+}
 
 export { EMPTY_DRAFT }

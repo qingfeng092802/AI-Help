@@ -393,11 +393,13 @@ export default function OverlayPage(): JSX.Element {
         {duo?.running && duo.url && (
           <div className="mt-3 flex flex-wrap items-start gap-4 rounded-xl border border-app-border/[0.08] bg-app-surface-2/60 p-4">
             {duo.qrSvg ? (
-              <div
-                className="shrink-0 overflow-hidden rounded-lg bg-white p-1"
-                // eslint-disable-next-line react/no-danger
-                dangerouslySetInnerHTML={{ __html: duo.qrSvg }}
-              />
+              <div className="shrink-0 overflow-hidden rounded-lg bg-white p-1">
+                <img
+                  src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(duo.qrSvg)}`}
+                  alt="双机连接二维码"
+                  className="block h-[180px] w-[180px]"
+                />
+              </div>
             ) : (
               <div className="flex h-[180px] w-[180px] shrink-0 items-center justify-center rounded-lg border border-app-border/15 text-xs text-app-muted">
                 请复制下方链接打开
