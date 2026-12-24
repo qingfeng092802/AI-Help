@@ -8,6 +8,7 @@ import {
   session,
   webContents as webContentsModule
 } from 'electron'
+import { abortActiveAsk, services } from './container'
 import {
   closeDatabase,
   flushDatabase,
@@ -297,9 +298,27 @@ app.on('window-all-closed', () => {
   app.quit()
 })
 
+process.on('uncaughtException', (error) => {
+  logger.error('[main] uncaughtException:', error)
+})
+
+process.on('unhandledRejection', (reason) => {
+  logger.error('[main] unhandledRejection:', reason)
+})
+
 app.on('before-quit', () => {
   // 放行 close 拦截，让「退出」真的退出（关窗在托盘模式下只是隐藏）
   markQuitting()
+  try {
+    abortActiveAsk()
+  } catch {
+    /* ignore */
+  }
+  try {
+    services.asr?.stop()
+  } catch {
+    /* ignore */
+  }
   flushDatabase()
 })
 

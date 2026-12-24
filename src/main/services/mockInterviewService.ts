@@ -10,6 +10,12 @@ import {
   type MockDifficulty,
   type MockSummary
 } from '../../shared/mock'
+import {
+  INTERVIEWER_STYLE_PROMPTS,
+  ROUND_FOCUS_PROMPTS,
+  type InterviewerStyle,
+  type RoundFocus
+} from '../../shared/mockAnalytics'
 import { normalizeMockFollowup } from '../../shared/mockFollowup'
 import { MAX_CUSTOM_MOCK_QUESTIONS } from '../../shared/mockQuestions'
 import { countAnswerChars } from '../../shared/promptTypes'
@@ -32,6 +38,8 @@ export interface MockStartInput {
   count?: number
   difficulty?: MockDifficulty
   customQuestions?: string[]
+  interviewerStyle?: InterviewerStyle
+  roundFocus?: RoundFocus
 }
 
 export interface MockEvaluateInput {
@@ -48,9 +56,17 @@ function buildMockMaterial(input: {
   role: string
   context: string
   activeKBIds: string[]
+  interviewerStyle?: InterviewerStyle
+  roundFocus?: RoundFocus
 }): string {
   const parts: string[] = []
   if (input.role) parts.push(`目标岗位：${input.role}`)
+  if (input.interviewerStyle && INTERVIEWER_STYLE_PROMPTS[input.interviewerStyle]) {
+    parts.push(INTERVIEWER_STYLE_PROMPTS[input.interviewerStyle])
+  }
+  if (input.roundFocus && ROUND_FOCUS_PROMPTS[input.roundFocus]) {
+    parts.push(ROUND_FOCUS_PROMPTS[input.roundFocus])
+  }
   if (input.context) parts.push(input.context)
 
   const stats = knowledgeBaseTextWithStats(
@@ -111,7 +127,13 @@ export async function startMockInterview(payload: MockStartInput) {
     const raw = await callAIModel(
       currentAPIConfig(services),
       buildMockQuestionSystemPrompt(mockOutputLanguage(), count, difficulty),
-      buildMockMaterial({ role, context, activeKBIds }),
+      buildMockMaterial({
+        role,
+        context,
+        activeKBIds,
+        interviewerStyle: input.interviewerStyle,
+        roundFocus: input.roundFocus
+      }),
       2000
     )
     questions = normalizeQuestions(parseJsonLoose(raw), count)
@@ -166,9 +188,11 @@ export async function evaluateMockAnswer(payload: MockEvaluateInput) {
   if (!session || !turn) throw new Error('找不到这道题，这场模拟面试可能已被删除')
   if (!answer) throw new Error('先写点内容再提交，空答案没法评分')
 
+  const previousScore = turn.score > 0 ? turn.score : turn.previousScore
   services.database.updateTurn(sessionId, turnId, {
     answer,
     score: 0,
+    ...(previousScore !== undefined ? { previousScore } : {}),
     feedback: '',
     suggestedAnswer: '',
     dimensions: null
@@ -212,13 +236,14 @@ export async function evaluateMockAnswer(payload: MockEvaluateInput) {
 
   const updated = services.database.updateTurn(sessionId, turnId, {
     score: evaluation.score,
+    ...(previousScore !== undefined ? { previousScore } : {}),
     feedback: evaluation.feedback,
     suggestedAnswer: evaluation.suggestedAnswer,
     dimensions: evaluation.dimensions
   })
 
   writeDiagLog(
-    `[mock_evaluate] score=${evaluation.score} chars=${countAnswerChars(answer)}` +
+    `[mock_evaluate] score=${evaluation.score} prev=${previousScore ?? 'none'} chars=${countAnswerChars(answer)}` +
       ` dims=${evaluation.dimensions ? 'yes' : 'no'} ms=${Date.now() - startedAt}`
   )
   return { ok: true, evaluation, turn: updated }
@@ -233,9 +258,25 @@ export async function generateMockFollowup(payload: { sessionId?: string; turnId
   const answer = turn.answer.trim()
   if (!answer) throw new Error('先回答这道题，再让面试官追问')
 
+  const priorTurns = [...session.turns]
+    .filter((item) => item.id !== turn.id && item.createdAt <= turn.createdAt)
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .slice(-3)
+  const priorHistoryBlock =
+    priorTurns.length > 0
+      ? `本场前序问答记录（避免重复追问已讲过的点）：\n${priorTurns
+          .map(
+            (item, idx) =>
+              `${idx + 1}. 问：${item.question}\n   答：${(item.answer || '（未作答）').slice(0, 240)}`
+          )
+          .join('\n')}`
+      : ''
+
   const material = [
     session.role && `目标岗位：${session.role}`,
-    `面试官问的问题：${turn.question}`,
+    session.context?.trim() && `候选人背景与岗位上下文：\n${session.context.trim().slice(0, 1800)}`,
+    priorHistoryBlock,
+    `当前面试官问的问题：${turn.question}`,
     `候选人的回答：\n${answer}`
   ]
     .filter(Boolean)

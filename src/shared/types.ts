@@ -127,6 +127,8 @@ export interface ConversationTurn {
    *  - `manual_override`：候选人用 Alt+E 手动纠正过。
    */
   truthSource?: 'ai_assumed' | 'mic_captured' | 'manual_override'
+  /** 模拟面试单题重答时留存的历史成绩，便于复盘涨跌对比（B1-5） */
+  previousScore?: number
   createdAt: number
 }
 
@@ -141,6 +143,12 @@ export interface InterviewSession {
   summaryFeedback: string
   strengthsText: string
   improvementsText: string
+  /** Goal 岗位空间关联（B1-3，向后兼容旧数据） */
+  company?: string
+  goalId?: string
+  roundLabel?: string
+  inheritPriorMemory?: boolean
+  inheritRounds?: number
   /** 被说话人判定忽略的候选人自述（主路麦克风时才会产生） */
   candidateTranscripts?: Array<{ text: string; speaker: 'candidate'; at: number }>
   startedAt: number
@@ -148,6 +156,54 @@ export interface InterviewSession {
   updatedAt: number
   turns: ConversationTurn[]
 }
+
+/* ============================ V3 备战闭环类型 ============================ */
+
+export interface HrHardFacts {
+  expectedSalaryRange: string
+  salaryFloorNote: string
+  earliestStartDate: string
+  leavingReason: string
+  otherOffersStatus: string
+  cityPreference: string
+  updatedAt: number
+}
+
+export interface StarStory {
+  id: string
+  title: string
+  tags: string[]
+  situation: string
+  task: string
+  action: string
+  result: string
+  updatedAt: number
+}
+
+export interface InterviewGoal {
+  id: string
+  company: string
+  role: string
+  inheritRounds: number
+  notes?: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface QaImportCandidate {
+  id: string
+  question: string
+  answer: string
+  duplicateMatch?: {
+    kbId: string
+    kbName: string
+    entryId: string
+    entryTitle: string
+    similarity: number
+  } | null
+}
+
+export type QaImportAction = 'skip' | 'overwrite' | 'keep'
 
 /* ============================ AI 服务商 ============================ */
 

@@ -141,7 +141,7 @@ textarea {
   border: 0;
   border-bottom-right-radius: 18px;
   background: transparent;
-  color: var(--app-muted, #9aa4b2);
+  color: rgb(var(--app-muted));
   opacity: 0.28;
   cursor: nwse-resize;
   transition: opacity 0.15s ease;

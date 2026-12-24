@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { selectActiveSession } from '@shared/sessions'
 import { useAppStore } from './lib/store'
+import ErrorBoundary from './components/ErrorBoundary'
 import Sidebar from './components/Sidebar'
 import Toast from './components/Toast'
 import UpdateDialog from './components/UpdateDialog'
@@ -132,12 +133,14 @@ export default function App(): JSX.Element {
           data-testid="page-root"
           data-page={page}
         >
-          {page === 'setup' && <SetupPage />}
-          {page === 'mock' && <MockPage />}
-          {page === 'knowledge' && <KnowledgePage />}
-          {page === 'overlay' && <OverlayPage />}
-          {page === 'history' && <HistoryPage />}
-          {page === 'settings' && <SettingsPage />}
+          <ErrorBoundary resetKey={page}>
+            {page === 'setup' && <SetupPage />}
+            {page === 'mock' && <MockPage />}
+            {page === 'knowledge' && <KnowledgePage />}
+            {page === 'overlay' && <OverlayPage />}
+            {page === 'history' && <HistoryPage />}
+            {page === 'settings' && <SettingsPage />}
+          </ErrorBoundary>
         </main>
       </div>
 

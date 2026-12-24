@@ -16,6 +16,15 @@ import {
   registerSettingsHandlers,
   registerUpdaterHandlers
 } from './ipc/handlers/settings.ipc'
+import { registerCustomQuestionsHandlers } from './ipc/handlers/customQuestions.ipc'
+import { registerGoalHandlers } from './ipc/handlers/goal.ipc'
+import { registerHrCardHandlers } from './ipc/handlers/hrCard.ipc'
+import { registerMediaKeysHandlers } from './ipc/handlers/mediaKeys.ipc'
+import { registerQaImportHandlers } from './ipc/handlers/qaImport.ipc'
+import { registerRecapHandlers } from './ipc/handlers/recap.ipc'
+import { registerScreenshotQueueHandlers } from './ipc/handlers/screenshotQueue.ipc'
+import { registerStealthCheckHandlers } from './ipc/handlers/stealthCheck.ipc'
+import { registerStoryBankHandlers } from './ipc/handlers/storyBank.ipc'
 import {
   registerAppHandlers,
   registerCaptureHandlers,
@@ -45,4 +54,13 @@ export function registerIpcHandlers(): void {
   registerWindowHandlers()
   registerAppHandlers()
   registerUpdaterHandlers()
+  registerHrCardHandlers()
+  registerStoryBankHandlers()
+  registerGoalHandlers()
+  registerQaImportHandlers()
+  registerScreenshotQueueHandlers()
+  registerStealthCheckHandlers()
+  registerRecapHandlers()
+  registerCustomQuestionsHandlers()
+  registerMediaKeysHandlers()
 }

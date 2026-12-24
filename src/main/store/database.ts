@@ -55,6 +55,11 @@ export class Database {
     this.load()
   }
 
+  /** 当前数据根目录（供 V3 独立 JSON 存储模块复用） */
+  getDataDir(): string {
+    return this.dataDir
+  }
+
   /** 截图文件所在目录（截图已外置，见 store/shots.ts） */
   getShotsDir(): string {
     return path.join(this.dataDir, 'shots')

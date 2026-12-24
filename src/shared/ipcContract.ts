@@ -267,6 +267,46 @@ export interface IpcInvokeMap {
   'duo:start': { args: [preferredHost?: string]; return: any }
   'duo:stop': { args: []; return: any }
   'duo:refreshToken': { args: []; return: any }
+
+  'hrCard:get': { args: []; return: any }
+  'hrCard:save': { args: [payload: any]; return: any }
+  'hrCard:clear': { args: []; return: any }
+
+  'storyBank:list': { args: []; return: any }
+  'storyBank:upsert': { args: [payload: any]; return: any }
+  'storyBank:delete': { args: [id: string]; return: any }
+  'storyBank:search': { args: [query: string, topK?: number]; return: any }
+
+  'goal:list': { args: []; return: any }
+  'goal:create': { args: [payload: any]; return: any }
+  'goal:update': { args: [id: string, patch: any]; return: any }
+  'goal:delete': { args: [id: string]; return: any }
+  'goal:extractPriorMemory': { args: [sessionId: string, maxRounds?: number]; return: any }
+
+  'qaImport:parseAndCheck': { args: [payload: any]; return: any }
+  'qaImport:commit': { args: [payload: any]; return: any }
+
+  'screenshotQueue:list': { args: []; return: any }
+  'screenshotQueue:push': { args: [dataUrl: string]; return: any }
+  'screenshotQueue:remove': { args: [id: string]; return: any }
+  'screenshotQueue:clear': { args: []; return: any }
+  'clipboard:askCode': { args: [payload: any]; return: any }
+  'overlay:scroll': { args: [deltaY: number]; return: any }
+
+  'stealth:preflight': { args: []; return: any }
+  'stealth:verify': { args: []; return: any }
+  'stealth:proctorCheck': { args: []; return: any }
+
+  'recap:generate': { args: [sessionId: string]; return: any }
+
+  'customQuestions:list': { args: [includeDeleted?: boolean]; return: any }
+  'customQuestions:upsert': { args: [payload: any]; return: any }
+  'customQuestions:softDelete': { args: [id: string]; return: any }
+  'customQuestions:restore': { args: [id: string]; return: any }
+  'customQuestions:pickWeighted': { args: [count?: number]; return: any }
+
+  'mediaKeys:status': { args: []; return: any }
+  'mediaKeys:setEnabled': { args: [enabled: boolean]; return: any }
 }
 
 /**
@@ -303,5 +343,48 @@ export interface IpcEventMap {
   'shortcuts:refresh': unknown
   'updater:state': unknown
   'duo:status-changed': unknown
+  'overlay:scroll': { deltaY: number }
+  'overlay:recap': unknown
+  'overlay:model-slot-changed': unknown
 }
+
+/**
+ * 渲染端允许订阅的主进程事件通道白名单（与 IpcEventMap 严格一一对应）。
+ * preload 的 subscribe / on / off 均以此集合为准，非白名单通道直接抛错。
+ */
+export const ALLOWED_IPC_EVENTS: ReadonlySet<string> = new Set<keyof IpcEventMap>([
+  'data:changed',
+  'settings:changed',
+  'shortcut:screenshot',
+  'session:ended',
+  'overlay:visibility',
+  'overlay:hidden',
+  'overlay:collapsed-changed',
+  'overlay:click-through-changed',
+  'overlay:rebuilt',
+  'overlay:override-open',
+  'overlay:size',
+  'overlay:command',
+  'overlay:panic',
+  'overlay:clear',
+  'overlay:setSource',
+  'overlay:capture-queue',
+  'ai:token',
+  'ai:firstToken',
+  'ai:replace',
+  'ai:done',
+  'ai:kbTruncated',
+  'asr:status',
+  'asr:warning',
+  'asr:level',
+  'asr:utterance',
+  'asr:dropped',
+  'asr:dictation',
+  'shortcuts:refresh',
+  'updater:state',
+  'duo:status-changed',
+  'overlay:scroll',
+  'overlay:recap',
+  'overlay:model-slot-changed'
+])
 /* eslint-enable @typescript-eslint/no-explicit-any */

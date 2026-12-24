@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import HrHardFactsForm from '../components/HrHardFactsForm'
+import QaImportModal from '../components/QaImportModal'
+import StoryBankPanel from '../components/StoryBankPanel'
 import { useAppStore } from '../lib/store'
 import { useDraftValue } from '../lib/useDraftValue'
 import { KB_ALIAS_MAX, KB_ENTRY_CHAR_LIMIT } from '@shared/kbLimits'
@@ -18,6 +21,8 @@ export default function KnowledgePage(): JSX.Element {
   const [search, setSearch] = useState('')
   const [urlInput, setUrlInput] = useState('')
   const [busy, setBusy] = useState(false)
+  const [subTab, setSubTab] = useState<'kb' | 'hr' | 'stories'>('kb')
+  const [qaImportOpen, setQaImportOpen] = useState(false)
 
   /* 自动选中第一个知识库 */
   useEffect(() => {
@@ -226,19 +231,89 @@ export default function KnowledgePage(): JSX.Element {
 
   /* ------------------------------ 渲染 ------------------------------ */
 
+  const renderTopTabs = (): JSX.Element => (
+    <div className="flex items-center justify-between border-b border-app-border/[0.08] bg-app-surface/60 px-5 py-2.5">
+      <div className="flex items-center gap-1.5">
+        {([
+          { id: 'kb', label: '知识库' },
+          { id: 'hr', label: 'HR 事实卡' },
+          { id: 'stories', label: 'STAR 故事库' }
+        ] as const).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setSubTab(tab.id)}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              subTab === tab.id
+                ? 'bg-accent/15 text-accent'
+                : 'text-app-muted hover:bg-app-surface-2 hover:text-app-text'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      {subTab === 'kb' && knowledgeBases.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setQaImportOpen(true)}
+          className="rounded-md border border-app-border/15 bg-app-surface-2 px-3 py-1.5 text-xs font-medium text-app-text hover:border-accent/40"
+        >
+          批量导入 Q&A
+        </button>
+      )}
+    </div>
+  )
+
+  if (subTab === 'hr') {
+    return (
+      <div className="flex h-full flex-col">
+        {renderTopTabs()}
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          <div className="mx-auto max-w-3xl">
+            <HrHardFactsForm
+              onSaved={(res) => {
+                void reloadKnowledgeBases()
+                showToast(`HR 事实卡已保存，同步了 ${res.qaCount} 条高频 Q&A`, 'success')
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (subTab === 'stories') {
+    return (
+      <div className="flex h-full flex-col">
+        {renderTopTabs()}
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          <div className="mx-auto max-w-4xl">
+            <StoryBankPanel />
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   if (knowledgeBases.length === 0) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-        <div className="text-sm text-app-muted">还没有知识库</div>
-        <button type="button" className="btn-primary" onClick={createKnowledgeBase}>
-          新建资料
-        </button>
+      <div className="flex h-full flex-col">
+        {renderTopTabs()}
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
+          <div className="text-sm text-app-muted">还没有知识库</div>
+          <button type="button" className="btn-primary" onClick={createKnowledgeBase}>
+            新建资料
+          </button>
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="grid h-full grid-cols-[248px_minmax(0,1fr)_minmax(0,440px)]">
+    <div className="flex h-full flex-col">
+      {renderTopTabs()}
+      <div className="grid min-h-0 flex-1 grid-cols-[248px_minmax(0,1fr)_minmax(0,440px)]">
       {/* 知识库列表 */}
       <div className="flex min-h-0 flex-col border-r border-app-border/[0.07] bg-app-surface/40 p-4">
         <div className="mb-3 flex items-center justify-between px-1">
@@ -553,6 +628,20 @@ export default function KnowledgePage(): JSX.Element {
           </div>
         )}
       </div>
+      </div>
+      <QaImportModal
+        open={qaImportOpen}
+        knowledgeBases={knowledgeBases}
+        defaultKbId={selectedId ?? undefined}
+        onClose={() => setQaImportOpen(false)}
+        onCommitted={(summary) => {
+          void reloadKnowledgeBases()
+          showToast(
+            `批量导入完成：新增 ${summary.inserted}，覆盖 ${summary.overwritten}，跳过 ${summary.skipped}`,
+            'success'
+          )
+        }}
+      />
     </div>
   )
 }

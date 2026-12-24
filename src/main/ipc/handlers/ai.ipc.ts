@@ -1,8 +1,15 @@
 import { logger } from '../../logger'
 import { modelSupportsVision, PROVIDERS } from '../../../shared/providers'
 import { planKbInjection } from '../../../shared/kbRetrieval'
-import { normalizeScreenshotPayload } from '../../../shared/screenshotQueue'
+import {
+  buildScreenshotUserPrompt,
+  extractQuestionSummaryFromAnswer,
+  normalizeScreenshotPayload,
+  type ScreenshotAskMode
+} from '../../../shared/screenshotQueue'
+import { storiesToVirtualKnowledgeBase } from '../../../shared/storyBank'
 import type { AIProvider, APIConfig } from '../../../shared/types'
+import { loadStarStories } from '../../store/v3Stores'
 import { streamResponse, testConnection } from '../../ai'
 import {
   buildStructuredTechnicalSystemPrompt,
@@ -70,7 +77,11 @@ function notifyKbTruncated(info: KbTruncationInfo): void {
 function buildAskDeps() {
   return {
     listSessions: () => services.database.listSessions(),
-    listKnowledgeBases: () => services.database.listKnowledgeBases(),
+    listKnowledgeBases: () => {
+      const kbs = services.database.listKnowledgeBases()
+      const starKb = storiesToVirtualKnowledgeBase(loadStarStories(services.database.getDataDir()))
+      return starKb ? [...kbs, starKb] : kbs
+    },
     addTurn: (
       sessionId: string,
       input: { question: string; answer: string; speakerLabel: 'interviewer' }
@@ -134,7 +145,7 @@ export function registerAiHandlers(): void {
           imageDataUrl?: string
           images?: string[]
           question?: string
-          mode?: 'solve' | 'debug'
+          mode?: ScreenshotAskMode
           saveTurn?: boolean
         }
       ) => {
@@ -196,13 +207,7 @@ export function registerAiHandlers(): void {
         const batcher = new TokenBatcher({ requestId })
         try {
           const parsedImages = normalizedShots.images.map((item) => splitDataUrl(item))
-          const defaultPrompt =
-            mode === 'debug'
-              ? '请根据截图中的报错与代码定位问题：先用 1 句话指出根因，再给出最小修复代码与具体修改点，最后说明复杂度是否变化。'
-              : normalizedShots.images.length > 1
-                ? '以上是同一道题目按顺序截取的多张图片，请合并理解完整题面与约束，给出适合面试现场讲解的答案。'
-                : '请识别这张截图中的题目或内容，并给出适合面试现场讲解的答案。'
-          const promptText = question?.trim() || defaultPrompt
+          const promptText = buildScreenshotUserPrompt(mode, normalizedShots.images.length, question)
 
           const answer = await streamResponse(
             config,
@@ -223,16 +228,21 @@ export function registerAiHandlers(): void {
           batcher.flush()
 
           let turnId: string | undefined
-          const liveSession = services.database.listSessions().find((item) => item.id === sessionId)
-          if (saveTurn && liveSession && !liveSession.endedAt) {
-            const turnLabel =
-              mode === 'debug'
-                ? '［截图排错］'
+          const turnLabel =
+            mode === 'debug'
+              ? '［截图排错］'
+              : mode === 'architecture'
+                ? '［架构设计］'
                 : normalizedShots.images.length > 1
                   ? `［截图问答 ×${normalizedShots.images.length}］`
                   : '［截图问答］'
+          // B2-1：题面回填 —— 用模型首行题干摘要替换占位符，确保口头追问不断链
+          const resolvedQuestion =
+            question?.trim() || extractQuestionSummaryFromAnswer(answer, turnLabel)
+          const liveSession = services.database.listSessions().find((item) => item.id === sessionId)
+          if (saveTurn && liveSession && !liveSession.endedAt) {
             const turn = services.database.addTurn(sessionId, {
-              question: question?.trim() || turnLabel,
+              question: resolvedQuestion,
               answer,
               speakerLabel: 'interviewer'
             })
@@ -244,7 +254,7 @@ export function registerAiHandlers(): void {
             }
           }
           broadcastToAll('ai:done', { requestId, text: answer, turnId })
-          rememberAnswerForSpeaker(question, answer)
+          rememberAnswerForSpeaker(resolvedQuestion, answer)
           return { ok: true, text: answer, turnId }
         } catch (error) {
           batcher.cancel()

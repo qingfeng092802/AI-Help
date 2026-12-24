@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { IpcEventMap, IpcInvokeMap } from '../shared/ipcContract'
+import { ALLOWED_IPC_EVENTS, type IpcEventMap, type IpcInvokeMap } from '../shared/ipcContract'
 import type { UpdaterState } from '../shared/updaterState'
 
 /**
@@ -349,22 +349,107 @@ const api = {
     refreshToken: () => invoke('duo:refreshToken')
   },
 
+  /* ------------------------------ V3 备战闭环（Batch 1） ------------------------------ */
+  hrCard: {
+    get: () => invoke('hrCard:get'),
+    save: (payload: Record<string, unknown>) => invoke('hrCard:save', payload),
+    clear: () => invoke('hrCard:clear')
+  },
+  storyBank: {
+    list: () => invoke('storyBank:list'),
+    upsert: (payload: Record<string, unknown>) => invoke('storyBank:upsert', payload),
+    delete: (id: string) => invoke('storyBank:delete', id),
+    search: (query: string, topK?: number) => invoke('storyBank:search', query, topK)
+  },
+  goal: {
+    list: () => invoke('goal:list'),
+    create: (payload: { company: string; role: string; inheritRounds?: number; notes?: string }) =>
+      invoke('goal:create', payload),
+    update: (
+      id: string,
+      patch: { company?: string; role?: string; inheritRounds?: number; notes?: string }
+    ) => invoke('goal:update', id, patch),
+    delete: (id: string) => invoke('goal:delete', id),
+    extractPriorMemory: (sessionId: string, maxRounds?: number) =>
+      invoke('goal:extractPriorMemory', sessionId, maxRounds)
+  },
+  qaImport: {
+    parseAndCheck: (payload: { rawText: string; targetKbId?: string; useAiFormat?: boolean }) =>
+      invoke('qaImport:parseAndCheck', payload),
+    commit: (payload: { targetKbId: string; items: unknown[] }) => invoke('qaImport:commit', payload)
+  },
+
+  /* ------------------------------ V3 实战杀手锏（Batch 2） ------------------------------ */
+  screenshotQueue: {
+    list: () => invoke('screenshotQueue:list'),
+    push: (dataUrl: string) => invoke('screenshotQueue:push', dataUrl),
+    remove: (id: string) => invoke('screenshotQueue:remove', id),
+    clear: () => invoke('screenshotQueue:clear')
+  },
+  clipboardCode: {
+    ask: (payload: {
+      requestId: string
+      sessionId: string
+      mode?: 'solve' | 'debug'
+      extraNote?: string
+      saveTurn?: boolean
+    }) => invoke('clipboard:askCode', payload)
+  },
+  overlayScroll: (deltaY: number) => invoke('overlay:scroll', deltaY),
+  stealth: {
+    preflight: () => invoke('stealth:preflight'),
+    verify: () => invoke('stealth:verify'),
+    proctorCheck: () => invoke('stealth:proctorCheck')
+  },
+  recap: {
+    generate: (sessionId: string) => invoke('recap:generate', sessionId)
+  },
+
+  /* ------------------------------ V3 练题闭环与甜点（Batch 3） ------------------------------ */
+  customQuestions: {
+    list: (includeDeleted?: boolean) => invoke('customQuestions:list', includeDeleted),
+    upsert: (payload: { id?: string; question: string; tags?: string[] }) =>
+      invoke('customQuestions:upsert', payload),
+    softDelete: (id: string) => invoke('customQuestions:softDelete', id),
+    restore: (id: string) => invoke('customQuestions:restore', id),
+    pickWeighted: (count?: number) => invoke('customQuestions:pickWeighted', count)
+  },
+  mediaKeys: {
+    status: () => invoke('mediaKeys:status'),
+    setEnabled: (enabled: boolean) => invoke('mediaKeys:setEnabled', enabled)
+  },
+
   /* ------------------------------ 事件订阅 ------------------------------ */
-  /** 安全订阅：只移除自身 listener，返回取消函数，不会顶掉同通道的其他订阅者 */
+  /** 安全订阅：白名单校验 + 只移除自身 listener，返回取消函数，不会顶掉同通道的其他订阅者 */
   subscribe: <K extends keyof IpcEventMap>(
     channel: K,
     callback: (payload: IpcEventMap[K]) => void
   ): (() => void) => {
+    if (!ALLOWED_IPC_EVENTS.has(channel)) {
+      throw new Error(`不允许订阅未注册的 IPC 事件通道: ${String(channel)}`)
+    }
     const listener = (_event: Electron.IpcRendererEvent, payload: IpcEventMap[K]): void =>
       callback(payload)
     ipcRenderer.on(channel, listener)
     return () => ipcRenderer.removeListener(channel, listener)
   },
-  on: (channel: string, callback: (...args: unknown[]) => void): void => {
-    ipcRenderer.removeAllListeners(channel)
-    ipcRenderer.on(channel, (_event, ...args) => callback(...args))
+  /**
+   * 兼容旧版 on 接口：同样强制走白名单校验，不再调用 removeAllListeners，
+   * 而是返回单次解绑函数，避免多订阅者互相静默顶掉。
+   */
+  on: (channel: string, callback: (...args: unknown[]) => void): (() => void) => {
+    if (!ALLOWED_IPC_EVENTS.has(channel)) {
+      throw new Error(`不允许订阅未注册的 IPC 事件通道: ${channel}`)
+    }
+    const listener = (_event: Electron.IpcRendererEvent, ...args: unknown[]): void =>
+      callback(...args)
+    ipcRenderer.on(channel, listener)
+    return () => ipcRenderer.removeListener(channel, listener)
   },
   off: (channel: string): void => {
+    if (!ALLOWED_IPC_EVENTS.has(channel)) {
+      throw new Error(`不允许操作未注册的 IPC 事件通道: ${channel}`)
+    }
     ipcRenderer.removeAllListeners(channel)
   }
 }

@@ -30,6 +30,7 @@ export default function OverlayApp(): JSX.Element {
   const [sessionTitle, setSessionTitle] = useState('')
   const [blockedHint, setBlockedHint] = useState(false)
   const [toastText, setToastText] = useState('')
+  const [recapLines, setRecapLines] = useState<string[]>([])
 
   const sessionIdRef = useRef<string | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -444,6 +445,21 @@ export default function OverlayApp(): JSX.Element {
 
       window.api.subscribe('overlay:visibility', () => {
         void refreshSessionRef.current()
+      }),
+
+      window.api.subscribe('overlay:scroll', (payload) => {
+        const box = scrollRef.current
+        if (!box) return
+        followTailRef.current = false
+        const delta = payload && typeof payload === 'object' && 'direction' in payload && (payload as { direction?: string }).direction === 'up' ? -180 : 180
+        box.scrollBy({ top: delta, behavior: 'smooth' })
+      }),
+
+      window.api.subscribe('overlay:recap', (payload) => {
+        if (payload && typeof payload === 'object' && 'lines' in payload && Array.isArray((payload as { lines?: unknown }).lines)) {
+          const lines = ((payload as { lines: unknown[] }).lines).map((item) => String(item ?? '').trim()).filter(Boolean)
+          if (lines.length > 0) setRecapLines(lines.slice(0, 3))
+        }
       })
     ]
 
@@ -557,6 +573,26 @@ export default function OverlayApp(): JSX.Element {
             onSubmit={handleSubmitOverride}
             onClose={closeOverride}
           />
+        )}
+
+        {recapLines.length > 0 && (
+          <div className="border-b border-app-border/15 bg-app-surface/90 px-3 py-2 text-xs text-app-text">
+            <div className="mb-1 flex items-center justify-between">
+              <span className="font-medium text-accent">30 秒前情提要</span>
+              <button
+                type="button"
+                onClick={() => setRecapLines([])}
+                className="text-[11px] text-app-muted hover:text-app-text"
+              >
+                收起
+              </button>
+            </div>
+            <ul className="space-y-0.5 text-[11px] leading-relaxed text-app-text/90">
+              {recapLines.map((line, idx) => (
+                <li key={idx}>{line}</li>
+              ))}
+            </ul>
+          </div>
         )}
 
         <OverlayToolbar

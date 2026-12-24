@@ -1,5 +1,7 @@
 import { isHrSmallTalk } from '../../../shared/intentRouter'
 import { buildMatchQuery, findKbMatch } from '../../../shared/kbMatch'
+import { buildPriorRoundsMemory } from '../../../shared/priorMemory'
+import { STAR_STORY_KB_ID } from '../../../shared/storyBank'
 import { detectShadowCorrection } from '../../../shared/phonemeCorrector'
 import {
   countAnswerChars,
@@ -102,7 +104,8 @@ export async function runAskPipeline(
     return { ok: true, skipped: true, reason: verdict.reason }
   }
 
-  const session = deps.listSessions().find((item) => item.id === sessionId)
+  const allSessions = deps.listSessions()
+  const session = allSessions.find((item) => item.id === sessionId)
   const recentTurns = [...(session?.turns ?? [])].sort((a, b) => a.createdAt - b.createdAt)
 
   const lastTurnAt = recentTurns.at(-1)?.createdAt ?? 0
@@ -183,7 +186,7 @@ export async function runAskPipeline(
       ` continuation=${continuation}`
   )
 
-  const activeKBIds = session?.activeKBIds ?? []
+  const baseActiveKBIds = session?.activeKBIds ?? []
   const matchQuery = buildMatchQuery(
     askedQuestion,
     continuation ? anchorQuestion : previousQuestion
@@ -201,6 +204,9 @@ export async function runAskPipeline(
   const roleLens = detectRoleLens(sessionContext)
   const settings = deps.getSettings()
   const knowledgeBases = deps.listKnowledgeBases()
+  const activeKBIds = knowledgeBases.some((kb) => kb.id === STAR_STORY_KB_ID) && !baseActiveKBIds.includes(STAR_STORY_KB_ID)
+    ? [...baseActiveKBIds, STAR_STORY_KB_ID]
+    : baseActiveKBIds
 
   const hrGuard = isHrSmallTalk(normalizedQuery.normalized)
   if (hrGuard) deps.log('[kb_guard] HR 闲聊题跳过知识库检索')
@@ -263,6 +269,19 @@ export async function runAskPipeline(
     onKbTruncated: deps.onKbTruncated,
     log: deps.log
   })
+
+  // B1-3: 跨轮记忆严格拼在 user message 尾部，不动静态 System Prompt 与 PREFIX_SHA256
+  if (session && session.inheritPriorMemory !== false && (session.goalId || session.company)) {
+    const priorMemoryBlock = buildPriorRoundsMemory(
+      allSessions,
+      session,
+      session.inheritRounds ?? 2
+    )
+    if (priorMemoryBlock) {
+      prepared.userPrompt = `${prepared.userPrompt}\n\n${priorMemoryBlock}`
+      deps.log(`[prior_memory] injected chars=${priorMemoryBlock.length} goal=${session.goalId || session.company}`)
+    }
+  }
 
   const config = deps.getApiConfig()
   const signal = deps.beginAskRequest()

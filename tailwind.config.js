@@ -1,6 +1,12 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./src/renderer/index.html', './src/renderer/overlay.html', './src/renderer/region.html', './src/renderer/src/**/*.{js,ts,jsx,tsx}'],
+  content: [
+    './src/renderer/index.html',
+    './src/renderer/overlay.html',
+    './src/renderer/region.html',
+    './src/renderer/shortcuts.html',
+    './src/renderer/src/**/*.{js,ts,jsx,tsx}'
+  ],
   theme: {
     extend: {
       // 补上设计稿里用到、但 Tailwind 默认刻度没有的透明度档位
@@ -32,6 +38,7 @@ export default {
       },
       fontFamily: {
         sans: [
+          'Inter',
           '-apple-system',
           'BlinkMacSystemFont',
           'Segoe UI',

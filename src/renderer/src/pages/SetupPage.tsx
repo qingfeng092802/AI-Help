@@ -9,6 +9,7 @@ import {
 } from '@shared/resumeAnalysis'
 import { selectActiveSession } from '@shared/sessions'
 import Markdown from '../components/Markdown'
+import PreFlightCard from '../components/PreFlightCard'
 import { buildInterviewContext } from '../lib/context'
 import { useAppStore } from '../lib/store'
 import { KnowledgeRow } from './setup/KnowledgeRow'
@@ -332,6 +333,10 @@ export default function SetupPage(): JSX.Element {
             配置目标岗位、JD 与简历上下文，开启悬浮提词或针对性模拟练习。
           </p>
         </header>
+
+        <div className="mb-6">
+          <PreFlightCard />
+        </div>
 
         {/* 62/38 双栏工作台 */}
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.62fr)_minmax(260px,1fr)]">
