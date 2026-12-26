@@ -20,12 +20,12 @@ import {
 } from './ipc'
 import {
   createMainWindow,
+  createOverlayWindow,
   enableTrayOnly,
   getMainWindow,
   getOverlayWindow,
   markQuitting,
   setTrayUpdateHandler,
-  showOverlay,
   toggleOverlay
 } from './windows'
 import { initUpdater } from './updater'
@@ -271,9 +271,9 @@ app.whenReady().then(() => {
   })
 
   createMainWindow()
-  // 悬浮提示板随主窗口一起准备好，但默认不显示
-  showOverlay()
-  getOverlayWindow()?.hide()
+  // 悬浮提示板随主窗口一起预创建加载，但不提前 showInactive/hide，
+  // 避免透明无边框窗口在未加载完成时破坏 Chrome_RenderWidgetHostHWND 命中链
+  createOverlayWindow()
 
   // 托盘化：主窗口从任务栏拿掉，常驻托盘（关窗 = 隐藏，退出走托盘菜单）
   void enableTrayOnly()

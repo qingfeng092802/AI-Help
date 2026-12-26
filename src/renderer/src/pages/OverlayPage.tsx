@@ -306,48 +306,6 @@ export default function OverlayPage(): JSX.Element {
         </div>
       </Section>
 
-      <div className="mb-8">
-        <h2 className="mb-2.5 text-[13px] font-semibold text-app-text/85">全局热键</h2>
-        <div className="overflow-hidden rounded-xl border border-app-border/[0.08] bg-app-surface">
-          <table className="w-full border-collapse text-[13px]">
-            <tbody>
-              {groupHotkeyEntries(
-                buildHotkeyEntries({
-                  screenshotShortcut: settings.screenshotShortcut,
-                  asrShortcuts: settings.asrShortcuts
-                })
-              ).map((section) =>
-                [
-                  <tr key={`group-${section.group}`} className="bg-app-border/[0.03]">
-                    <td
-                      colSpan={2}
-                      className="px-5 pb-1.5 pt-3.5 text-xs font-medium text-app-muted"
-                    >
-                      {section.title}
-                    </td>
-                  </tr>,
-                  ...section.items.map((entry) => (
-                    <tr
-                      key={`${section.group}-${entry.accelerator}`}
-                      className="border-b border-app-border/[0.06] last:border-b-0"
-                    >
-                      <td className="px-5 py-3 leading-relaxed text-app-text/85">{entry.label}</td>
-                      <td className="whitespace-nowrap px-5 py-3 text-right align-top">
-                        <Keycap>{entry.keys}</Keycap>
-                      </td>
-                    </tr>
-                  ))
-                ]
-              )}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-2.5 text-xs leading-relaxed text-app-muted">
-          面试中随时按 <Keycap>{formatAccelerator(SHORTCUT_SHEET_SHORTCUT)}</Keycap>{' '}
-          弹出快捷键速查窗，无需切回主窗口。
-        </p>
-      </div>
-
       <Section title="当前状态">
         <Field label="提示板是否显示">
           <div className="flex items-center gap-3">
@@ -526,6 +484,48 @@ export default function OverlayPage(): JSX.Element {
           </div>
         </Field>
       </Section>
+
+      <div className="mb-8">
+        <h2 className="mb-2.5 text-[13px] font-semibold text-app-text/85">全局热键</h2>
+        <div className="overflow-hidden rounded-xl border border-app-border/[0.08] bg-app-surface">
+          <table className="w-full border-collapse text-[13px]">
+            <tbody>
+              {groupHotkeyEntries(
+                buildHotkeyEntries({
+                  screenshotShortcut: settings.screenshotShortcut,
+                  asrShortcuts: settings.asrShortcuts
+                })
+              ).map((section) =>
+                [
+                  <tr key={`group-${section.group}`} className="bg-app-border/[0.03]">
+                    <td
+                      colSpan={2}
+                      className="px-5 pb-1.5 pt-3.5 text-xs font-medium text-app-muted"
+                    >
+                      {section.title}
+                    </td>
+                  </tr>,
+                  ...section.items.map((entry) => (
+                    <tr
+                      key={`${section.group}-${entry.accelerator}`}
+                      className="border-b border-app-border/[0.06] last:border-b-0"
+                    >
+                      <td className="px-5 py-3 leading-relaxed text-app-text/85">{entry.label}</td>
+                      <td className="whitespace-nowrap px-5 py-3 text-right align-top">
+                        <Keycap>{entry.keys}</Keycap>
+                      </td>
+                    </tr>
+                  ))
+                ]
+              )}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-2.5 text-xs leading-relaxed text-app-muted">
+          面试中随时按 <Keycap>{formatAccelerator(SHORTCUT_SHEET_SHORTCUT)}</Keycap>{' '}
+          弹出快捷键速查窗，无需切回主窗口。
+        </p>
+      </div>
 
       <p className="text-[13px] leading-relaxed text-app-muted">
         字号、不透明度、宽高、静音判定时长与语音源快捷键，在左侧「设置 → 提示板」里。

@@ -333,12 +333,14 @@ function applyOverlayBounds(bounds: Electron.Rectangle, target: { width: number;
   const window = getOverlayWindow()
   if (!window) return
   const { workArea } = screen.getDisplayMatching(bounds)
-  const x = Math.round(
+  const rawX = Math.round(
     Math.min(
       Math.max(bounds.x + (bounds.width - target.width) / 2, workArea.x),
       workArea.x + workArea.width - target.width
     )
   )
+  // 150% DPI 下奇数 x 坐标会导致 .5 物理像素舍入，触发窗口宽 +1px（44→45）
+  const x = Math.max(workArea.x, rawX & ~1)
   const y = Math.min(Math.max(bounds.y, workArea.y), workArea.y + workArea.height - target.height)
   window.setBounds({ x, y, width: target.width, height: target.height })
 }
@@ -464,7 +466,10 @@ export function createOverlayWindow(): BrowserWindow {
    */
   const created = overlayWindow
   created.on('resize', () => pushOverlaySize(created))
-  created.webContents.on('did-finish-load', () => pushOverlaySize(created))
+  created.webContents.on('did-finish-load', () => {
+    pushOverlaySize(created)
+    if (created.isVisible()) resetOverlayHitTest(created)
+  })
 
   loadRenderer(overlayWindow, 'overlay.html')
   return overlayWindow
@@ -525,7 +530,10 @@ export function rebuildOverlayWindow(): void {
     created.setIgnoreMouseEvents(true, { forward: true })
   }
   notifyOverlayRebuilt(created)
-  if (wasVisible) created.showInactive()
+  if (wasVisible) {
+    created.showInactive()
+    resetOverlayHitTest(created)
+  }
 }
 
 export function isOverlayClickThrough(): boolean {
@@ -570,8 +578,11 @@ export function snapOverlayToTop(): void {
   const bounds = window.getBounds()
   const display = screen.getDisplayMatching(bounds)
   const { workArea } = display
+  const rawX = Math.round(workArea.x + (workArea.width - bounds.width) / 2)
+  // 对齐偶数逻辑像素，避免 150% DPI 半像素取整导致 width +1px 抖动
+  const x = Math.max(workArea.x, rawX & ~1)
   window.setBounds({
-    x: Math.round(workArea.x + (workArea.width - bounds.width) / 2),
+    x,
     y: workArea.y,
     width: bounds.width,
     height: bounds.height
@@ -605,8 +616,14 @@ function resetOverlayHitTest(window: BrowserWindow): void {
       return
     }
     window.setIgnoreMouseEvents(false)
+    // 不透明兼容模式本身命中正常，跳过宽抖动以免非整数 DPI 下出现 ±1px 舍入累积
+    if (window === overlayWindow && overlayOpaque && !overlayRingMode) return
+    // 实测 Windows 11 + Electron 45：纯位移 (y+1 -> y) 不会触发 WM_SIZE，
+    // 命中测试仍停在 Chrome_WidgetWin_1 并返回 WM_MOUSEACTIVATE=4 (MA_NOACTIVATEANDEAT)，
+    // 吞掉真实物理点击。改为 width+1 -> width 触发子窗口命中链重建，
+    // 恢复命中 Chrome_RenderWidgetHostHWND 并返回 MA_NOACTIVATE(3)。
     const { x, y, width, height } = window.getBounds()
-    window.setBounds({ x, y: y + 1, width, height })
+    window.setBounds({ x, y, width: width + 1, height })
     window.setBounds({ x, y, width, height })
   } catch {
     /* 窗口可能正在销毁，忽略 */
