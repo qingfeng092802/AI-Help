@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { DEFAULT_ANSWER_TEMPERATURE, clampAnswerTemperature } from '@shared/answerSampling'
 import { MAX_FALLBACK_PROVIDERS } from '@shared/providerFallback'
 import { PROVIDERS } from '@shared/providers'
+import { formatAiErrorMessage } from '@shared/errorMessage'
 import type { AIProvider, AppSettings } from '@shared/types'
 import { clearSetupDraft, useAppStore } from '../lib/store'
 import { useDraftValue } from '../lib/useDraftValue'
@@ -317,7 +318,12 @@ export default function SettingsPage(): JSX.Element {
     setTesting('ai')
     try {
       const result = (await window.api.ai.testConnection(provider)) as string
-      showToast(result, result.startsWith('✅') ? 'success' : 'error')
+      showToast(
+        result.startsWith('✅') ? result : formatAiErrorMessage(result, '连接失败，请检查模型配置或网络后重试'),
+        result.startsWith('✅') ? 'success' : 'error'
+      )
+    } catch (error) {
+      showToast(formatAiErrorMessage(error, '连接失败，请检查模型配置或网络后重试'), 'error')
     } finally {
       setTesting(null)
     }
@@ -399,10 +405,15 @@ export default function SettingsPage(): JSX.Element {
   }
 
   const clearAll = async (): Promise<void> => {
-    if (!window.confirm('确定清空全部数据？面试历史与知识库将被删除，此操作不可撤销。')) return
+    if (
+      !window.confirm(
+        '确定清空全部数据？面试历史与自定义知识库将被删除（内置预设知识库将保留），此操作不可撤销。'
+      )
+    )
+      return
     await window.api.settings.clearAllData()
     clearSetupDraft()
-    showToast('数据已清空', 'success')
+    showToast('数据已清空（内置预设知识库已保留）', 'success')
   }
 
   const exportBackup = async (): Promise<void> => {

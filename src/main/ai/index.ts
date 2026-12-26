@@ -10,6 +10,7 @@ import {
 import type { APIConfig, AIProvider } from '../../shared/types'
 import { shouldRetryWithoutImage } from '../../shared/visionFallback'
 import { orderFallbackChain, shouldFallbackProvider } from '../../shared/providerFallback'
+import { formatAiErrorMessage } from '../../shared/errorMessage'
 
 /**
  * AI 服务层 —— 逐条对应原 Swift `Shared/AIService.swift`。
@@ -871,7 +872,7 @@ export async function testConnection(config: APIConfig): Promise<string> {
     await callAIModel(config, 'Reply with the single word OK.', 'Connection test', 64)
     return '✅ 连接成功'
   } catch (error) {
-    return error instanceof Error ? error.message : '连接失败'
+    return formatAiErrorMessage(error, '连接失败，请检查模型配置或网络后重试')
   }
 }
 

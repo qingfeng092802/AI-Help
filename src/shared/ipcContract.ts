@@ -257,6 +257,7 @@ export interface IpcInvokeMap {
   'app:applyAsrShortcuts': { args: []; return: any }
   'app:restart': { args: []; return: any }
   'app:getRecoveryWarning': { args: []; return: string | null }
+  'app:getStaticShortcutConflicts': { args: []; return: string[] }
 
   'updater:check': { args: []; return: ActionResult }
   'updater:download': { args: []; return: ActionResult }

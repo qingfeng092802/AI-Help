@@ -8,6 +8,7 @@ import {
   type ResumeProbe
 } from '@shared/resumeAnalysis'
 import { selectActiveSession } from '@shared/sessions'
+import { formatAiErrorMessage } from '@shared/errorMessage'
 import Markdown from '../components/Markdown'
 import PreFlightCard from '../components/PreFlightCard'
 import { buildInterviewContext } from '../lib/context'
@@ -148,7 +149,7 @@ export default function SetupPage(): JSX.Element {
       const chars = typeof result.chars === 'number' ? result.chars : result.text.length
       showToast(`已生成 ${chars} 字`, 'success')
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '生成失败', 'error')
+      showToast(formatAiErrorMessage(error, '生成失败，请检查模型配置或网络后重试'), 'error')
     } finally {
       setGeneratingIntro(false)
     }

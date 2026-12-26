@@ -32,6 +32,19 @@ export interface HotkeyHooks {
 
 /** 当前已注册的语音源热键，换绑前要先解绑 */
 let registeredAsrKeys: string[] = []
+/** 启动时注册失败的静态热键列表（供主窗口 toast 告知用户） */
+let staticShortcutConflicts: string[] = []
+
+function recordStaticShortcutConflict(accelerator: string, label: string, reason = '被其他程序占用'): void {
+  const entry = `${label}（${accelerator}，${reason}）`
+  if (!staticShortcutConflicts.includes(entry)) {
+    staticShortcutConflicts.push(entry)
+  }
+}
+
+export function getStaticShortcutConflicts(): string[] {
+  return [...staticShortcutConflicts]
+}
 
 const PANIC_ACCELERATORS: Array<[string, number]> = PANIC_SLOTS.map((spec) => [
   panicAccelerator(spec.slot),
@@ -55,9 +68,11 @@ export function registerOverlayToggleShortcut(): void {
     })
     if (!ok) {
       logger.warn(`[hotkey] ${OVERLAY_TOGGLE_SHORTCUT} 被其他程序占用，展开/收起热键不可用`)
+      recordStaticShortcutConflict(OVERLAY_TOGGLE_SHORTCUT, '展开/收起提示板')
     }
   } catch (error) {
     logger.warn('[hotkey] 注册展开/收起热键失败:', error)
+    recordStaticShortcutConflict(OVERLAY_TOGGLE_SHORTCUT, '展开/收起提示板', '注册失败')
   }
 }
 
@@ -84,6 +99,7 @@ export function triggerScreenshotCapture(): void {
 
 export function registerAskCommandShortcuts(hooks: Pick<HotkeyHooks, 'writeDiagLog'>): void {
   for (const [accelerator, action] of ASK_COMMAND_SHORTCUTS) {
+    const label = ASK_COMMAND_LABELS[action]
     try {
       const ok = globalShortcut.register(accelerator, () => {
         hooks.writeDiagLog(`[hotkey] ${action} accelerator=${accelerator}`)
@@ -91,27 +107,32 @@ export function registerAskCommandShortcuts(hooks: Pick<HotkeyHooks, 'writeDiagL
       })
       if (!ok) {
         logger.warn(
-          `[hotkey] ${accelerator} 被其他程序占用，${ASK_COMMAND_LABELS[action]}热键不可用`
+          `[hotkey] ${accelerator} 被其他程序占用，${label}热键不可用`
         )
+        recordStaticShortcutConflict(accelerator, label)
       }
     } catch (error) {
       logger.warn(`[hotkey] 注册 ${accelerator} 失败:`, error)
+      recordStaticShortcutConflict(accelerator, label, '注册失败')
     }
   }
 }
 
 export function registerOverlayPanicShortcuts(hooks: HotkeyHooks): void {
   for (const [accelerator, slot] of PANIC_ACCELERATORS) {
+    const label = `急救卡 ${slot}`
     try {
       const ok = globalShortcut.register(accelerator, () => {
         hooks.writeDiagLog(`[hotkey] panic slot=${slot} accelerator=${accelerator}`)
         triggerOverlayPanic(slot)
       })
       if (!ok) {
-        logger.warn(`[hotkey] ${accelerator} 被其他程序占用，急救卡 ${slot} 不可用`)
+        logger.warn(`[hotkey] ${accelerator} 被其他程序占用，${label} 不可用`)
+        recordStaticShortcutConflict(accelerator, label)
       }
     } catch (error) {
       logger.warn(`[hotkey] 注册 ${accelerator} 失败:`, error)
+      recordStaticShortcutConflict(accelerator, label, '注册失败')
     }
   }
 
@@ -126,9 +147,11 @@ export function registerOverlayPanicShortcuts(hooks: HotkeyHooks): void {
       })
       if (!ok) {
         logger.warn(`[hotkey] ${accelerator} 被其他程序占用，这个纠偏热键不可用`)
+        recordStaticShortcutConflict(accelerator, '口述纠偏')
       }
     } catch (error) {
       logger.warn(`[hotkey] 注册纠偏热键 ${accelerator} 失败:`, error)
+      recordStaticShortcutConflict(accelerator, '口述纠偏', '注册失败')
     }
   }
 
@@ -142,9 +165,11 @@ export function registerOverlayPanicShortcuts(hooks: HotkeyHooks): void {
     })
     if (!ok) {
       logger.warn(`[hotkey] ${SILENT_ABORT_SHORTCUT} 被其他程序占用，静默中止不可用`)
+      recordStaticShortcutConflict(SILENT_ABORT_SHORTCUT, '静默中止')
     }
   } catch (error) {
     logger.warn(`[hotkey] 注册 ${SILENT_ABORT_SHORTCUT} 失败:`, error)
+    recordStaticShortcutConflict(SILENT_ABORT_SHORTCUT, '静默中止', '注册失败')
   }
 }
 
@@ -158,9 +183,11 @@ export function registerShortcutSheetShortcut(hooks: Pick<HotkeyHooks, 'writeDia
       logger.warn(
         `[hotkey] ${SHORTCUT_SHEET_SHORTCUT} 被其他程序占用，快捷键提示窗不可用`
       )
+      recordStaticShortcutConflict(SHORTCUT_SHEET_SHORTCUT, '快捷键提示窗')
     }
   } catch (error) {
     logger.warn(`[hotkey] 注册快捷键提示窗热键失败:`, error)
+    recordStaticShortcutConflict(SHORTCUT_SHEET_SHORTCUT, '快捷键提示窗', '注册失败')
   }
 }
 
@@ -211,9 +238,11 @@ export function registerClickThroughShortcut(hooks: Pick<HotkeyHooks, 'writeDiag
     })
     if (!ok) {
       logger.warn(`[hotkey] ${CLICK_THROUGH_SHORTCUT} 被其他程序占用，鼠标穿透热键不可用`)
+      recordStaticShortcutConflict(CLICK_THROUGH_SHORTCUT, '鼠标穿透')
     }
   } catch (error) {
     logger.warn('[hotkey] 注册鼠标穿透热键失败:', error)
+    recordStaticShortcutConflict(CLICK_THROUGH_SHORTCUT, '鼠标穿透', '注册失败')
   }
 }
 
@@ -238,14 +267,17 @@ export function registerCaptureQueueShortcuts(hooks: Pick<HotkeyHooks, 'writeDia
       })
       if (!ok) {
         logger.warn(`[hotkey] ${accelerator} 被其他程序占用，${label}热键不可用`)
+        recordStaticShortcutConflict(accelerator, label)
       }
     } catch (error) {
       logger.warn(`[hotkey] 注册 ${label} 热键失败:`, error)
+      recordStaticShortcutConflict(accelerator, label, '注册失败')
     }
   }
 }
 
 export function registerAllStaticShortcuts(hooks: HotkeyHooks): void {
+  staticShortcutConflicts = []
   registerOverlayToggleShortcut()
   registerClickThroughShortcut(hooks)
   registerCaptureQueueShortcuts(hooks)

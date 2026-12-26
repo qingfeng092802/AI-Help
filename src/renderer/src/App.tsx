@@ -65,6 +65,16 @@ export default function App(): JSX.Element {
         })
       }
     })
+    void window.api.app.getStaticShortcutConflicts().then((conflicts) => {
+      if (conflicts.length > 0) {
+        useAppStore
+          .getState()
+          .showToast(`以下全局热键被其他程序占用，暂不可用：${conflicts.join('、')}`, 'error', {
+            label: '查看设置',
+            onClick: () => useAppStore.getState().setPage('settings')
+          })
+      }
+    })
   }, [loadAll])
 
   useEffect(() => {

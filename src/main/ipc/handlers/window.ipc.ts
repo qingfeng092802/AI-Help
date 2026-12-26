@@ -17,6 +17,7 @@ import {
 import { logger } from '../../logger'
 import {
   applyAsrShortcuts,
+  getStaticShortcutConflicts,
   toggleOverlayCollapsedFromAnywhere,
   triggerAsrSource
 } from '../../services/hotkeyManager'
@@ -217,6 +218,7 @@ export function registerAppHandlers(): void {
   handleTyped('overlay:isAlwaysOnTop', () => isOverlayPinned())
   handleTyped('app:isTrayReady', () => isTrayReady())
   handleTyped('app:getRecoveryWarning', () => services.database.getRecoveryWarning())
+  handleTyped('app:getStaticShortcutConflicts', () => getStaticShortcutConflicts())
 
   handleTyped('app:applyAsrShortcuts', () =>
     applyAsrShortcuts(services.settings.get('asrShortcuts'))

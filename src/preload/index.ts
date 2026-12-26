@@ -292,7 +292,9 @@ const api = {
     /** 完全退出当前进程并重新启动（换到新版本后用它切过去） */
     restart: () => invoke('app:restart'),
     /** 若本次启动发生过数据损坏恢复，返回告警文案供主窗口提示 */
-    getRecoveryWarning: () => invoke('app:getRecoveryWarning')
+    getRecoveryWarning: () => invoke('app:getRecoveryWarning'),
+    /** 返回启动时注册失败或被占用的静态全局热键列表 */
+    getStaticShortcutConflicts: () => invoke('app:getStaticShortcutConflicts')
   },
 
   /* ------------------------------ 应用更新 ------------------------------ */

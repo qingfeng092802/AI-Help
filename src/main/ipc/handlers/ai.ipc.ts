@@ -8,6 +8,7 @@ import {
   type ScreenshotAskMode
 } from '../../../shared/screenshotQueue'
 import { storiesToVirtualKnowledgeBase } from '../../../shared/storyBank'
+import { formatAiErrorMessage } from '../../../shared/errorMessage'
 import type { AIProvider, APIConfig } from '../../../shared/types'
 import { loadStarStories } from '../../store/v3Stores'
 import { streamResponse, testConnection } from '../../ai'
@@ -284,8 +285,13 @@ export function registerAiHandlers(): void {
 
   handleTyped(
     'ai:generateIntro',
-    async (_event, payload: { jd?: string; resume?: string; activeKBIds?: string[] }) =>
-      generateSelfIntro(payload)
+    async (_event, payload: { jd?: string; resume?: string; activeKBIds?: string[] }) => {
+      try {
+        return await generateSelfIntro(payload)
+      } catch (error) {
+        throw new Error(formatAiErrorMessage(error, '生成自我介绍失败，请检查模型配置或网络后重试'))
+      }
+    }
   )
 
   handleTyped(
