@@ -2,10 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { selectActiveSession } from '@shared/sessions'
 import type { ConversationTurn, InterviewSession } from '@shared/types'
-import { pickReadableTextColor } from '@shared/overlayColor'
+import { parseHexColor, pickReadableTextColor, relativeLuminance } from '@shared/overlayColor'
 import { DIM_FACTOR } from '@shared/overlayIdle'
 import { OverlayOverrideBar } from './components/OverlayOverrideBar'
-import { OverlayPanicBar } from './components/OverlayPanicBar'
 import { OverlayToolbar } from './components/OverlayToolbar'
 import { OverlayTurnList, type OverlayTurnItem } from './components/OverlayTurnList'
 import { useAiStream } from './hooks/useAiStream'
@@ -317,13 +316,6 @@ export default function OverlayApp(): JSX.Element {
     void ai.takeScreenshot()
   }, [ai.takeScreenshot])
 
-  const handleTriggerPanic = useCallback(
-    (slot: number): void => {
-      void ai.triggerPanic(slot)
-    },
-    [ai.triggerPanic]
-  )
-
   const handleLinkBlocked = useCallback(
     (url: string): void => {
       showToast(`已拦截非 http(s) 链接：${url}`)
@@ -499,9 +491,7 @@ export default function OverlayApp(): JSX.Element {
   const statusLabel = useMemo(() => {
     if (asr.status.state === 'error') return asr.status.message
     if (asr.capture.source === 'mute') {
-      return hasSession
-        ? '已静音 · 点「麦克风」或「系统音频」开始识别'
-        : '已静音 · 仅截图问答'
+      return '已静音'
     }
     if (ai.streaming) return '正在生成回答…'
     if (asr.status.message) return asr.status.message
@@ -551,6 +541,10 @@ export default function OverlayApp(): JSX.Element {
     settings.overlayTextColor
   )
 
+  const bgRgbTriplet = hexToRgbTriplet(settings.overlayBgColor)
+  const bgRgb = parseHexColor(settings.overlayBgColor) ?? [0, 0, 0]
+  const isDarkPanel = relativeLuminance(bgRgb) <= 0.5
+
   return (
     <div className="fixed inset-0 p-1.5">
       <div
@@ -558,7 +552,10 @@ export default function OverlayApp(): JSX.Element {
         style={
           {
             ['--overlay-alpha' as string]: effectiveOpacity,
+            ['--overlay-bg' as string]: bgRgbTriplet,
             ['--app-text' as string]: hexToRgbTriplet(readableTextColor),
+            ['--app-muted' as string]: isDarkPanel ? '204 202 196' : '95 93 88',
+            ['--app-border' as string]: isDarkPanel ? '255 255 255' : '24 24 22',
             background: hexToRgba(settings.overlayBgColor, effectiveOpacity)
           } as CSSProperties
         }
@@ -637,8 +634,6 @@ export default function OverlayApp(): JSX.Element {
             onLinkBlocked={handleLinkBlocked}
           />
         )}
-
-        {!collapsed && <OverlayPanicBar onTriggerPanic={handleTriggerPanic} />}
 
         {!collapsed && (
           <button

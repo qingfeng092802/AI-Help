@@ -456,30 +456,6 @@ test('提词器排版：长答案是一个连续段落，按宽度自然折行',
   }
 })
 
-test('嘴瓢急救：点胶囊出静态卡，一次模型请求都不发', async () => {
-  const app = await launchApp({ apiUrl: stub.url })
-  try {
-    await app.showOverlay()
-    stub.requests.length = 0
-
-    // 四个槽位常驻
-    for (const slot of [1, 2, 3, 4]) {
-      await expect(app.overlay.locator(`[data-testid="overlay-panic-${slot}"]`)).toBeVisible()
-    }
-
-    await app.overlay.locator('[data-testid="overlay-panic-3"]').click()
-
-    const live = app.overlay.locator('[data-testid="overlay-live"]')
-    await expect(live).toBeVisible({ timeout: 10_000 })
-    await expect(live).toContainText('按域切分')
-    // 静态卡不走模型、不落库
-    expect(stub.requests).toHaveLength(0)
-    await expect(app.overlay.locator('[data-testid="overlay-answer-lead"]').first()).toBeVisible()
-  } finally {
-    await app.close()
-  }
-})
-
 test('说话人判定开关：默认关闭，切换后写回设置', async () => {
   const app = await launchApp({ apiUrl: stub.url })
   try {

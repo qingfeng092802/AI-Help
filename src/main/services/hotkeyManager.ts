@@ -19,10 +19,8 @@ import {
   OVERLAY_TOGGLE_SHORTCUT,
   OVERRIDE_SHORTCUTS,
   SHORTCUT_SHEET_SHORTCUT,
-  SILENT_ABORT_SHORTCUT,
-  panicAccelerator
+  SILENT_ABORT_SHORTCUT
 } from '../../shared/hotkeys'
-import { PANIC_SLOTS } from '../../shared/rescueCards'
 import type { AppSettings, AudioSource } from '../../shared/types'
 
 export interface HotkeyHooks {
@@ -45,11 +43,6 @@ function recordStaticShortcutConflict(accelerator: string, label: string, reason
 export function getStaticShortcutConflicts(): string[] {
   return [...staticShortcutConflicts]
 }
-
-const PANIC_ACCELERATORS: Array<[string, number]> = PANIC_SLOTS.map((spec) => [
-  panicAccelerator(spec.slot),
-  spec.slot
-])
 
 /** 展开/收起提示板：隐藏状态下先显示出来再切换折叠态 */
 export function toggleOverlayCollapsedFromAnywhere(): boolean {
@@ -83,13 +76,6 @@ export function triggerOverlayCommand(action: 'regenerate' | 'expand'): void {
   window.webContents.send('overlay:command', { action })
 }
 
-export function triggerOverlayPanic(slot: number): void {
-  const window = getOverlayWindow()
-  if (!window) return
-  if (!window.isVisible()) showOverlay()
-  window.webContents.send('overlay:panic', { slot })
-}
-
 export function triggerScreenshotCapture(): void {
   const window = getOverlayWindow()
   if (!window) return
@@ -119,23 +105,6 @@ export function registerAskCommandShortcuts(hooks: Pick<HotkeyHooks, 'writeDiagL
 }
 
 export function registerOverlayPanicShortcuts(hooks: HotkeyHooks): void {
-  for (const [accelerator, slot] of PANIC_ACCELERATORS) {
-    const label = `急救卡 ${slot}`
-    try {
-      const ok = globalShortcut.register(accelerator, () => {
-        hooks.writeDiagLog(`[hotkey] panic slot=${slot} accelerator=${accelerator}`)
-        triggerOverlayPanic(slot)
-      })
-      if (!ok) {
-        logger.warn(`[hotkey] ${accelerator} 被其他程序占用，${label} 不可用`)
-        recordStaticShortcutConflict(accelerator, label)
-      }
-    } catch (error) {
-      logger.warn(`[hotkey] 注册 ${accelerator} 失败:`, error)
-      recordStaticShortcutConflict(accelerator, label, '注册失败')
-    }
-  }
-
   for (const accelerator of OVERRIDE_SHORTCUTS) {
     try {
       const ok = globalShortcut.register(accelerator, () => {

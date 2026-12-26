@@ -103,11 +103,10 @@ describe('F4: Duo Mode 局域网手机副屏与零依赖 QR SVG', () => {
 
     // 合法指令允许、非法指令静默丢弃
     ws.send(JSON.stringify({ type: 'cmd', action: 'settings:get' }))
-    ws.send(JSON.stringify({ type: 'cmd', action: 'panic', slot: 9 }))
-    ws.send(JSON.stringify({ type: 'cmd', action: 'regenerate' }))
     ws.send(JSON.stringify({ type: 'cmd', action: 'panic', slot: 2 }))
+    ws.send(JSON.stringify({ type: 'cmd', action: 'regenerate' }))
     await new Promise((r) => setTimeout(r, 60))
-    expect(commands).toEqual([{ action: 'regenerate' }, { action: 'panic', slot: 2 }])
+    expect(commands).toEqual([{ action: 'regenerate' }])
 
     // 刷新令牌立即踢掉旧连接
     const closed = new Promise<number>((resolve) => ws.once('close', (code) => resolve(code)))

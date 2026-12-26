@@ -26,7 +26,7 @@ export function ShortcutsSection({
 }: ShortcutsSectionProps): JSX.Element {
   return (
     <div id="settings-cat-shortcuts" className="scroll-mt-6">
-      <Section title="截图与全局热键" description="在会议软件/浏览器里直接按，无需切换窗口">
+      <Section title="截图与全局热键">
         <Row label="截图模式">
           <div className="segmented">
             {(
@@ -48,7 +48,7 @@ export function ShortcutsSection({
           </div>
         </Row>
 
-        <Row label="截图全局快捷键" hint="点击右侧按钮后直接按下想要的组合键">
+        <Row label="截图全局快捷键">
           <button
             type="button"
             className={`input flex w-[220px] items-center justify-between text-left ${recordingShortcut ? 'border-accent/50 ring-2 ring-accent/25' : ''}`}
@@ -78,17 +78,14 @@ export function ShortcutsSection({
         </Row>
 
         {settings.screenshotRegion && (
-          <Row label="当前预设区域" hint="下次手动框选会覆盖它">
+          <Row label="当前预设区域">
             <span className="font-mono text-[13px] tabular-nums text-app-muted">
               {`${settings.screenshotRegion.width}×${settings.screenshotRegion.height} @ (${settings.screenshotRegion.x}, ${settings.screenshotRegion.y})`}
             </span>
           </Row>
         )}
 
-        <Field
-          label="语音源全局热键"
-          hint="在会议软件/浏览器里直接按，不用切窗口（提示板不抢焦点收不到键盘，只能用全局热键）。同一个热键再按一次＝静音。点击后按下组合键即可，留空/清除表示不注册。"
-        >
+        <Field label="语音源全局热键" hint="再按一次为静音，留空不注册">
           <div className="space-y-2">
             {(
               [

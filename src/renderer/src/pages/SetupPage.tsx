@@ -73,7 +73,6 @@ export default function SetupPage(): JSX.Element {
   }, [])
 
   const selfIntroPreset = presets.find((preset) => preset.kind === 'self-intro')
-  const tipsPreset = presets.find((preset) => preset.kind === 'interview-tips')
   const selfIntroSelected = Boolean(
     selfIntroPreset && draft.activeKBIds.includes(selfIntroPreset.id)
   )
@@ -330,9 +329,6 @@ export default function SetupPage(): JSX.Element {
       <div className="mx-auto w-full max-w-[1140px] flex-1 px-8 pb-24 pt-8">
         <header className="mb-6">
           <h1 className="text-[24px] font-semibold leading-tight tracking-tight">面试准备</h1>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-app-muted">
-            配置目标岗位、JD 与简历上下文，开启悬浮提词或针对性模拟练习。
-          </p>
         </header>
 
         <div className="mb-6">
@@ -439,13 +435,9 @@ export default function SetupPage(): JSX.Element {
                 >
                   已从 {resumePdfInfo.name} 抽取 {resumePdfInfo.chars} 字
                   {resumePdfInfo.pages > 1 ? `（共 ${resumePdfInfo.pages} 页）` : ''}
-                  {resumePdfInfo.truncated ? '，超出页数上限只取了前 40 页' : ''}
-                  ，可直接编辑。
+                  {resumePdfInfo.truncated ? '，仅取前 40 页' : ''}
                 </p>
               )}
-              <p className="mt-2 text-xs leading-relaxed text-app-muted">
-                简历分析只读取当前简历与 JD，不会自动写入知识库；需要保留的追问可逐条点击「存进知识库」。
-              </p>
             </section>
 
             {resumeAnalysis && (
@@ -477,9 +469,6 @@ export default function SetupPage(): JSX.Element {
                   {generatingIntro ? '正在生成…' : '一键生成自我介绍'}
                 </button>
               </div>
-              <p className="text-xs leading-relaxed text-app-muted">
-                结合简历、岗位 JD 与勾选的内置资料《自我介绍方法论》，生成约 250 字；只使用简历里的事实。
-              </p>
               {!presetsLoaded ? null : !selfIntroPreset ? (
                 <p className="mt-2 text-xs text-app-muted">
                   未找到内置资料 `01_self_intro.md`，请检查 `resources/presets/`。
@@ -532,10 +521,6 @@ export default function SetupPage(): JSX.Element {
                   {prepping ? '正在生成…' : '一键生成本场配置'}
                 </button>
               </div>
-              <p className="text-xs leading-relaxed text-app-muted">
-                扫描 JD 与勾选的知识库，生成约 30 个热词和一份押题。押题写入「本场押题（AI 推测）」知识库，
-                内容标注为 AI 推测，不覆盖已有资料。
-              </p>
               {prepHotwords && (
                 <div className="mt-3">
                   <label className="label">热词（可编辑后写入设置）</label>
@@ -598,14 +583,6 @@ export default function SetupPage(): JSX.Element {
                 </div>
               </div>
 
-              <p className="mt-2 text-xs text-app-muted">
-                {draft.companyName.trim()
-                  ? '「生成公司调研」会联网检索这家公司的公开资料（业务、产品、近期动态），约 3–5 秒。'
-                  : draft.companyUrl.trim()
-                    ? '「生成公司调研」会抓取你填的官网页面来总结。填了公司名称会改为联网检索，信息更全。'
-                    : '填公司名称可联网检索公开资料；只填官网地址则抓取该页面。'}
-              </p>
-
               <div className="mt-4">
                 <label className="label">公司备注</label>
                 <textarea
@@ -631,19 +608,13 @@ export default function SetupPage(): JSX.Element {
             </section>
 
             <section className="mb-6 border-t border-app-border/[0.07] pt-6">
-              <h2 className="mb-2 text-[13px] font-semibold tracking-[0.01em] text-app-muted">
-                为本场面试选择资料
+              <h2 className="mb-4 text-[13px] font-semibold tracking-[0.01em] text-app-muted">
+                本场资料
               </h2>
-              <p className="mb-4 text-xs text-app-muted">
-                我的知识库会作为上下文发送给模型；内置资料按用途单独注入（见下方说明）。
-              </p>
 
               <div className="mb-5">
-                <div className="mb-2 flex items-center gap-2">
-                  <span className="text-xs font-medium uppercase tracking-wide text-app-muted">
-                    内置资料
-                  </span>
-                  <span className="pill-info">系统预置</span>
+                <div className="mb-2 text-xs font-medium uppercase tracking-wide text-app-muted">
+                  内置资料
                 </div>
                 {!presetsLoaded ? null : presets.length === 0 ? (
                   <p className="text-xs text-app-muted">
@@ -656,7 +627,7 @@ export default function SetupPage(): JSX.Element {
                         key={preset.id}
                         testId={`setup-preset-${preset.kind}`}
                         name={preset.name}
-                        desc={preset.desc || '系统内置资料'}
+                        desc={preset.desc || ''}
                         countLabel={`${preset.entryCount} 个章节`}
                         active={draft.activeKBIds.includes(preset.id)}
                         onToggle={() => toggleKB(preset.id)}
@@ -667,10 +638,6 @@ export default function SetupPage(): JSX.Element {
                     ))}
                   </div>
                 )}
-                <p className="mt-2 text-xs leading-relaxed text-app-muted">
-                  勾选《{tipsPreset?.name ?? '面试避坑指南'}》后，行为面题会自动注入对应避坑段落；
-                  勾选《{selfIntroPreset?.name ?? '自我介绍方法论'}》后可用上方生成按钮。
-                </p>
               </div>
 
               <div className="mb-2 flex items-center justify-between">
@@ -761,7 +728,7 @@ export default function SetupPage(): JSX.Element {
                 ? `即将开始：${draft.role.trim()} · 已选 ${
                     knowledgeBases.filter((kb) => draft.activeKBIds.includes(kb.id)).length
                   } 个知识库`
-                : '填写目标岗位后即可开启正式面试'}
+                : '先填写目标岗位'}
           </div>
           <div className="flex shrink-0 items-center gap-2.5">
             <button type="button" className="btn-secondary h-9 px-4 text-xs" onClick={() => setPage('knowledge')}>

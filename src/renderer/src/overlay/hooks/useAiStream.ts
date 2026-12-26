@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
 import {
   buildCommandQuestion,
-  buildRestateQuestion,
   mergeSupersededAnswers,
   type AskCommand
 } from '@shared/askCommands'
 import { pickFillerLine } from '@shared/fillerPhrases'
 import { classifyQuestionType } from '@shared/promptTypes'
-import { ABORT_FILLER_LINE, buildRescueAnswer, findPanicCard, PANIC_SLOTS } from '@shared/rescueCards'
+import { ABORT_FILLER_LINE } from '@shared/rescueCards'
 import { MAX_SCREENSHOT_QUEUE } from '@shared/screenshotQueue'
 import type { ConversationTurn } from '@shared/types'
 import { isShortFollowUpOrPrompt } from '@shared/utterances'
@@ -47,7 +46,6 @@ export interface UseAiStreamResult {
   sendScreenshotQueue: (mode?: 'solve' | 'debug') => Promise<void>
   debugWithScreenshot: () => Promise<void>
   clearScreenshotQueue: () => void
-  triggerPanic: (slot: number) => Promise<void>
   handleAskCommand: (action: AskCommand) => Promise<void>
   runOverrideReask: (params: {
     sessionId: string
@@ -63,7 +61,7 @@ export interface UseAiStreamResult {
  * AI 流式订阅与问答编排 Hook。
  *
  * 集中管理 `ai:token` / `ai:firstToken` / `ai:replace` / `ai:done` / `ai:kbTruncated`
- * 以及 `overlay:command` / `overlay:panic` / `overlay:clear` / `shortcut:screenshot`，
+ * 以及 `overlay:command` / `overlay:clear` / `shortcut:screenshot`，
  * 所有事件监听在挂载时一次性注册，避免因状态变更触发重注册丢 token。
  */
 export function useAiStream(params: UseAiStreamParams): UseAiStreamResult {
@@ -154,68 +152,6 @@ export function useAiStream(params: UseAiStreamParams): UseAiStreamResult {
       }
     },
     [diag, requireSession, sessionIdRef, showFollowupHint, showToast]
-  )
-
-  const triggerPanic = useCallback(
-    async (slot: number): Promise<void> => {
-      if (slot === 4) {
-        const screen = answerRef.current.trim()
-        if (!screen) {
-          showToast('屏幕上还没有可以重述的答案')
-          return
-        }
-        const sessionId = sessionIdRef.current ?? (await requireSession())
-        if (!sessionId) return
-
-        const requestId = newRequestId()
-        requestIdRef.current = requestId
-        setAnswer('')
-        answerRef.current = ''
-        setStreaming(true)
-        setFillerLine('')
-        diag(`极简重述：原文 ${screen.length} 字`)
-
-        const result = (await window.api.ai.ask({
-          requestId,
-          sessionId,
-          question: buildRestateQuestion(screen),
-          saveTurn: false,
-          charBudget: 50,
-          skipShortcuts: true
-        })) as { ok: boolean; error?: string; skipped?: boolean }
-
-        if (requestIdRef.current !== requestId) return
-        if (result.skipped) {
-          setStreaming(false)
-          return
-        }
-        if (!result.ok && result.error) {
-          setStreaming(false)
-          showToast(result.error)
-        }
-        return
-      }
-
-      const card = findPanicCard(slot)
-      if (!card) {
-        showToast('这张急救卡还没配置')
-        return
-      }
-      const spec = PANIC_SLOTS.find((item) => item.slot === slot)
-      const label = spec?.label ?? '急救卡'
-      const text = buildRescueAnswer(card)
-      diag(`急救卡 slot=${slot} id=${card.id} chars=${text.length}`)
-
-      setStreaming(false)
-      setFillerLine('')
-      setAbortFiller('')
-      setQuestion(`［${label}］${card.title}`)
-      setAnswer(text)
-      answerRef.current = text
-      answerVisibleRef.current = true
-      lastQuestionAtRef.current = Date.now()
-    },
-    [diag, requireSession, sessionIdRef, showToast]
   )
 
   const handleAskCommand = useCallback(
@@ -486,8 +422,6 @@ export function useAiStream(params: UseAiStreamParams): UseAiStreamResult {
   showToastRef.current = showToast
   const refreshSessionRef = useRef(refreshSession)
   refreshSessionRef.current = refreshSession
-  const triggerPanicRef = useRef(triggerPanic)
-  triggerPanicRef.current = triggerPanic
   const handleAskCommandRef = useRef(handleAskCommand)
   handleAskCommandRef.current = handleAskCommand
   const takeScreenshotRef = useRef(takeScreenshot)
@@ -506,7 +440,7 @@ export function useAiStream(params: UseAiStreamParams): UseAiStreamResult {
       window.api.subscribe('ai:token', (payload) => {
         const { requestId, token } = payload as { requestId: string; token: string }
         if (requestId !== requestIdRef.current) return
-        // 先同步更新 ref，避免 StrictMode 双调或批处理延迟导致 triggerPanic/silentAbort 读到旧稿
+        // 先同步更新 ref，避免 StrictMode 双调或批处理延迟导致 silentAbort 读到旧稿
         answerRef.current += token
         setAnswer(answerRef.current)
       }),
@@ -585,12 +519,6 @@ export function useAiStream(params: UseAiStreamParams): UseAiStreamResult {
         if (action === 'regenerate' || action === 'expand') void handleAskCommandRef.current(action)
       }),
 
-      window.api.subscribe('overlay:panic', (payload) => {
-        const slot = Number((payload as { slot?: number }).slot ?? 0)
-        if (slot < 1 || slot > 5) return
-        void triggerPanicRef.current(slot)
-      }),
-
       window.api.subscribe('overlay:clear', () => silentAbortRef.current()),
 
       window.api.subscribe('shortcut:screenshot', () => {
@@ -648,7 +576,6 @@ export function useAiStream(params: UseAiStreamParams): UseAiStreamResult {
     sendScreenshotQueue,
     debugWithScreenshot,
     clearScreenshotQueue,
-    triggerPanic,
     handleAskCommand,
     runOverrideReask,
     silentAbort,

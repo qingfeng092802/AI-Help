@@ -47,9 +47,7 @@ const TurnCard = memo(function TurnCard({
       data-testid={isCurrent ? 'overlay-live' : 'overlay-turn'}
       data-index={index}
       data-streaming={isLive ? streaming : undefined}
-      className={`mb-5 min-w-0 border-l-2 pl-3 ${
-        isCurrent ? 'border-accent' : 'border-app-border/12'
-      }`}
+      className="mb-5 min-w-0"
     >
       <div
         className={`mb-1 flex items-center justify-between gap-2 font-medium tabular-nums ${
@@ -210,17 +208,17 @@ export const OverlayTurnList = memo(function OverlayTurnList({
       {!hasSession && (
         <div
           data-testid="overlay-no-session"
-          className={`mb-2 rounded-xl border px-3 py-2.5 text-xs ${
+          className={`mb-2 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
             blockedHint
               ? 'border-status-warning/30 bg-status-warning/10 text-status-warning'
               : 'border-app-border/12 bg-app-border/[0.04] text-app-muted'
           }`}
         >
-          <div className="mb-2 leading-relaxed">去主窗口开一场面试后，这里才有内容。</div>
+          <span>未开始面试</span>
           <button
             type="button"
             onClick={() => void window.api.app.showMainWindow()}
-            className="rounded-md border border-app-border/20 px-2.5 py-1 text-[11px] font-medium text-app-text hover:bg-app-border/10"
+            className="shrink-0 rounded-md border border-app-border/20 px-2.5 py-1 text-[11px] font-medium text-app-text hover:bg-app-border/10"
           >
             打开主窗口
           </button>
@@ -256,7 +254,7 @@ export const OverlayTurnList = memo(function OverlayTurnList({
       {abortFiller && !hasLiveQuestion && !streaming && (
         <div
           data-testid="overlay-abort-filler"
-          className="mb-3 border-l-2 border-accent pl-3 py-1"
+          className="mb-3 py-1"
         >
           <div className="mb-1 text-xs font-medium text-app-muted">
             安全收尾，可直接照念
@@ -271,16 +269,14 @@ export const OverlayTurnList = memo(function OverlayTurnList({
         <div
           data-testid="overlay-empty"
           data-has-session={hasSession}
-          className="flex h-full flex-col items-center justify-center gap-2 py-8 text-center"
+          className="flex h-full flex-col items-center justify-center gap-1.5 py-8 text-center"
         >
           <div className="text-xs text-app-muted" data-testid="overlay-empty-title">
             {sessionTitle ? `当前面试：${sessionTitle}` : '等待开始'}
           </div>
-          <div className="text-[11px] text-app-muted/60">
-            {hasSession
-              ? '点击上方「麦克风」或「系统音频」开始实时识别'
-              : '先在主窗口点击「开始面试」，再回来点「麦克风」或「系统音频」'}
-          </div>
+          {hasSession && (
+            <div className="text-[11px] text-app-muted/60">点上方音频按钮开始识别</div>
+          )}
         </div>
       )}
       </div>
@@ -290,7 +286,7 @@ export const OverlayTurnList = memo(function OverlayTurnList({
           type="button"
           data-testid="overlay-scroll-bottom"
           onClick={scrollToBottom}
-          className="glass-chrome absolute bottom-3 left-1/2 -translate-x-1/2 animate-fade-in rounded-full border px-3 py-1.5 text-[11px] font-medium text-app-text shadow-lg"
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 animate-fade-in rounded-full border border-app-border/15 bg-[rgb(var(--overlay-bg,20_20_19)/0.92)] px-3 py-1.5 text-[11px] font-medium text-app-text shadow-md"
         >
           {streaming ? '新回答生成中 · 回到底部 ↓' : '回到底部 ↓'}
         </button>

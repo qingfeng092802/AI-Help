@@ -59,7 +59,7 @@ export function useOverlaySettings(params: {
 
   const [fontSize, setFontSize] = useState(18)
   const [titleFont, setTitleFont] = useState(14)
-  const [opacity, setOpacity] = useState(0.94)
+  const [opacity, setOpacity] = useState(0.55)
   const [overlayBgColor, setOverlayBgColor] = useState('#000000')
   const [overlayTextColor, setOverlayTextColor] = useState('#FFFFFF')
   const [overlayVisibility, setOverlayVisibility] = useState(1)

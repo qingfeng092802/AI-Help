@@ -8,6 +8,7 @@ import {
 } from '@shared/hotkeys'
 import { Keycap } from '../components/ui/Keycap'
 import OverlayAnswer from '../components/OverlayAnswer'
+import { parseHexColor, pickReadableTextColor, relativeLuminance } from '@shared/overlayColor'
 import { hexToRgbTriplet, hexToRgba } from '../overlay/hooks/useOverlaySettings'
 import { Field, Section, Toggle } from '../components/SettingsSection'
 import { useAppStore } from '../lib/store'
@@ -162,23 +163,20 @@ export default function OverlayPage(): JSX.Element {
 
   const effectiveOpacity = Math.max(
     0.2,
-    Math.min(1, (settings.overlayOpacity ?? 0.94) * (settings.overlayVisibility ?? 1))
+    Math.min(1, (settings.overlayOpacity ?? 0.55) * (settings.overlayVisibility ?? 1))
   )
+  const previewBg = settings.overlayBgColor || '#000000'
+  const previewText = pickReadableTextColor(previewBg, settings.overlayTextColor || '#FFFFFF')
+  const previewDark = relativeLuminance(parseHexColor(previewBg) ?? [0, 0, 0]) <= 0.5
 
   return (
     <div className="mx-auto max-w-[1040px] px-8 py-8">
-      <div className="mb-8">
+      <div className="mb-6">
         <h1 className="text-[24px] font-semibold leading-tight tracking-tight">提示板</h1>
-        <p className="mt-1.5 text-[13px] leading-relaxed text-app-muted">
-          悬浮窗不抢焦点（focusable: false），以下快捷键在会议软件全屏或聚焦时同样生效。
-        </p>
       </div>
 
       {/* 左控右看 1:1 实时预览沙盒 */}
-      <Section
-        title="实时预览沙盒"
-        description="左侧调整实时同步到真实提示板，右侧在模拟会议背景下渲染真实 OverlayAnswer 组件"
-      >
+      <Section title="实时预览沙盒">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(340px,440px)]">
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-3">
@@ -226,7 +224,7 @@ export default function OverlayPage(): JSX.Element {
               <div className="flex items-center gap-2">
                 <input
                   type="range"
-                  min={0.5}
+                  min={0.3}
                   max={1}
                   step={0.02}
                   className="w-[140px]"
@@ -242,10 +240,7 @@ export default function OverlayPage(): JSX.Element {
             </div>
 
             <div className="flex items-center justify-between gap-3 border-t border-app-border/[0.06] pt-3">
-              <div>
-                <div className="text-[13px] text-app-text">仅答案模式</div>
-                <div className="text-xs text-app-muted">剥离「*解析：*」类元说明</div>
-              </div>
+              <div className="text-[13px] text-app-text">仅答案（隐藏解析）</div>
               <Toggle
                 on={Boolean(settings.answerOnlyMode)}
                 onChange={() => void patchOverlay({ answerOnlyMode: !settings.answerOnlyMode })}
@@ -259,35 +254,37 @@ export default function OverlayPage(): JSX.Element {
                 className="btn-secondary h-8 px-3 text-xs"
                 onClick={() => setPage('settings')}
               >
-                打开完整配色与尺寸设置
+                配色与尺寸设置
               </button>
               <span className="font-mono text-[11px] tabular-nums text-app-muted">
-                底色 {settings.overlayBgColor} · 文字 {settings.overlayTextColor}
+                {settings.overlayBgColor} / {settings.overlayTextColor}
               </span>
             </div>
           </div>
 
           {/* 模拟视频会议底图 */}
           <div className="relative overflow-hidden rounded-xl border border-app-border/15 bg-[radial-gradient(circle_at_20%_20%,rgba(201,138,50,0.18),transparent_48%),linear-gradient(135deg,#242933_0%,#191d24_55%,#27211d_100%)] p-3.5">
-            <div className="mb-2 flex items-center justify-between text-[10px] text-white/55">
-              <span>模拟视频会议画面</span>
+            <div className="mb-2 flex items-center justify-end text-[10px] text-white/55">
               <span className="tabular-nums">
                 {settings.overlayWidth} × {settings.overlayHeight}
               </span>
             </div>
             <div
-              className="overflow-hidden rounded-xl border border-white/15 shadow-lg"
+              className="overflow-hidden rounded-xl border border-app-border/15"
               style={{
-                ['--app-text' as string]: hexToRgbTriplet(settings.overlayTextColor || '#FFFFFF'),
-                background: hexToRgba(settings.overlayBgColor || '#000000', effectiveOpacity),
-                color: settings.overlayTextColor || '#FFFFFF'
+                ['--overlay-bg' as string]: hexToRgbTriplet(previewBg),
+                ['--app-text' as string]: hexToRgbTriplet(previewText),
+                ['--app-muted' as string]: previewDark ? '204 202 196' : '95 93 88',
+                ['--app-border' as string]: previewDark ? '255 255 255' : '24 24 22',
+                background: hexToRgba(previewBg, effectiveOpacity),
+                color: previewText
               }}
             >
-              <div className="glass-chrome flex items-center justify-between border-b border-white/10 px-3 py-1.5 text-[11px]">
-                <span className="font-medium opacity-90">监听中 · 系统音频</span>
+              <div className="flex items-center justify-between border-b border-app-border/[0.08] px-3 py-1.5 text-[11px]">
+                <span className="font-medium opacity-90">已静音</span>
                 <span className="font-mono text-[10px] opacity-65 tabular-nums">126 字 · 约 25s</span>
               </div>
-              <div className="border-l-2 border-accent px-3.5 py-2.5">
+              <div className="px-3.5 py-2.5">
                 <div
                   className="mb-1.5 font-medium opacity-75"
                   style={{ fontSize: `${settings.overlayTitleFontSize}px` }}
@@ -307,16 +304,13 @@ export default function OverlayPage(): JSX.Element {
       </Section>
 
       <Section title="当前状态">
-        <Field label="提示板是否显示">
+        <Field label="显示提示板">
           <div className="flex items-center gap-3">
             <Toggle on={overlayVisible} onChange={() => void toggleVisible()} label="切换提示板显示" />
             <span className="text-[13px] text-app-muted">{overlayVisible ? '已显示' : '已隐藏'}</span>
           </div>
         </Field>
-        <Field
-          label="鼠标穿透（写代码不挡点击）"
-          hint={`开启后提示板悬浮可见但点击/滚轮直达底层窗口。随时按 ${formatAccelerator(CLICK_THROUGH_SHORTCUT)} 或在此处关闭。`}
-        >
+        <Field label="鼠标穿透">
           <div className="flex items-center gap-3">
             <Toggle
               on={clickThrough}
@@ -324,17 +318,15 @@ export default function OverlayPage(): JSX.Element {
               label="切换提示板鼠标穿透"
             />
             <span className="text-[13px] text-app-muted">{clickThrough ? '穿透中' : '可交互'}</span>
+            <Keycap>{formatAccelerator(CLICK_THROUGH_SHORTCUT)}</Keycap>
           </div>
         </Field>
       </Section>
 
-      <Section
-        title="手机副屏（Duo Mode）"
-        description="默认关闭；仅在同一可信局域网 Wi-Fi 下镜像答案到手机/平板，零云端中转"
-      >
+      <Section title="手机副屏（Duo Mode）">
         <Field
           label="开启局域网副屏"
-          hint="开启后监听随机端口与 128-bit 一次性令牌；Windows 首次弹防火墙提示时请仅勾选「专用网络」。"
+          hint="首次防火墙弹窗仅勾「专用网络」"
         >
           <div className="flex items-center gap-3">
             <Toggle
@@ -343,7 +335,7 @@ export default function OverlayPage(): JSX.Element {
               label="切换手机副屏"
             />
             <span className="text-[13px] text-app-muted">
-              {duo?.running ? `运行中 · 已连接 ${duo.connectedClients} 台设备` : '已关闭'}
+              {duo?.running ? `已连接 ${duo.connectedClients} 台` : '已关闭'}
             </span>
           </div>
         </Field>
@@ -394,14 +386,8 @@ export default function OverlayPage(): JSX.Element {
         )}
       </Section>
 
-      <Section
-        title="屏幕共享"
-        description="面试时如果屏幕共享给面试官，这里决定提示板要不要藏起来"
-      >
-        <Field
-          label="屏幕共享时隐藏提示板"
-          hint="通过系统级内容保护实现，Zoom / Teams / 腾讯会议等主流软件有效；你自己屏幕上仍然看得到。默认开启，防止共享屏幕时提示板被面试官看到。如需录制提词板，请手动关闭。"
-        >
+      <Section title="屏幕共享">
+        <Field label="屏幕共享时隐藏提示板">
           <div className="flex items-center gap-3">
             <Toggle
               on={settings.hiddenFromScreenCapture}
@@ -409,20 +395,17 @@ export default function OverlayPage(): JSX.Element {
               label="切换屏幕共享隐藏"
             />
             <span className="text-[13px] text-app-muted">
-              {settings.hiddenFromScreenCapture ? '已开启（共享时看不到）' : '已关闭（共享时可见）'}
+              {settings.hiddenFromScreenCapture ? '已开启' : '已关闭'}
             </span>
           </div>
         </Field>
       </Section>
 
 
-      <Section
-        title="说话人判定"
-        description="实验性功能，默认关闭；若出现回答不触发，请关闭此项"
-      >
+      <Section title="说话人判定">
         <Field
-          label="忽略候选人自己说话"
-          hint="实验性功能：麦克风明显高于系统回环时，认为这句是你在说，不触发模型。若出现回答不触发，请关闭此项。"
+          label="忽略自己说话"
+          hint="实验性：按麦克风音量判定"
         >
           <div className="flex items-center gap-3">
             <Toggle
@@ -431,15 +414,13 @@ export default function OverlayPage(): JSX.Element {
               label="切换说话人判定"
             />
             <span className="text-[13px] text-app-muted">
-              {settings.speakerGating
-                ? '已开启（自己的话不触发）'
-                : '已关闭（所有转写都按问题处理）'}
+              {settings.speakerGating ? '已开启' : '已关闭'}
             </span>
           </div>
         </Field>
         <Field
-          label="过滤「自己的回答」"
-          hint="按字面证据（「我负责…」「然后我们用了…」、复述屏幕上的建议）判断这句是你在回答，不触发模型。不依赖麦克风电平，笔记本内置麦 / 外放环境下同样有效。标准档只丢证据明确的句子；严格档更积极；宽松档最保守。"
+          label="过滤自答"
+          hint="按内容特征判定，不依赖麦克风"
         >
           <div className="flex items-center gap-3">
             <select
@@ -455,22 +436,14 @@ export default function OverlayPage(): JSX.Element {
               <option value="standard">标准（推荐）</option>
               <option value="strict">严格</option>
             </select>
-            <span className="text-[13px] text-app-muted">
-              {settings.answerFilterLevel === 'off'
-                ? '所有转写都按问题处理'
-                : '自己的话不触发回答'}
-            </span>
           </div>
         </Field>
       </Section>
 
-      <Section
-        title="兼容性"
-        description="只在提示板出问题时才需要动"
-      >
+      <Section title="兼容性">
         <Field
-          label="提示板兼容模式（不透明）"
-          hint="提示板看得到、但点任何按钮都没反应时打开它。透明窗口在部分显卡/驱动状态下会收不到鼠标事件；不透明窗口走普通窗口路径，不受影响。开启后提示板变成不透明面板。"
+          label="兼容模式（不透明）"
+          hint="透明窗点不动时开启"
         >
           <div className="flex items-center gap-3">
             <Toggle
@@ -479,7 +452,7 @@ export default function OverlayPage(): JSX.Element {
               label="切换兼容模式"
             />
             <span className="text-[13px] text-app-muted">
-              {settings.overlayOpaque ? '已开启（不透明）' : '已关闭（透明）'}
+              {settings.overlayOpaque ? '不透明' : '透明'}
             </span>
           </div>
         </Field>
@@ -521,15 +494,10 @@ export default function OverlayPage(): JSX.Element {
             </tbody>
           </table>
         </div>
-        <p className="mt-2.5 text-xs leading-relaxed text-app-muted">
-          面试中随时按 <Keycap>{formatAccelerator(SHORTCUT_SHEET_SHORTCUT)}</Keycap>{' '}
-          弹出快捷键速查窗，无需切回主窗口。
+        <p className="mt-2.5 text-xs text-app-muted">
+          速查窗 <Keycap>{formatAccelerator(SHORTCUT_SHEET_SHORTCUT)}</Keycap>
         </p>
       </div>
-
-      <p className="text-[13px] leading-relaxed text-app-muted">
-        字号、不透明度、宽高、静音判定时长与语音源快捷键，在左侧「设置 → 提示板」里。
-      </p>
     </div>
   )
 }

@@ -5,11 +5,10 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { buildMobileDuoHtml } from './mobilePage'
 import { encodeQrSvg } from './qrSvg'
 
-export type DuoCommandAction = 'regenerate' | 'expand' | 'abort' | 'screenshot' | 'panic'
+export type DuoCommandAction = 'regenerate' | 'expand' | 'abort' | 'screenshot'
 
 export interface DuoCommand {
   action: DuoCommandAction
-  slot?: 1 | 2 | 3 | 4 | 5
 }
 
 export interface DuoStatus {
@@ -32,7 +31,6 @@ export const DUO_MIRROR_CHANNELS = new Set([
   'asr:status',
   'asr:warning',
   'overlay:clear',
-  'overlay:panic',
   'session:ended'
 ])
 
@@ -40,8 +38,7 @@ const ALLOWED_CMD_ACTIONS = new Set<DuoCommandAction>([
   'regenerate',
   'expand',
   'abort',
-  'screenshot',
-  'panic'
+  'screenshot'
 ])
 
 const MAX_CLIENTS = 4
@@ -237,12 +234,6 @@ export class DuoServer {
       if (msg.type === 'cmd' && typeof msg.action === 'string') {
         const action = msg.action as DuoCommandAction
         if (!ALLOWED_CMD_ACTIONS.has(action)) return
-        if (action === 'panic') {
-          const slot = Number(msg.slot)
-          if (!Number.isInteger(slot) || slot < 1 || slot > 5) return
-          this.options.onCommand({ action, slot: slot as 1 | 2 | 3 | 4 | 5 })
-          return
-        }
         this.options.onCommand({ action })
       }
     })

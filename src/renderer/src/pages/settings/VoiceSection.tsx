@@ -89,8 +89,8 @@ function HotwordStatus({
 
       <div className="mt-1.5">
         {isVolcano
-          ? '豆包：走 request.context 直传（序列化 JSON，含 hotwords 与 correct_words），双向流式端点上限约 100 tokens。'
-          : 'Whisper：没有结构化热词字段，只能拼进 initial_prompt 做偏置，效果弱于豆包。'}
+          ? '豆包通过 request.context 直传，上限约 100 tokens。'
+          : 'Whisper 通过 initial_prompt 偏置热词。'}
       </div>
     </div>
   )
@@ -143,10 +143,7 @@ export function VoiceSection({
 }: VoiceSectionProps): JSX.Element {
   return (
     <div id="settings-cat-voice" className="scroll-mt-6">
-      <Section
-        title="语音识别"
-        description="可在豆包流式识别与 Whisper 之间选择，前者延迟更低，后者对专有名词更宽容"
-      >
+      <Section title="语音识别">
         <Row label="识别服务">
           <div className="segmented">
             {(
@@ -186,8 +183,8 @@ export function VoiceSection({
               label="API Key（推荐）"
               hint={
                 asrMasks['asr-volcano-api-key']
-                  ? `已保存：${asrMasks['asr-volcano-api-key']}（优先于下面的 App ID）`
-                  : '控制台「快捷 API 接入 → 获取API Key」处复制，只需这一个值'
+                  ? `已保存：${asrMasks['asr-volcano-api-key']}`
+                  : '优先级高于 App ID'
               }
             >
               <input
@@ -215,10 +212,7 @@ export function VoiceSection({
                 onChange={(event) => setVolcanoToken(event.target.value)}
               />
             </Row>
-            <Field
-              label="资源 ID"
-              hint="需与控制台开通的套餐一致，否则握手会失败。推荐 2.0 小时版（seedasr）。"
-            >
+            <Field label="资源 ID">
               <select
                 className="input"
                 value={settings.volcanoResourceId}
@@ -244,22 +238,8 @@ export function VoiceSection({
               </button>
             </Row>
 
-            <div className="my-4 rounded-xl border border-status-warning/30 bg-status-warning/10 p-4 text-[13px] leading-relaxed">
-              <div className="mb-1 font-semibold text-status-warning">接入三步</div>
-              <ol className="list-decimal space-y-1 pl-4 text-app-text">
-                <li>
-                  控制台 <b>「快捷 API 接入」</b>，模型选
-                  <b>豆包流式语音识别模型 2.0</b>（必须带「流式」二字）。
-                  别选成 <b>「录音文件识别」</b>：那套走 HTTP 提交/轮询、且要求公网可访问的音频 URL，
-                  与本项目的实时流式接口不通用，只开它一定连不上。
-                </li>
-                <li>
-                  在同一页点 <b>「获取 API Key」</b>，把 Key 填到上面的
-                  <b>API Key</b> 一栏即可，<b>不需要</b>再填 App ID 和 Access Token。
-                  （实测：从新控制台开通的服务，授权只认 API Key；填旧版那套即使显示「已开通」也会被拒。）
-                </li>
-                <li>点下面的「测试语音识别连接」。失败时文案会直接显示服务端返回的原始原因。</li>
-              </ol>
+            <div className="my-4 rounded-xl border border-status-warning/30 bg-status-warning/10 p-3.5 text-xs leading-relaxed text-app-text">
+              控制台选 <b>豆包流式语音识别 2.0</b>（勿选录音文件识别）→ 仅填上方 <b>API Key</b> → 测试连接。
             </div>
           </>
         ) : (
@@ -306,10 +286,7 @@ export function VoiceSection({
           </>
         )}
 
-        <Field
-          label="术语表（ASR 热词）"
-          hint={`一行一条，支持「中文=English」或「中文 | English」对照写法，两边都会各自成为热词。越重要的越往上写。单条超过 ${MAX_TERM_CHARS} 字符会被截断，截断时下方会明确列出是哪几个词。`}
-        >
+        <Field label="术语表（ASR 热词）" hint={`一行一条，单条上限 ${MAX_TERM_CHARS} 字符`}>
           <textarea
             className="input"
             rows={7}
@@ -342,10 +319,7 @@ export function VoiceSection({
         />
 
         {settings.asrProvider === 'volcano' && (
-          <Field
-            label="误听纠正（correct_words）"
-            hint="一行一条「误听词=正确词」。识别完成后服务端精确替换——热词救不了发音跑偏的词（如英文专名被听成中文），这里能根治。与热词共享 100 token 预算，优先保留；每改一次只在下次开始识别时生效。"
-          >
+          <Field label="误听纠正（correct_words）" hint="一行一条「误听词=正确词」，优先于热词">
             <textarea
               className="input"
               rows={4}
@@ -375,10 +349,7 @@ export function VoiceSection({
           </Field>
         )}
 
-        <Row
-          label="双通道旁听（麦克风上下文）"
-          hint="系统音频照常听面试官；麦克风只收集你自己的话，用于理解「那个项目」这类追问的指代。不触发回答、不写入历史、不参与导出。"
-        >
+        <Row label="双通道旁听" hint="麦克风仅作指代上下文，不触发回答与落库">
           <Toggle
             on={Boolean(settings.captureCandidateAnswerContext)}
             onChange={() =>

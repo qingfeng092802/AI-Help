@@ -58,10 +58,7 @@ export function OverlayAppearanceSection({
   return (
     <div id="settings-cat-overlay" className="scroll-mt-6">
       <Section title="外观">
-        <Row
-          label="界面语言"
-          hint="暂未生效：界面文案目前固定为简体中文。多语言需要把各页面文案与主进程返回的提示统一改为查表，属于独立改造，尚未接入。"
-        >
+        <Row label="界面语言" hint="暂未接入">
           <div className="segmented opacity-60">
             {(
               [
@@ -106,8 +103,8 @@ export function OverlayAppearanceSection({
         </Row>
       </Section>
 
-      <Section title="提示板外观" description="外观与尺寸；屏幕共享隐藏、兼容模式与副屏已移到左侧「提示板」">
-        <Row label="问题标题字号" hint="题目只用来定位，建议保持偏小">
+      <Section title="提示板外观">
+        <Row label="问题标题字号">
           <input
             type="range"
             min={11}
@@ -152,7 +149,7 @@ export function OverlayAppearanceSection({
         <Row label="不透明度">
           <input
             type="range"
-            min={0.5}
+            min={0.3}
             max={1}
             step={0.02}
             className="w-[220px]"
@@ -166,10 +163,7 @@ export function OverlayAppearanceSection({
           </span>
         </Row>
 
-        <Row
-          label="显示强度"
-          hint="与不透明度相乘：想把提示板压得更淡又不改基础透明度时用；0% 完全不显示（共享屏幕时彻底抹掉），拖回去即可恢复"
-        >
+        <Row label="显示强度" hint="与不透明度相乘；0% 隐藏">
           <input
             type="range"
             min={0}
@@ -186,10 +180,7 @@ export function OverlayAppearanceSection({
           </span>
         </Row>
 
-        <Row
-          label="闲置淡出"
-          hint="停手一段时间后把提示板压到 15%，鼠标一动或新答案进来立即恢复；流式输出期间不淡。0 = 关闭"
-        >
+        <Row label="闲置淡出" hint="0 = 关闭">
           <input
             type="range"
             min={0}
@@ -206,7 +197,7 @@ export function OverlayAppearanceSection({
           </span>
         </Row>
 
-        <Row label="宽度" hint="也可以直接拖动提示板右下角的手柄调整">
+        <Row label="宽度">
           <input
             type="range"
             min={360}
@@ -265,7 +256,7 @@ export function OverlayAppearanceSection({
           </button>
         </Row>
 
-        <Row label="提示板底色" hint="默认 #000000；只改色调，透明度仍由上面那条控制">
+        <Row label="提示板底色">
           <input
             type="color"
             className="h-8 w-10 cursor-pointer rounded border border-app-border bg-transparent"
@@ -291,7 +282,7 @@ export function OverlayAppearanceSection({
           />
         </Row>
 
-        <Row label="提示板文字色" hint="默认 #FFFFFF">
+        <Row label="提示板文字色">
           <input
             type="color"
             className="h-8 w-10 cursor-pointer rounded border border-app-border bg-transparent"
@@ -317,10 +308,7 @@ export function OverlayAppearanceSection({
           />
         </Row>
 
-        <Row
-          label="仅答案模式"
-          hint="只给能直接念出口的答案，不展开「解析 / 思路 / 为什么」。适合追问与快问快答；原理题建议关闭。"
-        >
+        <Row label="仅答案模式" hint="省略解析与思路">
           <Toggle
             on={Boolean(settings.answerOnlyMode)}
             onChange={() => void patch({ answerOnlyMode: !settings.answerOnlyMode })}
@@ -328,7 +316,7 @@ export function OverlayAppearanceSection({
           />
         </Row>
 
-        <Row label="静音判定时长" hint="连续静音超过该时长后，提示板会显示「转写中」">
+        <Row label="静音判定时长">
           <input
             type="range"
             min={2}

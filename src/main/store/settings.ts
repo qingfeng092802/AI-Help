@@ -60,8 +60,8 @@ export function defaultSettings(): AppSettings {
     overlayFontSize: 14,
     overlayTitleFontSize: 14,
     overlayBodyFontSize: 18,
-    // 提示板要能看穿后面的画面：默认 72%，滑杆可调到 100%（全不透明）
-    overlayOpacity: 0.72,
+    // 提示板要能看穿后面的画面：默认 55%，滑杆可调 30%–100%
+    overlayOpacity: 0.55,
     // 默认与 OVERLAY_EXPANDED 一致；用户拖动手柄改过之后以用户值为准
     overlayWidth: 620,
     overlayHeight: 260,

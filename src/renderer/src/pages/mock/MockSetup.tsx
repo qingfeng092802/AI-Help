@@ -63,11 +63,8 @@ export function MockSetup({ onStarted }: { onStarted: () => void }): JSX.Element
 
   return (
     <div className="mx-auto max-w-[920px] px-10 py-8">
-      <header className="mb-8">
+      <header className="mb-6">
         <h1 className="text-[24px] font-semibold leading-tight tracking-tight">模拟面试</h1>
-        <p className="mt-1.5 text-[13px] leading-relaxed text-app-muted">
-          AI 扮演面试官出题并逐题评分点评，给出可直接口述的示范答案。
-        </p>
       </header>
 
       <section className="mb-8 border-t border-app-border/[0.07] pt-6">
@@ -137,10 +134,7 @@ export function MockSetup({ onStarted }: { onStarted: () => void }): JSX.Element
       </section>
 
       <section className="mb-8 border-t border-app-border/[0.07] pt-6">
-        <h2 className="mb-1 text-[13px] font-semibold text-app-text/85">考察知识库</h2>
-        <p className="mb-3.5 text-xs text-app-muted">
-          勾选的库会作为出题依据，至少有一道题会追问其中准备过的内容。
-        </p>
+        <h2 className="mb-3 text-[13px] font-semibold text-app-text/85">考察知识库</h2>
         {knowledgeBases.length === 0 ? (
           <button type="button" className="btn-secondary w-full" onClick={() => setPage('knowledge')}>
             还没有知识库，去创建
@@ -183,11 +177,10 @@ export function MockSetup({ onStarted }: { onStarted: () => void }): JSX.Element
       </section>
 
       <section className="mb-10">
-        <h2 className="mb-2 text-[13px] font-semibold tracking-[0.01em] text-app-muted">自定义题目</h2>
-        <p className="mb-3 text-xs text-app-muted">
-          一行一道，序号（1. / - / •）会自动去掉；填了就跳过 AI 出题，直接用你的题库，最多{' '}
-          {MAX_CUSTOM_MOCK_QUESTIONS} 道
-        </p>
+        <div className="mb-2 flex items-baseline justify-between">
+          <h2 className="text-[13px] font-semibold tracking-[0.01em] text-app-muted">自定义题目</h2>
+          <span className="text-[11px] tabular-nums text-app-muted">最多 {MAX_CUSTOM_MOCK_QUESTIONS} 题</span>
+        </div>
         <textarea
           className="input min-h-[120px] font-normal leading-relaxed"
           data-testid="mock-custom-questions"
@@ -211,9 +204,6 @@ export function MockSetup({ onStarted }: { onStarted: () => void }): JSX.Element
       >
         {starting ? '正在出题…' : '开始模拟面试'}
       </button>
-      <p className="mt-3 text-center text-xs text-app-muted">
-        出题需要一次模型调用，通常 3–8 秒。作答过程中提示板不会参与——这场是你自己答。
-      </p>
     </div>
   )
 }

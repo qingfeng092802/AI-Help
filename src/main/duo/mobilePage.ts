@@ -23,12 +23,10 @@ export function buildMobileDuoHtml(): string {
   #answer.empty { color: #6e6d68; font-size: 15px; font-weight: 400; }
   #warn { display: none; margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.4); color: #fcd34d; font-size: 12px; }
   footer { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: rgba(17,17,16,0.96); border-top: 1px solid rgba(255,255,255,0.08); }
-  .bar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; max-width: 720px; margin: 0 auto; }
+  .bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-width: 720px; margin: 0 auto; }
   button { border: 1px solid rgba(255,255,255,0.12); background: #222220; color: #f2f1ed; border-radius: 10px; padding: 9px 4px; font-size: 13px; font-weight: 500; }
   button:active { background: #333330; }
   button.danger { color: #fca5a5; border-color: rgba(239,68,68,0.35); }
-  #panicBar { display: none; margin-bottom: 8px; }
-  #panicBar.open { display: grid; }
 </style>
 </head>
 <body>
@@ -42,18 +40,10 @@ export function buildMobileDuoHtml(): string {
   <div id="answer" class="empty">等待主屏内容…</div>
 </main>
 <footer>
-  <div id="panicBar" class="bar">
-    <button onclick="sendCmd('panic',1)">卡 1</button>
-    <button onclick="sendCmd('panic',2)">卡 2</button>
-    <button onclick="sendCmd('panic',3)">卡 3</button>
-    <button onclick="sendCmd('panic',4)">卡 4</button>
-    <button onclick="sendCmd('panic',5)">卡 5</button>
-  </div>
   <div class="bar">
     <button onclick="sendCmd('regenerate')">重答</button>
     <button onclick="sendCmd('expand')">展开</button>
     <button onclick="sendCmd('screenshot')">截图</button>
-    <button onclick="togglePanic()">快捷卡</button>
     <button class="danger" onclick="sendCmd('abort')">中止</button>
   </div>
 </footer>
@@ -95,14 +85,9 @@ export function buildMobileDuoHtml(): string {
     setTimeout(function() { warnEl.style.display = 'none'; }, 6000);
   }
 
-  window.sendCmd = function(action, slot) {
+  window.sendCmd = function(action) {
     if (!ws || ws.readyState !== 1) return;
-    var payload = { type: 'cmd', action: action };
-    if (slot) payload.slot = slot;
-    ws.send(JSON.stringify(payload));
-  };
-  window.togglePanic = function() {
-    document.getElementById('panicBar').classList.toggle('open');
+    ws.send(JSON.stringify({ type: 'cmd', action: action }));
   };
 
   function connect() {

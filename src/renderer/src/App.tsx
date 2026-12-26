@@ -113,21 +113,21 @@ export default function App(): JSX.Element {
       {/* 无边框窗口拖拽栏（单层玻璃 + 右侧留出 titleBarOverlay 原生按钮间距） */}
       <div className="glass-chrome drag-region flex h-9 shrink-0 items-center justify-between border-b px-4 pr-36">
         <span className="truncate text-xs font-medium text-app-muted">
-          Interview Copilot / {PAGE_TITLES[page] ?? page}
+          {PAGE_TITLES[page] ?? page}
         </span>
         <div className="no-drag flex shrink-0 items-center gap-2">
           {activeSession && (
             <StatusPill tone="info" className="py-0.5 text-[11px]">
-              进行中：{activeSession.title || activeSession.role || '正式面试'}
+              进行中 · {activeSession.role || activeSession.title || '正式面试'}
             </StatusPill>
           )}
           <button
             type="button"
             data-testid="command-palette-trigger"
+            aria-label="快速跳转（Ctrl+K）"
             onClick={() => setPaletteOpen(true)}
-            className="flex h-6 items-center gap-1.5 rounded-[6px] border border-app-border/[0.1] bg-app-surface-2/65 px-2 text-[11px] text-app-muted hover:text-app-text"
+            className="flex h-6 items-center gap-1 rounded-[6px] border border-app-border/[0.1] bg-app-surface-2/65 px-2 text-[11px] text-app-muted hover:text-app-text"
           >
-            <span>跳转</span>
             <Keycap className="text-[10px]">Ctrl+K</Keycap>
           </button>
         </div>

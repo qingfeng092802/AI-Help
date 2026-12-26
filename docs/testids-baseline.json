@@ -33,7 +33,6 @@
     "overlay-no-session",
     "overlay-override",
     "overlay-override-input",
-    "overlay-panic",
     "overlay-pin",
     "overlay-resize",
     "overlay-screenshot",

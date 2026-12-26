@@ -19,7 +19,6 @@
 
 import type { AskCommand } from './askCommands'
 import { ASK_COMMAND_LABELS } from './askCommands'
-import { PANIC_SLOTS } from './rescueCards'
 import type { AppSettings } from './types'
 
 /* ==========================================================================
@@ -55,18 +54,11 @@ export const ASK_COMMAND_SHORTCUTS: ReadonlyArray<readonly [string, AskCommand]>
 /**
  * 快捷键提示窗自己的热键。
  *
- * 选 `Alt+Shift+K`（K = key）的理由：要避开已占用的 Alt+Shift+M/S/X/R/D/E，
- * 也要避开 `Alt+1..5`（急救卡）。`F1` 看着更像「帮助」，但它在很多软件里
- * 是「打开本程序帮助」的原生热键，全局抢占会让用户在那个软件里按不出 F1。
+ * 选 `Alt+Shift+K`（K = key）的理由：要避开已占用的 Alt+Shift+M/S/X/R/D/E。
+ * `F1` 看着更像「帮助」，但它在很多软件里是「打开本程序帮助」的原生热键，
+ * 全局抢占会让用户在那个软件里按不出 F1。
  */
 export const SHORTCUT_SHEET_SHORTCUT = 'Alt+Shift+K'
-
-/** 急救卡热键前缀：槽位 1..5（与 PANIC_SLOTS 一一对应） */
-export const PANIC_ACCELERATOR_PREFIX = 'Alt+'
-
-export function panicAccelerator(slot: number): string {
-  return `${PANIC_ACCELERATOR_PREFIX}${slot}`
-}
 
 /* ==========================================================================
  * 默认值：设置存储与应用启动兜底共用同一份
@@ -85,7 +77,7 @@ export const DEFAULT_ASR_SHORTCUTS: AppSettings['asrShortcuts'] = {
  * 清单
  * ========================================================================== */
 
-export type HotkeyGroup = 'panel' | 'rescue' | 'asr' | 'capture'
+export type HotkeyGroup = 'panel' | 'asr' | 'capture'
 
 export interface HotkeyEntry {
   group: HotkeyGroup
@@ -99,13 +91,12 @@ export interface HotkeyEntry {
 
 export const HOTKEY_GROUP_LABELS: Record<HotkeyGroup, string> = {
   panel: '提示板',
-  rescue: '嘴瓢急救',
   asr: '语音源',
   capture: '截图'
 }
 
 /** 分组展示顺序：越常用越靠前 */
-export const HOTKEY_GROUP_ORDER: HotkeyGroup[] = ['panel', 'rescue', 'asr', 'capture']
+export const HOTKEY_GROUP_ORDER: HotkeyGroup[] = ['panel', 'asr', 'capture']
 
 /**
  * 把 Electron 的 accelerator 变成屏幕上好认的写法。
@@ -158,16 +149,6 @@ export function buildHotkeyEntries(
   )
   for (const [accelerator, action] of ASK_COMMAND_SHORTCUTS) {
     push('panel', accelerator, ASK_COMMAND_LABELS[action] ?? action)
-  }
-
-  /* ------------------------------ 嘴瓢急救 ------------------------------ */
-  /**
-   * 刻意**只放 `label`**：`PANIC_SLOTS` 的 `hint` 写着「被问『是不是全靠 AI
-   * 写的』」这种整句，屏幕共享时被面试官看到就是当场穿帮。
-   * 与 OverlayApp 里不用 `title={spec.hint}` 是同一条纪律。
-   */
-  for (const spec of PANIC_SLOTS) {
-    push('rescue', panicAccelerator(spec.slot), spec.label)
   }
 
   /* ------------------------------ 语音源 ------------------------------ */

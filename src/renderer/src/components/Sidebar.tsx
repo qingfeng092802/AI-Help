@@ -120,11 +120,8 @@ export default function Sidebar({
     >
       <div className={`mb-5 flex w-full items-center ${collapsed ? 'justify-center' : 'justify-between px-2'}`}>
         {!collapsed ? (
-          <div className="min-w-0">
-            <div className="truncate text-sm font-semibold tracking-tight text-app-text">
-              Interview Copilot
-            </div>
-            <div className="mt-0.5 truncate text-xs text-app-muted">实时面试辅助</div>
+          <div className="min-w-0 truncate text-sm font-semibold tracking-tight text-app-text">
+            Interview Copilot
           </div>
         ) : (
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-app-surface-2 text-xs font-semibold text-accent">

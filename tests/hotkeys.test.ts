@@ -10,10 +10,8 @@ import {
   SILENT_ABORT_SHORTCUT,
   buildHotkeyEntries,
   formatAccelerator,
-  groupHotkeyEntries,
-  panicAccelerator
+  groupHotkeyEntries
 } from '../src/shared/hotkeys'
-import { PANIC_SLOTS } from '../src/shared/rescueCards'
 
 /**
  * 热键清单的唯一真相源。
@@ -61,10 +59,6 @@ describe('buildHotkeyEntries', () => {
     for (const [accelerator] of ASK_COMMAND_SHORTCUTS) {
       expect(keys).toContain(formatAccelerator(accelerator))
     }
-    // 急救卡：**五张都要在**，这是历史 bug 的回归点
-    for (const spec of PANIC_SLOTS) {
-      expect(keys).toContain(formatAccelerator(panicAccelerator(spec.slot)))
-    }
     // 语音源三键
     expect(keys).toContain(formatAccelerator(DEFAULT_ASR_SHORTCUTS.microphone))
     expect(keys).toContain(formatAccelerator(DEFAULT_ASR_SHORTCUTS.system))
@@ -73,19 +67,10 @@ describe('buildHotkeyEntries', () => {
     expect(keys).toContain(formatAccelerator(DEFAULT_SCREENSHOT_SHORTCUT))
   })
 
-  it('急救卡张数与 PANIC_SLOTS 一致，不会漏也不会多编', () => {
-    const panicEntries = entries.filter((entry) => entry.group === 'rescue')
-    expect(panicEntries).toHaveLength(PANIC_SLOTS.length)
-    expect(panicEntries.map((entry) => entry.label)).toEqual(PANIC_SLOTS.map((spec) => spec.label))
-  })
-
-  it('急救卡只暴露短标签，不带任何会穿帮的整句', () => {
-    // PANIC_SLOTS 的 hint 写着「被问『是不是全靠 AI 写的』」，屏幕共享直接穿帮
-    const panicEntries = entries.filter((entry) => entry.group === 'rescue')
-    for (const entry of panicEntries) {
-      expect(entry.label.length).toBeLessThanOrEqual(8)
-      expect(entry.label).not.toContain('？')
-    }
+  it('不再注册或展示 Alt+1..5 嘴瓢急救卡', () => {
+    expect(keys).not.toContain('Alt+1')
+    expect(keys).not.toContain('Alt+5')
+    expect(entries.filter((entry) => entry.group === ('rescue' as string))).toHaveLength(0)
   })
 
   it('每条都有可读的说明，且按键串非空', () => {
@@ -114,7 +99,7 @@ describe('buildHotkeyEntries', () => {
 
   it('settings 为 null 也能给出完整清单（窗口刚开还没读到设置时不闪空白）', () => {
     const empty = buildHotkeyEntries(null)
-    expect(empty.length).toBeGreaterThan(10)
+    expect(empty.length).toBeGreaterThan(8)
     expect(empty.map((entry) => entry.keys)).toContain(
       formatAccelerator(DEFAULT_SCREENSHOT_SHORTCUT)
     )
@@ -152,7 +137,6 @@ describe('快捷键提示窗自身的按键', () => {
       SILENT_ABORT_SHORTCUT,
       ...OVERRIDE_SHORTCUTS,
       ...ASK_COMMAND_SHORTCUTS.map(([accelerator]) => accelerator),
-      ...PANIC_SLOTS.map((spec) => panicAccelerator(spec.slot)),
       DEFAULT_ASR_SHORTCUTS.microphone,
       DEFAULT_ASR_SHORTCUTS.system,
       DEFAULT_ASR_SHORTCUTS.mute,

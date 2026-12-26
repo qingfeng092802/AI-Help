@@ -56,7 +56,7 @@ export function ModelsSection({
 
   return (
     <div id="settings-cat-models" className="scroll-mt-6">
-      <Section title="API 配置" description="正式面试、截图问答与公司调研共用这套全局配置">
+      <Section title="API 配置">
         <Field label="服务商">
           <div className="flex flex-wrap gap-2">
             {AI_PROVIDER_ORDER.map((id) => (
@@ -74,13 +74,9 @@ export function ModelsSection({
               </button>
             ))}
           </div>
-          <p className="mt-2 text-[13px] text-app-muted">{meta.help}</p>
         </Field>
 
-        <Row
-          label="当前模型"
-          hint="可以直接输入。下拉里只是常见模型，聚合平台（超算互联网等）的模型名往往带后缀，例如 DeepSeek-V4.1-Flash-1017-Event。"
-        >
+        <Row label="当前模型" hint="支持自由输入模型名">
           <input
             className="input w-[320px]"
             list="api-model-options"
@@ -139,7 +135,7 @@ export function ModelsSection({
 
         <Row
           label="回答温度"
-          hint="越低越稳定、越高越有变化。0 = 每次几乎一致，适合复盘与复现；0.7 = 出厂默认，口语自然又不飘。⚠️ 最高级别警告：1.3 以上会导致模型乱码、中英混杂、语无伦次（实测 12 题十档：1.3 档总分从 7.2 掉到 5.83，Q11 出现多语种乱码），禁止用于正式作答。只改采样，不改提示词与知识库。"
+          hint="最高级别警告：1.3 以上会导致模型乱码、语无伦次，禁止用于正式作答（默认 0.7）。"
         >
           <input
             type="range"
@@ -167,7 +163,7 @@ export function ModelsSection({
           </button>
         </Row>
 
-        <Row label="连接测试" hint="用当前地址、模型与 Key 发一个小请求，确认能通。">
+        <Row label="连接测试">
           <button
             type="button"
             className="btn-secondary"
@@ -180,7 +176,7 @@ export function ModelsSection({
 
         <Row
           label="备用模型故障转移"
-          hint={`可选最多 ${MAX_FALLBACK_PROVIDERS} 个备用服务商。主模型遇 429/5xx/网络故障或首字超时且尚未吐字时自动切换（需先为备机保存 API Key）。`}
+          hint={`最多 ${MAX_FALLBACK_PROVIDERS} 个，主模型故障或首字超时自动切换`}
         >
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {AI_PROVIDER_ORDER.filter((p) => p !== settings.apiProvider).map((p) => {
@@ -206,10 +202,7 @@ export function ModelsSection({
         </Row>
 
         {(settings.fallbackProviders?.length ?? 0) > 0 && (
-          <Row
-            label="首字超时切换阈值"
-            hint="仅当配置了备用服务商时生效：主模型在此时间内未返回首个字，立即中止并切换备机。"
-          >
+          <Row label="首字超时切换阈值">
             <input
               type="range"
               min={2000}
@@ -226,14 +219,8 @@ export function ModelsSection({
         )}
       </Section>
 
-      <Section
-        title="联网搜索"
-        description="只用于「公司调研」，答题时不联网（答题走知识库 + 模型自身知识）"
-      >
-        <Row
-          label="搜索服务"
-          hint="DeepSeek 搜索 ¥5 / 千次，一次公司调研约 ¥0.03（6 条结果算 6 次）。失败、无结果、超时都不计费。"
-        >
+      <Section title="联网搜索" description="仅用于公司调研">
+        <Row label="搜索服务">
           <div className="segmented">
             {(
               [
@@ -258,10 +245,10 @@ export function ModelsSection({
           label="搜索 API Key"
           hint={
             settings.searchKeyMasked
-              ? `已保存：${settings.searchKeyMasked}（留空则不修改）`
+              ? `已保存：${settings.searchKeyMasked}`
               : settings.apiKeyMasked.deepseek
-                ? `未单独配置，将复用 DeepSeek 的模型 Key（${settings.apiKeyMasked.deepseek}）`
-                : '未配置。填 DeepSeek 的 Key 即可，和上面模型那把是同一个'
+                ? `复用 DeepSeek Key（${settings.apiKeyMasked.deepseek}）`
+                : '留空可复用 DeepSeek Key'
           }
         >
           <div className="flex gap-2">

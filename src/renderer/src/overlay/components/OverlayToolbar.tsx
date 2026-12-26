@@ -139,7 +139,7 @@ export const OverlayToolbar = memo(function OverlayToolbar({
         }}
         className={`flex h-7 w-7 items-center justify-center rounded-lg ${
           pinned
-            ? 'bg-app-surface-2 text-accent'
+            ? 'bg-app-text/15 text-accent'
             : 'text-app-muted hover:bg-app-border/10 hover:text-app-text'
         }`}
       >
@@ -168,7 +168,7 @@ export const OverlayToolbar = memo(function OverlayToolbar({
   return (
     <div
       ref={barRef}
-      className="overlay-toolbar glass-chrome drag-region relative z-20 flex h-[40px] shrink-0 items-center gap-2 border-b px-3"
+      className="overlay-toolbar drag-region relative z-20 flex h-[40px] shrink-0 items-center gap-2 border-b border-app-border/[0.08] px-3"
     >
       <span className={`h-2 w-2 shrink-0 rounded-full ${statusTone}`} />
 
@@ -214,7 +214,7 @@ export const OverlayToolbar = memo(function OverlayToolbar({
               onClick={() => onSwitchSource(button.key)}
               className={`flex h-6 w-6 items-center justify-center rounded-[6px] ${
                 currentSource === button.key
-                  ? 'bg-app-surface-2 text-app-text shadow-sm'
+                  ? 'bg-app-text/15 text-app-text'
                   : 'text-app-muted hover:text-app-text'
               } ${hasSession ? '' : 'opacity-40'}`}
             >
@@ -272,7 +272,7 @@ export const OverlayToolbar = memo(function OverlayToolbar({
               aria-label="更多面板选项"
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((prev) => !prev)}
-              className={`${ICON_BUTTON_CLASS} ${menuOpen ? 'bg-app-surface-2 text-app-text' : ''}`}
+              className={`${ICON_BUTTON_CLASS} ${menuOpen ? 'bg-app-text/15 text-app-text' : ''}`}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                 <circle cx="5" cy="12" r="1.7" />
@@ -283,7 +283,7 @@ export const OverlayToolbar = memo(function OverlayToolbar({
             {menuOpen && (
               <div
                 data-testid="overlay-more-menu"
-                className="glass-chrome no-drag absolute right-0 top-9 flex items-center gap-1 rounded-xl border p-1 shadow-xl"
+                className="no-drag absolute right-0 top-9 flex items-center gap-1 rounded-xl border border-app-border/15 bg-[rgb(var(--overlay-bg,20_20_19)/0.94)] p-1 shadow-md"
               >
                 {renderSecondaryControls()}
               </div>

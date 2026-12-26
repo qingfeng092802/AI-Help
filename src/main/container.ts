@@ -23,7 +23,6 @@ import {
   applyAsrShortcuts,
   registerAllStaticShortcuts,
   triggerOverlayCommand,
-  triggerOverlayPanic,
   triggerScreenshotCapture
 } from './services/hotkeyManager'
 import { warmKbCache } from '../shared/kbMatch'
@@ -351,11 +350,9 @@ export function initServices(): void {
 let _duoServer: DuoServer | null = null
 
 function handleDuoCommand(command: DuoCommand): void {
-  writeDiagLog(`[duo] cmd action=${command.action}${command.slot ? ` slot=${command.slot}` : ''}`)
+  writeDiagLog(`[duo] cmd action=${command.action}`)
   if (command.action === 'regenerate' || command.action === 'expand') {
     triggerOverlayCommand(command.action)
-  } else if (command.action === 'panic' && command.slot) {
-    triggerOverlayPanic(command.slot)
   } else if (command.action === 'screenshot') {
     triggerScreenshotCapture()
   } else if (command.action === 'abort') {

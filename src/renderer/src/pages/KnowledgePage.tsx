@@ -539,9 +539,7 @@ export default function KnowledgePage(): JSX.Element {
                 onBlur={entryTitleDraft.flush}
               />
               {!entryTitleDraft.value.trim() && (
-                <p className="mt-1 text-xs text-app-muted">
-                  留空也能用，但命中会退化：系统只能拿正文首行当标题，问法和首行对不上就命中不了。
-                </p>
+                <p className="mt-1 text-xs text-app-muted">建议填面试官原话</p>
               )}
             </div>
 
@@ -582,10 +580,6 @@ export default function KnowledgePage(): JSX.Element {
                   </div>
                 )
               })()}
-              <p className="mt-1 text-xs text-app-muted">
-                标题只有一个，但面试官问同一道题的说法有十几种。把别的问法写在这里，
-                标题对不上也能命中。逗号 / 顿号 / 分号 / 换行都能分隔，最多 {KB_ALIAS_MAX} 条。
-              </p>
             </div>
 
             <div className="flex min-h-0 flex-1 flex-col">

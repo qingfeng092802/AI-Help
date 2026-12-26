@@ -206,7 +206,7 @@ export default function SettingsPage(): JSX.Element {
   )
   const opacityDraft = useDraftValue(
     'settings:overlay-opacity',
-    settings?.overlayOpacity ?? 0.94,
+    settings?.overlayOpacity ?? 0.55,
     (value) => void patch({ overlayOpacity: value }),
     200
   )
@@ -457,9 +457,6 @@ export default function SettingsPage(): JSX.Element {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[28px] font-semibold leading-tight">设置</h1>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-app-muted">
-            外观、接口与数据存储。改动即时保存。
-          </p>
         </div>
         <div className="relative w-full max-w-[260px]">
           <input

@@ -326,7 +326,6 @@ export interface IpcEventMap {
   'overlay:override-open': unknown
   'overlay:size': unknown
   'overlay:command': unknown
-  'overlay:panic': unknown
   'overlay:clear': unknown
   'overlay:setSource': unknown
   'overlay:capture-queue': { mode: 'append' | 'send' | 'debug' }
@@ -366,7 +365,6 @@ export const ALLOWED_IPC_EVENTS: ReadonlySet<string> = new Set<keyof IpcEventMap
   'overlay:override-open',
   'overlay:size',
   'overlay:command',
-  'overlay:panic',
   'overlay:clear',
   'overlay:setSource',
   'overlay:capture-queue',
